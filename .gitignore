@@ -1,0 +1,7 @@
+node_modules/
+.cloudflare/
+.wrangler/
+.env
+.dev.vars
+src/unkernel.wasm
+src/unkernel.wasm.part

@@ -1,0 +1,89 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# e2e.sh [--full] [--only a,b,...]: unkernel end to end, locally, in one command.
+# Starts `cf dev` on the dev-local config (VM, CI and Platform in one Worker) on a free port, in a fresh temporary
+# directory (its own state, throwaway tokens; never cf-worker/.env), runs tools/e2e.mjs (one PASS/FAIL line per
+# stage), and removes everything, also on failure or Ctrl-C. Exit 0 only if every stage passed.
+#   --kprof  profiling on (KPROF_PERIOD=100000 in the dev server) and the "prof" stage
+#   --slow-store MS  add MS of latency after each data-disk commit (prod-like slow swap-out; E2E_HOOKS)
+#   --full   the slow variants too (the stock node shim, a 2x-RAM hog in the terminal)
+#   --url U --secrets-file F   run the stages against a deployed Worker at U instead (tokens VM_TOKEN and
+#            RUN_TOKEN read from F, never printed; nothing is started or created locally)
+#   --only   just these stages: auth run+sync net node reset clock swap/run job swap/job http isolate terminal ci [swap/terminal]
+# Don't edit cf-worker/src or js/ while it runs: cf dev reloads on a change and kills the runs in flight.
+# WRANGLER_REGISTRY_PATH is private to the run: local dev sessions otherwise share one registry
+# (~/Library/Preferences/.wrangler/registry), and another session of a worker named unkernel-dev starting or
+# stopping would hot-reload this one mid-run (and this one would disturb theirs).
+set -uo pipefail
+CF=$(cd "$(dirname "$0")" && pwd)
+FULL=0 ONLY="" URL="" SECRETS="" KPROF=0 SLOW=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--full) FULL=1 ;;
+		--kprof) KPROF=1 ;;
+		--slow-store) SLOW=${2:-0}; shift ;;
+		--only) ONLY=${2:-}; shift ;;
+		--url) URL=${2:-}; shift ;;
+		--secrets-file) SECRETS=${2:-}; shift ;;
+		-h|--help) sed -n '3,13p' "$0"; exit 0 ;;
+		*) echo "unknown argument $1" >&2; exit 2 ;;
+	esac
+	shift
+done
+T0=$(date +%s)
+if [ -n "$URL" ]; then
+	[ -f "$SECRETS" ] || { echo "--url needs --secrets-file with VM_TOKEN and RUN_TOKEN" >&2; exit 2; }
+	tok() { grep "^$1=" "$SECRETS" | head -1 | cut -d= -f2-; }
+	echo "remote: $URL"
+	E2E_BASE="${URL%/}" E2E_RUN_TOKEN="$(tok RUN_TOKEN)" E2E_VM_TOKEN="$(tok VM_TOKEN)" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF node "$CF/tools/e2e.mjs"
+	RC=$?; echo "e2e: $([ $RC = 0 ] && echo PASS || echo FAIL) in $(( $(date +%s) - T0 )) s"; exit $RC
+fi
+W=$(mktemp -d "${TMPDIR:-/tmp}/unkernel-e2e.XXXXXX") || exit 1
+DEV=""
+cleanup() {
+	if [ -n "$DEV" ]; then
+		kill -TERM -- "-$DEV" 2>/dev/null
+		for _ in $(seq 1 50); do kill -0 -- "-$DEV" 2>/dev/null || break; perl -e 'select(undef,undef,undef,0.1)'; done
+		kill -KILL -- "-$DEV" 2>/dev/null
+	fi
+	rm -rf "$W"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# Local workerd has no 128 MB isolate limit and puts every object in one isolate, so the isolate memory budget
+# (src/isolate.ts) is raised to 1024 MiB here; the "isolate" stage asks for the production 110 MiB itself (E2E_HOOKS).
+# The dev-local config, with its paths made absolute, in the temporary directory: cf dev keeps its state
+# (.cloudflare/, .wrangler/) next to the config, so every run starts from an empty disk, registry and R2.
+for f in cloudflare.config.ts wrangler.config.ts package.json; do sed "s#\"\.\./#\"$CF/#g" "$CF/dev-local/$f" > "$W/$f"; done
+ln -s "$CF/node_modules" "$W/node_modules"
+export WRANGLER_REGISTRY_PATH="$W/registry"
+mkdir -p "$WRANGLER_REGISTRY_PATH"
+RUN_TOKEN=$(openssl rand -hex 24) VM_TOKEN=$(openssl rand -hex 24)
+( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars" )
+free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+PORT=$(free_port) IPORT=$(free_port)
+
+set -m # the dev server gets its own process group, so cleanup stops workerd too
+( cd "$W" && exec "$CF/node_modules/.bin/cf" dev --port "$PORT" --ip 127.0.0.1 --inspector-port "$IPORT" > "$W/dev.log" 2>&1 ) &
+DEV=$!
+set +m
+for _ in $(seq 1 600); do
+	grep -q "Ready on" "$W/dev.log" 2>/dev/null && break
+	kill -0 "$DEV" 2>/dev/null || break
+	perl -e 'select(undef,undef,undef,0.1)'
+done
+if ! grep -q "Ready on" "$W/dev.log"; then
+	echo "FAIL  dev server did not start"; tail -30 "$W/dev.log"; exit 1
+fi
+echo "dev server on 127.0.0.1:$PORT after $(( $(date +%s) - T0 )) s (state in $W, removed at exit)"
+
+E2E_BASE="http://127.0.0.1:$PORT" E2E_RUN_TOKEN="$RUN_TOKEN" E2E_VM_TOKEN="$VM_TOKEN" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF \
+	E2E_LOG="$W/fail.log" node "$CF/tools/e2e.mjs"
+RC=$?
+if [ $RC != 0 ]; then
+	echo "---- failing stages (details)"; [ -f "$W/fail.log" ] && tail -c 6000 "$W/fail.log"
+	echo "---- dev server log (end)"; grep -v -E '^\[wrangler:info\] (GET|POST|PATCH|DELETE) ' "$W/dev.log" | tail -40
+fi
+echo "e2e: $([ $RC = 0 ] && echo PASS || echo FAIL) in $(( $(date +%s) - T0 )) s"
+exit $RC

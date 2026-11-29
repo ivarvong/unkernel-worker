@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MIT
+// End-to-end stages against a running local `cf dev` (started by ../e2e.sh). One line per stage:
+//   PASS|FAIL  <stage>  <seconds>  <detail>
+// Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
+// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages).
+import { appendFileSync } from "node:fs";
+
+const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
+const RUN = process.env.E2E_RUN_TOKEN ?? "", VMT = process.env.E2E_VM_TOKEN ?? "";
+const FULL = process.env.E2E_FULL === "1";
+const ONLY = (process.env.E2E_ONLY ?? "").split(",").filter(Boolean);
+const LOG = process.env.E2E_LOG;
+const tag = `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const auth = { authorization: `Bearer ${RUN}` };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A failing stage's details: to E2E_LOG (local runs, printed by e2e.sh at the end), else straight to stdout (--url). */
+function log(name, what) {
+	const text = `--- ${name}\n${typeof what === "string" ? what : JSON.stringify(what, null, 1)}\n`;
+	if (LOG) appendFileSync(LOG, text); else process.stdout.write(text.length > 20000 ? `${text.slice(0, 10000)}\n[... ${text.length - 20000} bytes ...]\n${text.slice(-10000)}` : text);
+}
+function must(cond, msg, ctx) { if (!cond) { const e = new Error(msg); e.ctx = ctx; throw e; } }
+
+/** POST /run/<vm>: the reply is newlines (keep-alive) and then one JSON document. */
+async function run(vm, cmds, extra = {}) {
+	const r = await fetch(`${BASE}/run/${vm}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmds, ...extra }) });
+	const t = (await r.text()).trim();
+	must(r.ok, `/run/ ${r.status}: ${t.slice(0, 200)}`);
+	const j = JSON.parse(t);
+	must(!j.failed, `/run/ failed: ${String(j.failed).slice(0, 300)}`, j);
+	return j;
+}
+const res = (j, i) => j.results?.[i] ?? {};
+const brief = (j) => ({ isolate: j.isolate, isolateAtReset: j.isolateAtReset, evicted: j.evicted, error: j.error, replays: j.replays, storageReset: j.storageReset, recycles: j.recycles, elapsedMs: j.elapsedMs, swap: j.swap, disk: j.disk, logs: j.logs, results: (j.results ?? []).map((r) => ({ cmd: r.cmd.slice(0, 80), code: r.code, state: r.state, ms: r.ms, out: String(r.out ?? "").slice(-600) })), console: String(j.console ?? "").slice(-1200) });
+
+/** Swap check and hog: a tmpfs filled with `mb` MB of random data in 8 MB chunks, each md5'd while still in RAM, then all re-read. */
+const SWAP_SHOW = "cat /proc/swaps; cat /sys/module/zswap/parameters/enabled";
+const hog = (mb) => `sudo mkdir -p /mnt/hog && sudo mount -t tmpfs -o size=${mb + 64}m,mode=1777 tmpfs /mnt/hog && cd /mnt/hog && rm -f /tmp/sums && for i in $(seq 1 ${Math.ceil(mb / 8)}); do dd if=/dev/urandom of=c$i bs=1M count=8 2>/dev/null && md5sum c$i >> /tmp/sums || exit 1; done && md5sum -c -s /tmp/sums && echo HOG_OK $(du -sm /mnt/hog | cut -f1)MB $(grep -E '^(pswpout|zswpout) ' /proc/vmstat | tr '\\n' ' '); cd /; sudo umount /mnt/hog`;
+/** The platform's read-only view key for a run (registry.ts hmac): HMAC-SHA256(RUN_TOKEN, "view:" + id), 16 bytes hex. */
+async function viewKey(scope, kind = "view") {
+	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(RUN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+	return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${kind}:${scope}`)))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+/** After a hog: memory, swap traffic and any OOM kill, for the failure details. */
+const MEMDIAG = "echo '--- diag'; free -m; cat /proc/swaps; grep -E '^(pswpin|pswpout|zswpout|zswpwb|oom_kill|allocstall_normal|pgscan_direct|pgsteal_direct) ' /proc/vmstat; sysctl vm.swappiness vm.min_free_kbytes vm.watermark_scale_factor 2>/dev/null; dmesg | grep -iE -A3 'invoked oom|out of memory|killed process|page allocation failure' | tail -30";
+const swapOk = (out) => /\/data\/swapfile\s+file/.test(out) && /\bY\b/.test(out);
+
+async function job(vm, spec, maxMs = 180000) {
+	const r = await fetch(`${BASE}/job/${vm}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(spec) });
+	const s = await r.json().catch(() => ({}));
+	must(r.ok && s.url, `job start ${r.status}`, s);
+	const t0 = Date.now();
+	for (;;) {
+		await wait(1000);
+		const j = await (await fetch(`${BASE}${s.url}`, { headers: auth })).json();
+		if (j.state !== "running") return j;
+		must(Date.now() - t0 < maxMs, `job still running after ${maxMs / 1000} s (hops ${j.hops})`, j);
+	}
+}
+
+/** The terminal: wait for a prompt, send each command, collect the screen; resolve when `until` matches. */
+function term(vm, cmds, until, maxMs) {
+	return new Promise((resolve, reject) => {
+		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`);
+		ws.binaryType = "arraybuffer";
+		const dec = new TextDecoder();
+		let out = "", sent = 0, i = 0;
+		const clean = () => out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
+		const done = (err) => { clearInterval(iv); clearTimeout(to); try { ws.close(); } catch {} err ? reject(Object.assign(new Error(err), { ctx: clean().slice(-3000) })) : resolve(clean()); };
+		ws.onmessage = (e) => { if (typeof e.data !== "string") out += dec.decode(e.data, { stream: true }); };
+		ws.onerror = () => done("websocket error");
+		ws.onclose = (e) => done(`websocket closed ${e.code} ${e.reason}`);
+		const iv = setInterval(() => {
+			const tail = clean().slice(sent);
+			if (i < cmds.length && /[#$⇒] /.test(tail)) { sent = clean().length; ws.send(new TextEncoder().encode(cmds[i++] + "\n")); }
+			else if (i === cmds.length && until.test(clean().slice(sent))) done();
+		}, 100);
+		const to = setTimeout(() => done(`no match for ${until} in ${maxMs / 1000} s`), maxMs);
+	});
+}
+
+/** The CI stage's run: POST /ci/run, then poll until it ends. Started at once, awaited in the "ci" stage. */
+async function ciStart() {
+	const t0 = Date.now();
+	// A tiny public repo, an inline config, 3 jobs on 2 shards; the golden is built in this run's local state.
+	const repo = "jonschlinkert/is-number", sha = "98e8ff1da1a89f93d1397a24d7413ed15421c139";
+	const config = {
+		version: 1, shards: 2,
+		cache: { key: ["package.json"], apk: ["git", "nodejs", "npm"], install: [], memoryMiB: 96, swap: "" },
+		defaults: { memoryMiB: 64, swap: "", timeoutSec: 120 },
+		jobs: [
+			{ name: "files", run: "test -f package.json && test -f index.js && git ls-files | wc -l" },
+			{ name: "load", run: "node -e \"const n=require('./'); if(!n(5)||n('x')) process.exit(1); console.log('is-number ok')\"" },
+			{ name: "swap", run: "grep -q \"^/data/swapfile \" /proc/swaps && echo swap-on" },
+		],
+	};
+	const r = await fetch(`${BASE}/ci/run`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ repo, sha, config, shards: 2 }) });
+	const s = await r.json().catch(() => ({}));
+	must(r.ok && s.id, `POST /ci/run ${r.status}`, s);
+	let v;
+	for (;;) {
+		await wait(2000);
+		v = await (await fetch(`${BASE}/ci/runs/${s.id}`, { headers: auth })).json();
+		if (["done", "cancelled", "error"].includes(v.state)) break;
+		must(Date.now() - t0 < 290000, `run ${s.id} still ${v.state} after 290 s`, v);
+	}
+	return { s, v, ms: Date.now() - t0 };
+}
+
+const stages = [
+	["auth", async () => {
+		const page = await fetch(`${BASE}/`);
+		must(page.status === 200, `GET / ${page.status}`);
+		const codes = {};
+		for (const [m, p] of [["GET", "/vm/x"], ["POST", "/run/x"], ["GET", "/job/x"], ["GET", "/ci/x"]]) codes[`${m} ${p}`] = (await fetch(`${BASE}${p}`, { method: m })).status;
+		must(Object.values(codes).every((c) => c === 401), `want 401s: ${JSON.stringify(codes)}`);
+		const h = await (await fetch(`${BASE}/ci/health`)).text();
+		must(h.trim() === '{"ok":true}', `/ci/health: ${h.slice(0, 200)}`);
+		return `page 200, 4x401, health ${h.trim()}`;
+	}],
+	["run+sync", async () => {
+		const j = await run(`${tag}-s2`, ["uname -a", "echo base | sudo tee /data/base.txt >/dev/null; sync; cat /data/base.txt"], { timeoutSec: 120 });
+		const saves = j.disk?.saves ?? j.disk?.store?.saves ?? 0;
+		must(res(j, 0).code === 0 && /^Linux unkernel .* aarch64/.test(res(j, 0).out), "uname", brief(j));
+		must(j.synced === true && saves >= 1 && res(j, 1).out === "base", `synced ${j.synced} saves ${saves} out ${res(j, 1).out}`, brief(j));
+		return `uname ok, synced:true saves ${saves}, boot ${j.bootMs} ms`;
+	}],
+	["net", async () => {
+		const j = await run(`${tag}-s3`, ["sudo apk add -q jq && echo '{\"a\":3}' | jq .a", "wget -T 10 -qO- http://example.com >/dev/null 2>&1; echo rc=$?", "wget -T 10 -qO- https://example.com >/dev/null 2>&1; echo rc=$?"], { timeoutSec: 180 });
+		must(res(j, 0).code === 0 && res(j, 0).out.trim().endsWith("3"), "apk add jq", brief(j));
+		must(res(j, 1).out.trim() !== "rc=0" && res(j, 2).out.trim() !== "rc=0", "example.com was reachable", brief(j));
+		return `apk add jq ok (${res(j, 0).ms} ms); example.com http ${res(j, 1).out.trim()} https ${res(j, 2).out.trim()}`;
+	}],
+	["node", async () => {
+		const cmds = ["sudo apk add -q nodejs && /usr/bin/node -e 'console.log(1+1)'"];
+		if (FULL) cmds.push("node -e 'console.log(1+1)' 2>&1 | tail -1; node -v"); // the stock shim (downloads node, ~45 s)
+		const j = await run(`${tag}-s4`, cmds, { timeoutSec: 240 });
+		must(res(j, 0).code === 0 && /^2$/m.test(res(j, 0).out), "apk nodejs", brief(j));
+		if (FULL) must(res(j, 1).code === 0 && /^2$/m.test(res(j, 1).out), "node shim", brief(j));
+		return `apk nodejs: 2 (${res(j, 0).ms} ms)${FULL ? `; shim ${res(j, 1).out.trim().split("\n").pop()}` : ""}`;
+	}],
+	["reset", async () => {
+		// The platform's reset of a new object (simulated: save 2 throws it): the kernel stops, the run is replayed on a
+		// rolled-back disk, and the reply says replays 1. The file must not exist when the (replayed) run starts.
+		const j = await run(`${tag}-r`, ["test ! -e /data/once || { echo SEEN-BEFORE; exit 1; }; sudo dd if=/dev/urandom of=/data/once bs=1M count=24 2>/dev/null && sync && sudo md5sum /data/once | cut -c1-8 && echo WROTE"], { timeoutSec: 120, failSaveAt: 2 });
+		// At least the forced one; a real platform reset on a brand-new object (prod) can add more.
+		must(j.replays >= 1 && res(j, 0).code === 0 && /WROTE/.test(res(j, 0).out) && j.synced === true, `replays ${j.replays} code ${res(j, 0).code}`, brief(j));
+		return `simulated reset on save 2 -> replays ${j.replays}, rc 0, synced:true, saves ${j.disk?.saves}`;
+	}],
+	["clock", async () => {
+		// Guest time against host wall time, at 64 and 96 MiB: a CPU loop, then (64 MiB) a swap-heavy hog. The guest's
+		// monotonic clock must neither crawl (timers starve) nor run away (kwtel stepping it); within 0.75-1.33x.
+		const up = "cut -d' ' -f1 /proc/uptime";
+		const loop = `a=$(${up}); i=0; while [ $i -lt 60000 ]; do i=$((i+1)); done; b=$(${up}); echo $a $b`;
+		const parts = [];
+		for (const [mib, cmd] of [[96, loop], [64, loop], [64, `a=$(${up}); ( ${hog(96)} ) >/dev/null 2>&1; b=$(${up}); echo $a $b`]]) {
+			const j = await run(`${tag}-clk${parts.length}`, [cmd], { memoryMiB: mib, timeoutSec: 240 });
+			const [a, b] = res(j, 0).out.trim().split(/\s+/).map(Number);
+			const ratio = (b - a) / (res(j, 0).ms / 1000);
+			must(Number.isFinite(ratio) && ratio > 0.75 && ratio < 1.33, `${mib} MiB: guest ${(b - a).toFixed(1)} s in ${(res(j, 0).ms / 1000).toFixed(1)} s wall`, brief(j));
+			parts.push(`${mib} MiB${parts.length === 2 ? " swap" : ""}: guest ${(b - a).toFixed(1)} s / wall ${(res(j, 0).ms / 1000).toFixed(1)} s = ${ratio.toFixed(2)}`);
+		}
+		return parts.join("; ");
+	}],
+	["swap/run", async () => {
+		// Swap is on by default: no setup line. 64 MiB guest (52 usable), a 128 MB hog.
+		const j = await run(`${tag}-s5`, [SWAP_SHOW, hog(128), MEMDIAG], { memoryMiB: 64, timeoutSec: 240 });
+		must(swapOk(res(j, 0).out), "swap not on by default", brief(j));
+		must(res(j, 1).code === 0 && /^HOG_OK \d+MB/m.test(res(j, 1).out), "hog", brief(j));
+		return `swapfile on, ${res(j, 1).out.trim().split("\n").pop()} (${res(j, 1).ms} ms); ${j.memoryMiB} MiB, isolate ${j.isolate?.id} ${JSON.stringify(j.isolate?.live)}`;
+	}],
+	["job", async () => {
+		const j = await job(`${tag}-s6`, { cmds: ["i=0; while [ $i -lt 120000 ]; do i=$((i+1)); done; echo counted $i"], memoryMiB: 64, budgetMs: 5000, timeoutSec: 300 });
+		const restores = (j.hopLog ?? []).filter((h) => h.kind === "resume").length;
+		must(j.state === "done" && j.rc === 0 && /counted 120000/.test(j.outTail ?? ""), `state ${j.state} rc ${j.rc}`, { ...j, hopLog: undefined });
+		must(restores >= 2, `only ${restores} restores (hops ${j.hops})`, { ...j, hopLog: undefined });
+		return `rc 0, counted 120000, ${j.hops} hops, ${restores} restores`;
+	}],
+	["swap/job", async () => {
+		// The job API: swap on by default in a fresh boot, and still on (once) after restores.
+		const cmds = [`${SWAP_SHOW}; ( ${hog(128)} ) || echo "HOG_FAIL rc=$?"; ${MEMDIAG}; i=0; while [ $i -lt 60000 ]; do i=$((i+1)); done; grep -c swapfile /proc/swaps`];
+		const j = await job(`${tag}-s6s`, { cmds, memoryMiB: 64, budgetMs: 5000, timeoutSec: 300 });
+		const out = j.outTail ?? "", restores = (j.hopLog ?? []).filter((h) => h.kind === "resume").length;
+		must(j.state === "done" && j.rc === 0 && swapOk(out) && /^HOG_OK \d+MB/m.test(out) && /^1$/m.test(out), `state ${j.state} rc ${j.rc} hops ${j.hops} retries ${j.retries}${/HOG_FAIL/.test(out) ? " (hog failed)" : ""}${swapOk(out) ? "" : " (swap not on)"}`, { ...j, outTail: j.outTail, hopLog: (j.hopLog ?? []).map((h) => ({ n: h.n, kind: h.kind, end: h.end, error: h.error, trigger: h.trigger, isolate: h.isolate, evicted: h.evicted, rolledBackBlocks: h.rolledBackBlocks, logs: h.logs, cpuEstMs: h.cpuEstMs, wallMs: h.wallMs })) });
+		return `swapfile on, ${out.match(/^HOG_OK \d+MB.*/m)?.[0]}, ${restores} restores, one swap entry after`;
+	}],
+	["http", async () => {
+		// Inbound HTTP: /run/ puts a static page, a POST echo CGI and /data/web/start.sh (busybox httpd on :80) on the
+		// disk; the first request through /vm/<id>/http/ boots the long-lived web kernel, which runs start.sh.
+		const vm = `${tag}-h`;
+		const prep = [
+			"sudo apk add -q busybox-extras",
+			"sudo mkdir -p /data/www/cgi-bin /data/web && echo '<h1>hello from the guest</h1>' | sudo tee /data/www/index.html >/dev/null",
+			`printf '%s\\n' '#!/bin/sh' 'echo Content-Type: text/plain' 'echo' 'echo method=$REQUEST_METHOD' 'head -c \${CONTENT_LENGTH:-0}' | sudo tee /data/www/cgi-bin/echo >/dev/null && sudo chmod 755 /data/www/cgi-bin/echo`,
+			"printf '%s\\n' '#!/bin/sh' 'echo Content-Type: text/plain' 'echo' 'env' | sudo tee /data/www/cgi-bin/env >/dev/null && sudo chmod 755 /data/www/cgi-bin/env",
+			"echo 'busybox-extras httpd -p 80 -h /data/www' | sudo tee /data/web/start.sh >/dev/null && echo prepped",
+		];
+		const j = await run(vm, prep, { timeoutSec: 120, swap: 0 });
+		must(res(j, 4).out === "prepped", "prep", brief(j));
+		const u = `${BASE}/vm/${vm}/http`;
+		const none = await fetch(`${u}/`);
+		must(none.status === 401, `no token: ${none.status}`);
+		const badKey = await fetch(`${u}/?v=00`, { redirect: "manual" });
+		must(badKey.status === 401, `bad view key: ${badKey.status}`);
+		const t1 = Date.now();
+		const g = await fetch(`${u}/`, { headers: auth });
+		const gb = await g.text();
+		must(g.status === 200 && gb.includes("hello from the guest"), `GET ${g.status} ${gb.slice(0, 200)}`);
+		const boot = Date.now() - t1;
+		const t2 = Date.now();
+		const p = await fetch(`${u}/cgi-bin/echo`, { method: "POST", headers: { ...auth, "content-type": "text/plain" }, body: "ping-12345" });
+		const pb = await p.text();
+		must(p.status === 200 && /method=POST/.test(pb) && pb.includes("ping-12345"), `POST ${p.status} ${pb.slice(0, 200)}`);
+		const post = Date.now() - t2;
+		// What the guest got: the path without the /vm/<id>/http prefix, X-Forwarded-*, and neither our bearer nor cookie.
+		const e = await fetch(`${u}/cgi-bin/env?q=1`, { headers: { ...auth, cookie: "ukv=secret; keep=1" } });
+		const eb = await e.text();
+		const want = { REQUEST_URI: "/cgi-bin/env?q=1", HTTP_X_FORWARDED_PREFIX: `/vm/${vm}/http`, HTTP_X_FORWARDED_HOST: new URL(BASE).host, HTTP_X_FORWARDED_PROTO: new URL(BASE).protocol.replace(":", ""), HTTP_COOKIE: "keep=1" };
+		const env = Object.fromEntries(eb.split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+		const bad = Object.entries(want).filter(([k, v]) => env[k] !== v).map(([k]) => `${k}=${env[k]}`);
+		must(e.status === 200 && !bad.length, `guest saw: ${bad.join(" ")}`, eb);
+		must(!/Bearer|ukv=/.test(eb), "our token or cookie reached the guest", eb);
+		// The view key once in the URL: a redirect that sets the cookie and drops the key; then the cookie alone.
+		const key = await viewKey(vm, "http");
+		const r = await fetch(`${u}/?v=${key}`, { redirect: "manual" });
+		const ck = (r.headers.get("set-cookie") ?? "").split(";")[0];
+		must(r.status === 303 && !/v=/.test(r.headers.get("location") ?? "") && ck.startsWith("ukv="), `view key redirect ${r.status}`);
+		const c = await fetch(`${u}/`, { headers: { cookie: ck } });
+		must(c.status === 200 && (await c.text()).includes("hello"), `cookie GET ${c.status}`);
+		return `401 without token, GET 200 (first, with boot: ${boot} ms), POST echo 200 (${post} ms), prefix stripped + X-Forwarded-* ok, no token in the guest, view-key cookie 200`;
+	}],
+	["isolate", async () => {
+		// Isolate memory budget (isolate.ts): a web kernel (96 MiB) idle for > 10 s, then a 96 MiB /run/ in the same
+		// isolate (locally every object shares one): the web kernel is stopped, or the run shrunk, never both over 110 MiB.
+		const vm = `${tag}-iso`;
+		const w = await fetch(`${BASE}/vm/${vm}/http/`, { headers: auth });
+		await w.arrayBuffer();
+		await wait(11000);
+		const j = await run(`${vm}b`, ["free -m | sed -n 2p"], { memoryMiB: 96, timeoutSec: 60, budgetMiB: 110 });
+		const iso = j.isolate ?? {};
+		must(iso.id && (iso.kernels === 1 || iso.wasmMiB <= 110) && (j.evicted ?? []).some((e) => e.startsWith("web:")), `isolate ${JSON.stringify(iso)} evicted ${JSON.stringify(j.evicted)}`, brief(j));
+		return `isolate ${iso.id}: ${iso.kernels} kernel(s), ${iso.wasmMiB} MiB after admission; evicted ${JSON.stringify(j.evicted ?? [])}; run got ${j.memoryMiB} MiB${j.memoryAsked ? ` of ${j.memoryAsked}` : ""}; cross-object pulses ${iso.crossObjectPulses}`;
+	}],
+	["ci", async () => {
+		// Started before the other stages (ciRun below): it waits mostly on the network (apk, git) while they compute.
+		const { s, v, ms } = await ciRun;
+		must(v.state === "done" && v.result === "pass", `run ${v.state} ${v.result} ${JSON.stringify(v.counts ?? {})}`, { note: v.note, jobs: (v.jobs ?? []).map((j) => ({ name: j.name, state: j.state, rc: j.rc, note: j.note, tail: j.tail })) });
+		// The run page with its view key alone (no bearer), a bad key, and a stored log through the run's key.
+		const key = await viewKey(s.id);
+		const page = await fetch(`${BASE}/ci/ui/run/${s.id}?v=${key}`);
+		const html = await page.text();
+		must(page.status === 200 && html.includes(s.id), `run page with view key ${page.status}`);
+		const bad = await fetch(`${BASE}/ci/ui/run/${s.id}?v=00`);
+		must(bad.status === 401, `bad view key ${bad.status}`);
+		const logs = [...html.matchAll(/\/ci\/blob\/(logs\/[^"'?&<]+)/g)].map((m) => m[1]);
+		must(logs.length >= 1, "no stored log linked from the run page", html.slice(0, 2000));
+		const lg = await fetch(`${BASE}/ci/blob/${logs[0]}?v=${key}`);
+		const lt = await lg.text();
+		must(lg.status === 200 && /\[ci\] exit 0/.test(lt), `log ${logs[0]} ${lg.status}`, lt.slice(-800));
+		return `${s.id} pass ${JSON.stringify(v.counts ?? v.summary ?? "")} in ${Math.round(ms / 1000)} s from its start; ${logs.length} logs; page 200 with key, 401 without`;
+	}],
+	["terminal", async () => {
+		const out = await term(`${tag}-t`, ["echo h''i", `${SWAP_SHOW}`], /\/data\/swapfile[\s\S]*\n[YN]\n/, 90000);
+		must(/^hi$/m.test(out), "no hi", out.slice(-2000));
+		must(swapOk(out), "swap not on in the terminal", out.slice(-2000));
+		return "echo hi -> hi; swapfile on";
+	}],
+];
+stages.push(...stages.splice(stages.findIndex(([n]) => n === "ci"), 1)); // last: it ran alongside the others
+if (FULL) stages.push(["swap/terminal", async () => {
+	const out = await term(`${tag}-t2`, [hog(192)], /HOG_OK|\$ $/, 240000);
+	must(/^HOG_OK \d+MB/m.test(out), "hog in the terminal", out.slice(-2000));
+	return out.match(/^HOG_OK \d+MB.*/m)[0];
+}]);
+
+if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
+	// kprof (KPROF_PERIOD set): the web kernel samples; /vm/<id>/prof.* and their auth (as kprof's smoke-on.sh).
+	const vm = `${tag}-kp`, u = `${BASE}/vm/${vm}`;
+	const w = await fetch(`${u}/http/`, { headers: auth });
+	must([200, 404, 502].includes(w.status), `web boot ${w.status}`);
+	for (let i = 0; i < 3; i++) await (await fetch(`${u}/http/x${i}`, { headers: auth })).arrayBuffer();
+	const j = await (await fetch(`${u}/prof.json`, { headers: auth })).json();
+	must(j.samples > 0, `prof.json ${JSON.stringify(j).slice(0, 200)}`);
+	const svg = await fetch(`${u}/prof.svg?sec=60`, { headers: auth });
+	must(svg.status === 200 && (svg.headers.get("content-type") ?? "").startsWith("image/svg+xml") && (await svg.text()).length > 1000, `prof.svg ${svg.status}`);
+	const folded = (await (await fetch(`${u}/prof.folded`, { headers: auth })).text()).split("\n").length;
+	must(folded > 3, `prof.folded ${folded} lines`);
+	const codes = { none: (await fetch(`${u}/prof.json`)).status, t: (await fetch(`${u}/prof.json?t=${encodeURIComponent(RUN)}`)).status, wrong: (await fetch(`${u}/prof.json`, { headers: { authorization: "Bearer wrong" } })).status, badKey: (await fetch(`${u}/prof.json?v=deadbeef`, { redirect: "manual" })).status };
+	must(Object.values(codes).every((c) => c === 401), `want 401s: ${JSON.stringify(codes)}`);
+	const key = await viewKey(vm, "prof");
+	const r = await fetch(`${u}/prof.json?v=${key}`, { redirect: "manual" });
+	const ck = (r.headers.get("set-cookie") ?? "").split(";")[0];
+	must(r.status === 303 && ck === `ukp=${key}` && !/v=/.test(r.headers.get("location") ?? ""), `view key ${r.status}`);
+	must((await fetch(`${u}/prof.json`, { headers: { cookie: ck } })).status === 200, "cookie");
+	must((await fetch(`${BASE}/vm/other${vm}/prof.json`, { headers: { cookie: ck } })).status === 401, "cookie for another vm");
+	must((await fetch(`${BASE}/vm/nobody${vm}/prof.json`, { headers: auth })).status === 404, "vm not running");
+	return `${j.samples} samples, svg + folded (${folded} lines), 4x401, view-key cookie 200, other vm 401, not running 404`;
+}]);
+
+let failed = 0;
+const T0 = Date.now();
+const ciRun = !ONLY.length || ONLY.includes("ci") ? ciStart() : undefined;
+ciRun?.catch(() => {}); // reported by the "ci" stage
+for (const [name, fn] of stages) {
+	if (ONLY.length && !ONLY.includes(name)) continue;
+	const t0 = Date.now();
+	let line;
+	const secs = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6);
+	try { const d = await fn(); line = `PASS  ${name.padEnd(14)} ${secs()}s  ${d}`; }
+	catch (e) { failed++; line = `FAIL  ${name.padEnd(14)} ${secs()}s  ${String(e.message).slice(0, 300)}`; log(name, e.ctx ?? e.stack); }
+	console.log(line);
+}
+console.log(`${failed ? "FAIL" : "PASS"}  total          ${((Date.now() - T0) / 1000).toFixed(1).padStart(6)}s  ${failed} failed`);
+process.exit(failed ? 1 : 0);

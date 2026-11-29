@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>unkernel in a Worker</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+<style>
+html, body { margin: 0; height: 100%; background: #000; color: #aaa; font: 13px ui-monospace, Menlo, monospace; }
+body { display: flex; flex-direction: column; }
+header { padding: 6px 10px; border-bottom: 1px solid #222; display: flex; gap: 12px; flex-wrap: wrap; }
+header b { color: #fff; } #state { color: #7c7; } #state.bad { color: #e66; }
+#term { flex: 1; min-height: 0; padding: 4px; }
+a { color: #8af; }
+</style>
+</head>
+<body>
+<header><b>unkernel</b><span>Linux wasm running inside a Cloudflare Durable Object</span><span id="state">connecting</span><span id="vm"></span></header>
+<div id="term"></div>
+<script type="module">
+import { Terminal } from "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/+esm";
+import { FitAddon } from "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/+esm";
+const q = new URLSearchParams(location.search);
+let id = q.get("vm");
+if (!id) {
+	id = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	q.set("vm", id);
+	history.replaceState(null, "", "?" + q);
+}
+document.getElementById("vm").textContent = "vm " + id;
+const state = document.getElementById("state");
+const term = new Terminal({ cursorBlink: true, fontSize: 13, scrollback: 5000 });
+const fit = new FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById("term"));
+fit.fit();
+const enc = new TextEncoder();
+let ws;
+function connect() {
+	const u = new URL(`/vm/${id}`, location.href);
+	u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+	u.searchParams.set("cols", term.cols); u.searchParams.set("rows", term.rows);
+	if (q.get("distro")) u.searchParams.set("distro", q.get("distro"));
+	if (q.get("t")) u.searchParams.set("t", q.get("t"));
+	ws = new WebSocket(u);
+	ws.binaryType = "arraybuffer";
+	ws.onopen = () => { state.textContent = "connected"; state.className = ""; };
+	ws.onmessage = (ev) => { if (typeof ev.data !== "string") term.write(new Uint8Array(ev.data)); };
+	ws.onclose = (ev) => { state.textContent = `disconnected (${ev.code} ${ev.reason}); reload to reconnect`; state.className = "bad"; };
+}
+term.onData((d) => { if (ws?.readyState === 1) ws.send(enc.encode(d)); });
+term.onResize(({ cols, rows }) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ resize: { cols, rows } })); });
+addEventListener("resize", () => fit.fit());
+setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ ping: Date.now() })); }, 20000);
+connect();
+term.focus();
+</script>
+</body>
+</html>

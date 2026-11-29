@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "esnext", "module": "esnext", "moduleResolution": "bundler", "lib": ["esnext"],
+    "types": ["@cloudflare/workers-types", "node"],
+    "strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true,
+    "allowImportingTsExtensions": true, "allowArbitraryExtensions": true, "skipLibCheck": true, "noEmit": true
+  },
+  "include": ["src/**/*.ts", "types/*.d.ts", "unkernel/js/jspi.d.ts"]
+}
