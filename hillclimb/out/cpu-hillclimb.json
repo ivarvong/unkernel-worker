@@ -1,0 +1,969 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-29T21:47:57",
+  "zone": "America/New_York",
+  "micros": {
+    "int": {
+      "slowdown": 16.72,
+      "guestP50Ms": 1415.074,
+      "nativeP50Ms": 84.64,
+      "matchNative": true
+    },
+    "memcpy": {
+      "slowdown": 8.73,
+      "guestP50Ms": 172.775,
+      "nativeP50Ms": 19.795,
+      "matchNative": true
+    },
+    "copy_words": {
+      "slowdown": 8.76,
+      "guestP50Ms": 100.924,
+      "nativeP50Ms": 11.527,
+      "matchNative": true
+    },
+    "chase": {
+      "slowdown": 2.18,
+      "guestP50Ms": 296.099,
+      "nativeP50Ms": 136.125,
+      "matchNative": true
+    },
+    "fp": {
+      "slowdown": 33.87,
+      "guestP50Ms": 3244.524,
+      "nativeP50Ms": 95.804,
+      "matchNative": true
+    },
+    "syscall": {
+      "slowdown": 7.34,
+      "guestP50Ms": 111.759,
+      "nativeP50Ms": 15.234,
+      "matchNative": true
+    }
+  },
+  "hostHotspots": {
+    "int": {
+      "cmdMs": 4923,
+      "bootMs": 207,
+      "classes": {
+        "a64": 84.67,
+        "emu": 0.29,
+        "kernel": 7.91,
+        "js": 7.13,
+        "other": 0,
+        "generic_fp": 0,
+        "execGeneric": 0.13,
+        "kw_run": 84.3,
+        "translate": 0.09,
+        "loadstore_slow": 0.09,
+        "v8_idle": 5.92
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 5785753,
+          "pct": 84.3
+        },
+        {
+          "name": "(program)",
+          "samples": 185592,
+          "pct": 2.7
+        },
+        {
+          "name": "(idle)",
+          "samples": 168149,
+          "pct": 2.45
+        },
+        {
+          "name": "#sample",
+          "samples": 97125,
+          "pct": 1.42
+        },
+        {
+          "name": "(garbage collector)",
+          "samples": 52842,
+          "pct": 0.77
+        },
+        {
+          "name": "now",
+          "samples": 36259,
+          "pct": 0.53
+        },
+        {
+          "name": "wasm-to-js",
+          "samples": 30266,
+          "pct": 0.44
+        },
+        {
+          "name": "toArray",
+          "samples": 27421,
+          "pct": 0.4
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 6863380,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 6035292,
+          "pct": 87.93
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 6002873,
+          "pct": 87.46
+        },
+        {
+          "name": "kw_run",
+          "samples": 5820854,
+          "pct": 84.81
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 199087,
+          "pct": 2.9
+        },
+        {
+          "name": "(program)",
+          "samples": 185592,
+          "pct": 2.7
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "bench_int",
+          "samples": 120000,
+          "pct": 98.42
+        },
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 588,
+          "pct": 0.48
+        },
+        {
+          "name": "busybox+0x74cc",
+          "samples": 518,
+          "pct": 0.42
+        },
+        {
+          "name": "busybox+0x4220",
+          "samples": 292,
+          "pct": 0.24
+        },
+        {
+          "name": "strchrnul",
+          "samples": 123,
+          "pct": 0.1
+        }
+      ]
+    },
+    "fp": {
+      "cmdMs": 6987,
+      "bootMs": 199,
+      "classes": {
+        "a64": 81.19,
+        "emu": 0.06,
+        "kernel": 4.72,
+        "js": 4.39,
+        "other": 9.64,
+        "generic_fp": 22.6,
+        "execGeneric": 42.52,
+        "kw_run": 16.01,
+        "translate": 0.02,
+        "loadstore_slow": 0.01,
+        "v8_idle": 3.61
+      },
+      "self": [
+        {
+          "name": ".La64.decode.exec",
+          "samples": 2595166,
+          "pct": 33.92
+        },
+        {
+          "name": "kw_run",
+          "samples": 1225040,
+          "pct": 16.01
+        },
+        {
+          "name": ".La64.fparith.mulAdd__anon_21199",
+          "samples": 1175910,
+          "pct": 15.37
+        },
+        {
+          "name": ".La64.opexec.execGeneric",
+          "samples": 657616,
+          "pct": 8.6
+        },
+        {
+          "name": ".Lcpu.fpu.Fmt(u64).fma",
+          "samples": 616751,
+          "pct": 8.06
+        },
+        {
+          "name": ".La64.fparith.mul__anon_21173",
+          "samples": 553370,
+          "pct": 7.23
+        },
+        {
+          "name": "(idle)",
+          "samples": 136709,
+          "pct": 1.79
+        },
+        {
+          "name": "(program)",
+          "samples": 119064,
+          "pct": 1.56
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 7650456,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 7086475,
+          "pct": 92.63
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 7061559,
+          "pct": 92.3
+        },
+        {
+          "name": "kw_run",
+          "samples": 6910314,
+          "pct": 90.33
+        },
+        {
+          "name": ".La64.opexec.execGeneric",
+          "samples": 5682580,
+          "pct": 74.28
+        },
+        {
+          "name": ".La64.decode.exec",
+          "samples": 5028790,
+          "pct": 65.73
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "bench_fp",
+          "samples": 40000,
+          "pct": 95.43
+        },
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 594,
+          "pct": 1.42
+        },
+        {
+          "name": "busybox+0x74cc",
+          "samples": 515,
+          "pct": 1.23
+        },
+        {
+          "name": "busybox+0x4220",
+          "samples": 279,
+          "pct": 0.67
+        },
+        {
+          "name": "strchrnul",
+          "samples": 125,
+          "pct": 0.3
+        }
+      ]
+    },
+    "memcpy": {
+      "cmdMs": 956,
+      "bootMs": 243,
+      "classes": {
+        "a64": 63.28,
+        "emu": 0.39,
+        "kernel": 15.72,
+        "js": 20.61,
+        "other": 0,
+        "generic_fp": 0,
+        "execGeneric": 0.14,
+        "kw_run": 62.91,
+        "translate": 0.1,
+        "loadstore_slow": 0.09,
+        "v8_idle": 16.78
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 1031205,
+          "pct": 62.91
+        },
+        {
+          "name": "(idle)",
+          "samples": 178461,
+          "pct": 10.89
+        },
+        {
+          "name": "(program)",
+          "samples": 87154,
+          "pct": 5.32
+        },
+        {
+          "name": "kwvsock_rx_work",
+          "samples": 51389,
+          "pct": 3.14
+        },
+        {
+          "name": "#sample",
+          "samples": 29254,
+          "pct": 1.78
+        },
+        {
+          "name": "toArray",
+          "samples": 28624,
+          "pct": 1.75
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 12775,
+          "pct": 0.78
+        },
+        {
+          "name": "do_pte_missing",
+          "samples": 11076,
+          "pct": 0.68
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 1639165,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 1188182,
+          "pct": 72.49
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 1112690,
+          "pct": 67.88
+        },
+        {
+          "name": "kw_run",
+          "samples": 1039836,
+          "pct": 63.44
+        },
+        {
+          "name": "(idle)",
+          "samples": 178461,
+          "pct": 10.89
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 108651,
+          "pct": 6.63
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "memcpy",
+          "samples": 20974,
+          "pct": 90.4
+        },
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 590,
+          "pct": 2.54
+        },
+        {
+          "name": "busybox+0x74cc",
+          "samples": 531,
+          "pct": 2.29
+        },
+        {
+          "name": "bench_memcpy",
+          "samples": 164,
+          "pct": 0.71
+        },
+        {
+          "name": "busybox+0x4220",
+          "samples": 138,
+          "pct": 0.59
+        }
+      ]
+    },
+    "copy_words": {
+      "cmdMs": 510,
+      "bootMs": 87,
+      "classes": {
+        "a64": 61.67,
+        "emu": 0.53,
+        "kernel": 21.35,
+        "js": 16.45,
+        "other": 0,
+        "generic_fp": 0,
+        "execGeneric": 0.17,
+        "kw_run": 61.16,
+        "translate": 0.15,
+        "loadstore_slow": 0.03,
+        "v8_idle": 10.79
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 623445,
+          "pct": 61.16
+        },
+        {
+          "name": "(program)",
+          "samples": 58282,
+          "pct": 5.72
+        },
+        {
+          "name": "unkernel.wasm_switch_to",
+          "samples": 49544,
+          "pct": 4.86
+        },
+        {
+          "name": "(idle)",
+          "samples": 29188,
+          "pct": 2.86
+        },
+        {
+          "name": "#sample",
+          "samples": 23315,
+          "pct": 2.29
+        },
+        {
+          "name": "(garbage collector)",
+          "samples": 22542,
+          "pct": 2.21
+        },
+        {
+          "name": "toArray",
+          "samples": 19600,
+          "pct": 1.92
+        },
+        {
+          "name": "(anonymous)",
+          "samples": 19259,
+          "pct": 1.89
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 1019319,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 707862,
+          "pct": 69.44
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 688151,
+          "pct": 67.51
+        },
+        {
+          "name": "kw_run",
+          "samples": 630285,
+          "pct": 61.83
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 84988,
+          "pct": 8.34
+        },
+        {
+          "name": "(program)",
+          "samples": 58282,
+          "pct": 5.72
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "memcpy",
+          "samples": 10487,
+          "pct": 76.93
+        },
+        {
+          "name": "bench_copy_words",
+          "samples": 1215,
+          "pct": 8.91
+        },
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 596,
+          "pct": 4.37
+        },
+        {
+          "name": "busybox+0x74cc",
+          "samples": 521,
+          "pct": 3.82
+        },
+        {
+          "name": "busybox+0x4220",
+          "samples": 291,
+          "pct": 2.13
+        }
+      ]
+    },
+    "chase": {
+      "cmdMs": 1302,
+      "bootMs": 94,
+      "classes": {
+        "a64": 79.01,
+        "emu": 0.36,
+        "kernel": 12.14,
+        "js": 8.48,
+        "other": 0,
+        "generic_fp": 0,
+        "execGeneric": 0.08,
+        "kw_run": 78.61,
+        "translate": 0.04,
+        "loadstore_slow": 0.13,
+        "v8_idle": 4.77
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 1415038,
+          "pct": 78.61
+        },
+        {
+          "name": "(program)",
+          "samples": 58325,
+          "pct": 3.24
+        },
+        {
+          "name": "ReadableStream",
+          "samples": 28021,
+          "pct": 1.56
+        },
+        {
+          "name": "arrayBuffer",
+          "samples": 25534,
+          "pct": 1.42
+        },
+        {
+          "name": "(anonymous)",
+          "samples": 25097,
+          "pct": 1.39
+        },
+        {
+          "name": "toArray",
+          "samples": 18501,
+          "pct": 1.03
+        },
+        {
+          "name": "(idle)",
+          "samples": 17046,
+          "pct": 0.95
+        },
+        {
+          "name": "#sample",
+          "samples": 14733,
+          "pct": 0.82
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 1800057,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 1506401,
+          "pct": 83.69
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 1483541,
+          "pct": 82.42
+        },
+        {
+          "name": "kw_run",
+          "samples": 1424522,
+          "pct": 79.14
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 66227,
+          "pct": 3.68
+        },
+        {
+          "name": "(program)",
+          "samples": 58325,
+          "pct": 3.24
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "bench_chase",
+          "samples": 16784,
+          "pct": 89.7
+        },
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 596,
+          "pct": 3.19
+        },
+        {
+          "name": "busybox+0x74cc",
+          "samples": 511,
+          "pct": 2.73
+        },
+        {
+          "name": "busybox+0x4220",
+          "samples": 291,
+          "pct": 1.56
+        },
+        {
+          "name": "strchrnul",
+          "samples": 125,
+          "pct": 0.67
+        }
+      ]
+    },
+    "syscall": {
+      "cmdMs": 1043,
+      "bootMs": 79,
+      "classes": {
+        "a64": 35.36,
+        "emu": 1.13,
+        "kernel": 31.88,
+        "js": 31.63,
+        "other": 0,
+        "generic_fp": 0,
+        "execGeneric": 0.74,
+        "kw_run": 33.78,
+        "translate": 0.12,
+        "loadstore_slow": 0.08,
+        "v8_idle": 17.72
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 558436,
+          "pct": 33.78
+        },
+        {
+          "name": "(program)",
+          "samples": 235654,
+          "pct": 14.26
+        },
+        {
+          "name": "now",
+          "samples": 190652,
+          "pct": 11.53
+        },
+        {
+          "name": "(anonymous)",
+          "samples": 129909,
+          "pct": 7.86
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 61401,
+          "pct": 3.71
+        },
+        {
+          "name": "wasm-to-js",
+          "samples": 60446,
+          "pct": 3.66
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 45082,
+          "pct": 2.73
+        },
+        {
+          "name": "(idle)",
+          "samples": 42569,
+          "pct": 2.58
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 1652935,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 777249,
+          "pct": 47.02
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 749920,
+          "pct": 45.37
+        },
+        {
+          "name": "kw_run",
+          "samples": 587177,
+          "pct": 35.52
+        },
+        {
+          "name": "(program)",
+          "samples": 235654,
+          "pct": 14.26
+        },
+        {
+          "name": "now",
+          "samples": 190652,
+          "pct": 11.53
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 6786,
+          "pct": 83.33
+        },
+        {
+          "name": "busybox+0x74cc",
+          "samples": 517,
+          "pct": 6.35
+        },
+        {
+          "name": "busybox+0x4220",
+          "samples": 293,
+          "pct": 3.6
+        },
+        {
+          "name": "strchrnul",
+          "samples": 120,
+          "pct": 1.47
+        },
+        {
+          "name": "_dlstart",
+          "samples": 73,
+          "pct": 0.9
+        }
+      ]
+    },
+    "gcc_cc1": {
+      "cmdMs": 10226,
+      "bootMs": 96,
+      "classes": {
+        "a64": 77.86,
+        "emu": 0.61,
+        "kernel": 12.34,
+        "js": 9.19,
+        "other": 0,
+        "generic_fp": 0,
+        "execGeneric": 0.51,
+        "kw_run": 76.93,
+        "translate": 0.26,
+        "loadstore_slow": 0.26,
+        "v8_idle": 4.85
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 10444457,
+          "pct": 76.93
+        },
+        {
+          "name": "(program)",
+          "samples": 379997,
+          "pct": 2.8
+        },
+        {
+          "name": "#sample",
+          "samples": 328116,
+          "pct": 2.42
+        },
+        {
+          "name": "(anonymous)",
+          "samples": 218298,
+          "pct": 1.61
+        },
+        {
+          "name": "folded",
+          "samples": 213478,
+          "pct": 1.57
+        },
+        {
+          "name": "next",
+          "samples": 178826,
+          "pct": 1.32
+        },
+        {
+          "name": "(idle)",
+          "samples": 174217,
+          "pct": 1.28
+        },
+        {
+          "name": "flameSvg",
+          "samples": 117084,
+          "pct": 0.86
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 13576992,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 11133583,
+          "pct": 82
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 11025448,
+          "pct": 81.21
+        },
+        {
+          "name": "kw_run",
+          "samples": 10628627,
+          "pct": 78.28
+        },
+        {
+          "name": "file:///bundle/dev-entry.js",
+          "samples": 740556,
+          "pct": 5.45
+        },
+        {
+          "name": "drain",
+          "samples": 425470,
+          "pct": 3.13
+        }
+      ],
+      "kprofLeaf": [
+        {
+          "name": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 5937,
+          "pct": 4.1
+        },
+        {
+          "name": "[anon 0x89a120]",
+          "samples": 3622,
+          "pct": 2.5
+        },
+        {
+          "name": "[anon 0x1156388]",
+          "samples": 3619,
+          "pct": 2.5
+        },
+        {
+          "name": "[anon 0xbac0d4]",
+          "samples": 3203,
+          "pct": 2.21
+        },
+        {
+          "name": "[anon 0x1eb5dc0]",
+          "samples": 2599,
+          "pct": 1.79
+        }
+      ]
+    },
+    "gcc_cc1_nokprof": {
+      "cmdMs": 8550,
+      "bootMs": 227,
+      "classes": {
+        "a64": 90.56,
+        "emu": 0.49,
+        "kernel": 3.23,
+        "js": 5.71,
+        "other": 0,
+        "generic_fp": 0.01,
+        "execGeneric": 0.54,
+        "kw_run": 89.67,
+        "translate": 0.19,
+        "loadstore_slow": 0.23,
+        "v8_idle": 3.98
+      },
+      "self": [
+        {
+          "name": "kw_run",
+          "samples": 8245944,
+          "pct": 89.67
+        },
+        {
+          "name": "(idle)",
+          "samples": 207789,
+          "pct": 2.26
+        },
+        {
+          "name": "(program)",
+          "samples": 123009,
+          "pct": 1.34
+        },
+        {
+          "name": "next",
+          "samples": 73730,
+          "pct": 0.8
+        },
+        {
+          "name": "parked",
+          "samples": 41856,
+          "pct": 0.46
+        },
+        {
+          "name": ".La64.decode.exec",
+          "samples": 40869,
+          "pct": 0.44
+        },
+        {
+          "name": "(garbage collector)",
+          "samples": 35223,
+          "pct": 0.38
+        },
+        {
+          "name": "exec",
+          "samples": 28485,
+          "pct": 0.31
+        }
+      ],
+      "inclusive": [
+        {
+          "name": "(root)",
+          "samples": 9195999,
+          "pct": 100
+        },
+        {
+          "name": "ret_from_fork",
+          "samples": 8552100,
+          "pct": 93
+        },
+        {
+          "name": "user_mode_loop",
+          "samples": 8520165,
+          "pct": 92.65
+        },
+        {
+          "name": "kw_run",
+          "samples": 8358837,
+          "pct": 90.9
+        },
+        {
+          "name": "(idle)",
+          "samples": 207789,
+          "pct": 2.26
+        },
+        {
+          "name": "(program)",
+          "samples": 123009,
+          "pct": 1.34
+        }
+      ],
+      "kprofLeaf": []
+    }
+  },
+  "fusion": {
+    "status": "reverted",
+    "patch": "hillclimb/patches/fuse-adds-bcond.patch",
+    "correctness": "68/68 a64-test cases ok including lockstep; official checksums unchanged",
+    "reason": "no reliable MIPS win on the no-JIT wasm64 harness; fib/sha medians moved down in repeated runs; likely a larger doOp/br_table"
+  }
+}

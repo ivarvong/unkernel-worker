@@ -5,3 +5,30 @@ node_modules/
 .dev.vars
 src/unkernel.wasm
 src/unkernel.wasm.part
+
+# hillclimb local state (not results JSON)
+hillclimb/state/
+hillclimb/logs/
+hillclimb/.dev.vars
+hillclimb/tokens.env
+.dev.vars
+dev-local/.dev.vars
+dev-local/.cloudflare/
+dev-local/.wrangler/
+# local deps in this worktree
+dev-local/node_modules/
+
+# hillclimb: generated / local-only
+hillclimb/state/
+hillclimb/logs/
+hillclimb/registry/
+hillclimb/tokens.env
+hillclimb/out/kprof/
+hillclimb/out/experiments/snaps/
+hillclimb/workloads/tree/
+hillclimb/workloads/access.log
+hillclimb/workloads/payload-100kb.json
+hillclimb/workloads/payload-1mb.json
+hillclimb/workloads/hello
+hillclimb/out/hostprof/
+hillclimb/out/wasm-func-names.json

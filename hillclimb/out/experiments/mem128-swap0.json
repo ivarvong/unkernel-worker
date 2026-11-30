@@ -1,0 +1,128 @@
+{
+  "label": "local-miniflare",
+  "name": "mem128-swap0",
+  "at": "2026-11-30T02:05:54.562Z",
+  "url": "http://127.0.0.1:8792",
+  "vm": "hc1",
+  "memoryMiB": 128,
+  "swap": 0,
+  "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+  "repeats": 2,
+  "p50CmdMs": 8633.5,
+  "p50BootMs": 150,
+  "p50ElapsedMs": 8802,
+  "runs": [
+    {
+      "ok": true,
+      "cmdMs": 8441,
+      "bootMs": 183,
+      "elapsedMs": 8643,
+      "wallMs": 8696,
+      "insns": null,
+      "mips": null,
+      "code": 0,
+      "state": "done",
+      "out": "-931534592",
+      "disk": {
+        "storeReads": 596,
+        "storeBlocksRead": 13367,
+        "aheadBlocks": 4674,
+        "aheadHits": 1264,
+        "saves": 7,
+        "blocksSaved": 34,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 35,
+          "maxSaveRows": 12,
+          "syncMs": 12,
+          "journaled": 35
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 12,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        }
+      },
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 1,
+        "wasmMiB": 128,
+        "live": [
+          "run:3466b5d3:128"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 128,
+      "swap": {
+        "mib": 0,
+        "ok": true,
+        "ms": 0
+      }
+    },
+    {
+      "ok": true,
+      "cmdMs": 8826,
+      "bootMs": 117,
+      "elapsedMs": 8961,
+      "wallMs": 8984,
+      "insns": null,
+      "mips": null,
+      "code": 0,
+      "state": "done",
+      "out": "-931534592",
+      "disk": {
+        "storeReads": 596,
+        "storeBlocksRead": 13367,
+        "aheadBlocks": 4674,
+        "aheadHits": 1264,
+        "saves": 7,
+        "blocksSaved": 34,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 35,
+          "maxSaveRows": 12,
+          "syncMs": 16,
+          "journaled": 35
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 12,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        }
+      },
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 1,
+        "wasmMiB": 128,
+        "live": [
+          "run:3466b5d3:128"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 128,
+      "swap": {
+        "mib": 0,
+        "ok": true,
+        "ms": 0
+      }
+    }
+  ]
+}

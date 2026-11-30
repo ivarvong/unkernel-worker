@@ -1,0 +1,80 @@
+{
+  "ok": true,
+  "elapsedMs": 8004,
+  "bootMs": 306,
+  "wallMs": 8074,
+  "memoryMiB": 96,
+  "isolate": {
+    "id": "2606c185",
+    "kernels": 1,
+    "wasmMiB": 96,
+    "live": [
+      "run:3466b5d3:96"
+    ],
+    "crossObjectPulses": 0
+  },
+  "swap": {
+    "mib": 0,
+    "ok": true,
+    "ms": 0
+  },
+  "disk": {
+    "storeReads": 608,
+    "storeBlocksRead": 14582,
+    "aheadBlocks": 5595,
+    "aheadHits": 2229,
+    "saves": 11,
+    "blocksSaved": 325,
+    "blocksDeleted": 1,
+    "rmw": 0,
+    "saveErrors": 0,
+    "memBytes": 0,
+    "store": {
+      "saves": 11,
+      "chunks": 11,
+      "rows": 326,
+      "maxSaveRows": 214,
+      "syncMs": 63,
+      "journaled": 326
+    },
+    "forcedFlushes": 0,
+    "maxDirty": 214,
+    "dirtyMax": 1024,
+    "saveChunk": 1024,
+    "cowRa": {
+      "raMin": 8,
+      "raMax": 128,
+      "aheadMax": 1024
+    }
+  },
+  "synced": true,
+  "results": [
+    {
+      "cmd": "echo TOOLS; command -v tcc; command -v gcc; gcc --version | head -1; jq --version; ls -l /usr/lib/tcc /usr/lib/*/tcc /us",
+      "code": 0,
+      "state": "done",
+      "ms": 6578,
+      "insns": null,
+      "mips": null,
+      "out": "TOOLS\n/usr/bin/tcc\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\njq-1.8.2\n-rwxr-xr-x 1 root root 329472 Apr 26  2026 /usr/lib/libtcc.so\ntcc-0.9.27_git20250619-r1 contains:\nusr/bin/tcc"
+    },
+    {
+      "cmd": "tcc -vvv -O0 -o /tmp/hello /data/hillclimb/hello.c 2>&1 | tail -30; ls /usr/lib/tcc; ls $(tcc -print-search-dirs 2>/dev/",
+      "code": 2,
+      "state": "done",
+      "ms": 81,
+      "insns": null,
+      "mips": null,
+      "out": "o.1.6.0\nmodules-load.d\nos-release\nossl-modules\nrcrt1.o\nsysctl.d\n\n/usr/local/lib:\nls: cannot access '/usr/lib/tcc': No such file or directory\nls: cannot access 'install:': No such file or directory\nls: cannot access '/usr/lib/tcc': No such file or directory\nls: cannot access 'include:': No such file or directory\nls: cannot access '/usr/lib/tcc/include': No such file or directory\nls: cannot access '/usr/local/include': No such file or directory\nls: cannot access 'libraries:': No such file or directory\nls: cannot access '/usr/lib/tcc': No such file or directory\nls: cannot access 'libtcc1:': No such file or directory\nls: cannot access '/usr/lib/tcc/libtcc1.a': No such file or directory\nls: cannot access 'crt:': No such file or directory\nls: cannot access 'elfinterp:': No such file or directory"
+    },
+    {
+      "cmd": "gcc -O0 -o /tmp/hello-gcc /data/hillclimb/hello.c && /tmp/hello-gcc && echo GCC_OK",
+      "code": 0,
+      "state": "done",
+      "ms": 1024,
+      "insns": null,
+      "mips": null,
+      "out": "hello-hillclimb\nGCC_OK"
+    }
+  ]
+}

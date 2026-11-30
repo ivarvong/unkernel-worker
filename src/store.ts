@@ -21,8 +21,8 @@
 import type { OverlayStore, StoreIndex } from "../unkernel/js/core/block.ts";
 import { starve, yieldGate } from "../unkernel/js/core/wasi.ts";
 
-/** Most rows (4 KiB blocks) in one storage transaction. */
-const SAVE_CHUNK = 1024;
+/** Most rows (4 KiB blocks) in one storage transaction. Override per SqlStore.chunkSize (hillclimb SAVE_CHUNK). */
+const SAVE_CHUNK_DEFAULT = 1024;
 
 /**
  * Keep workerd's clock and timers moving under a CPU-bound guest. workerd's clock (Date.now,
@@ -123,7 +123,7 @@ export async function resetPool(storage: DurableObjectStorage): Promise<{ blocks
 	sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('pool_resetting', '1')");
 	let n = 0;
 	for (;;) {
-		const rows = sql.exec("SELECT n, d FROM blk_pool LIMIT ?", SAVE_CHUNK).toArray();
+		const rows = sql.exec("SELECT n, d FROM blk_pool LIMIT ?", SAVE_CHUNK_DEFAULT).toArray();
 		if (!rows.length) break;
 		storage.transactionSync(() => {
 			for (const r of rows) {
@@ -168,7 +168,7 @@ export async function rollbackJournal(storage: DurableObjectStorage, gen: number
 	ensureDiskTables(sql);
 	let n = 0;
 	for (;;) {
-		const rows = sql.exec("SELECT n, d FROM blk_undo LIMIT ?", SAVE_CHUNK).toArray();
+		const rows = sql.exec("SELECT n, d FROM blk_undo LIMIT ?", SAVE_CHUNK_DEFAULT).toArray();
 		if (!rows.length) break;
 		storage.transactionSync(() => {
 			for (const r of rows) {
@@ -239,6 +239,8 @@ export class SqlStore implements OverlayStore {
 	}
 	/** Writes per save so far, for the /run/ reply. */
 	stats = { saves: 0, chunks: 0, rows: 0, maxSaveRows: 0, syncMs: 0, journaled: 0 };
+	/** Rows per storage transaction (default 1024). */
+	chunkSize = SAVE_CHUNK_DEFAULT;
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
 	/** Test only (E2E_SAVE_DELAY_MS with E2E_HOOKS): extra latency after each chunk's commit, as prod's storage has. */
@@ -270,8 +272,9 @@ export class SqlStore implements OverlayStore {
 		this.stats.rows += ops.length;
 		if (journal) this.stats.journaled += ops.length;
 		this.stats.maxSaveRows = Math.max(this.stats.maxSaveRows, ops.length);
-		for (let i = 0; i < ops.length || i === 0; i += SAVE_CHUNK) {
-			const part = ops.slice(i, i + SAVE_CHUNK), first = i === 0;
+		const chunk = this.chunkSize || SAVE_CHUNK_DEFAULT;
+		for (let i = 0; i < ops.length || i === 0; i += chunk) {
+			const part = ops.slice(i, i + chunk), first = i === 0;
 			this.#storage.transactionSync(() => {
 				if (first && meta) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gen', ?)", String(meta.gen));
 				for (const op of part) op();

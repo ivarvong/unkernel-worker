@@ -1,0 +1,182 @@
+diff --git a/src/a64/jit/emit.zig b/src/a64/jit/emit.zig
+index bac6d2d..d144494 100644
+--- a/src/a64/jit/emit.zig
++++ b/src/a64/jit/emit.zig
+@@ -139,7 +139,8 @@ const owner: [@typeInfo(H).@"enum".fields.len]Family = blk: {
+         }
+     }
+     for (@typeInfo(H).@"enum".fields, 0..) |f, i| {
+-        if (!seen[i] and !std.mem.eql(u8, f.name, "generic")) @compileError("op kind without a JIT family: " ++ f.name);
++        if (!seen[i] and !std.mem.eql(u8, f.name, "generic") and !O.isFusedBcond(@field(H, f.name)))
++            @compileError("op kind without a JIT family: " ++ f.name);
+     }
+     break :blk t;
+ };
+@@ -150,7 +151,7 @@ pub fn supported(o: Op) bool {
+         .bits => bits.supported(o),
+         .mem => mem.supported(o),
+         .branch => branch.supported(o),
+-        .none => jc.table_ok or gen.decode(o.aux()) != null or atomic.decode(o.aux()) != null or xzrLoad(o) != null or vec.decode(o.aux()) != null,
++        .none => !O.isFusedBcond(o.h) and (jc.table_ok or gen.decode(o.aux()) != null or atomic.decode(o.aux()) != null or xzrLoad(o) != null or vec.decode(o.aux()) != null),
+     };
+ }
+ 
+diff --git a/src/a64/opexec.zig b/src/a64/opexec.zig
+index 540e322..6908524 100644
+--- a/src/a64/opexec.zig
++++ b/src/a64/opexec.zig
+@@ -29,6 +29,9 @@ const Regs = c.Regs;
+ pub const Next = enum(u8) {
+     /// Continue with the next op.
+     cont,
++    /// Continue, skipping the following op (fused flag-ALU + B.cond: the
++    /// bcond occupies the next slot and has already been consumed).
++    cont2,
+     /// The block's terminator ran; pc is set.
+     done,
+     /// This op faulted (no effect; earlier ops retired).
+@@ -588,6 +591,36 @@ pub inline fn doOp(comptime h: H, w: u64, o: [*]const Op, x: [*]u64, cpu: *Cpu,
+             if (h == .stp_q_w) b.* = base +% imm;
+             return stored(r);
+         },
++        .adds_i_bcond, .adds_i_bcond_x => {
++            const cw = sh(w, 4);
++            const r = addFlags(slot(x, w, 2).* << cw, imm, fld(w, 5));
++            nzcvPtr(x).* = r.f;
++            slot(x, w, 1).* = (r.r >> cw) & all(fld(w, 6));
++            const taken = condTaken(x, word(o + 1) >> 32);
++            if (h == .adds_i_bcond) {
++                x[ops.zr] = if (taken) o[1].imm else end_pc;
++                return .done;
++            }
++            if (!taken) return .cont2;
++            x[ops.zr] = o[1].imm;
++            return .side;
++        },
++        .addsubs_r_bcond, .addsubs_r_bcond_x => {
++            const g = fld(w, 7);
++            const cw: u6 = @intCast((g & 8) << 2);
++            const b = (op2(slot(x, w, 3).*, sh(w, 4), sh(w, 5), imm) << cw) ^ all(g & 1);
++            const r = addFlags(slot(x, w, 2).* << cw, b, g & 1);
++            nzcvPtr(x).* = r.f;
++            slot(x, w, 1).* = (r.r >> cw) & all((g >> 1) & 1);
++            const taken = condTaken(x, word(o + 1) >> 32);
++            if (h == .addsubs_r_bcond) {
++                x[ops.zr] = if (taken) o[1].imm else end_pc;
++                return .done;
++            }
++            if (!taken) return .cont2;
++            x[ops.zr] = o[1].imm;
++            return .side;
++        },
+         .bcond_x, .cbz_x, .tbz_x, .bcond, .cbz, .tbz => {
+             const taken = switch (h) {
+                 .bcond, .bcond_x => condTaken(x, w >> 32),
+@@ -682,6 +715,11 @@ pub fn runOps(o0: [*]const Op, x: [*]u64, cpu: *Cpu, end_pc: u64, pc0: u64, n: u
+                 break :blk doOp(h, w, o, x, cpu, end_pc);
+             },
+         };
++        if (r == .cont2) {
++            o += 2;
++            w = word(o);
++            continue;
++        }
+         if (r != .cont) {
+             if (r == .done and x[ops.zr] == pc0 and left >= n and tier.quiet(cpu)) {
+                 left -= n;
+@@ -690,7 +728,10 @@ pub fn runOps(o0: [*]const Op, x: [*]u64, cpu: *Cpu, end_pc: u64, pc0: u64, n: u
+                 w = word(o);
+                 continue;
+             }
+-            return .{ .next = r, .op = o, .left = left };
++            // Fused side exit retired two guest insns; point at the bcond
++            // slot so run() refunds with k of the branch (both counted).
++            const exit = if ((r == .side or r == .done) and ops.isFusedBcond(@as(H, @enumFromInt(@as(u8, @truncate(w)))))) o + 1 else o;
++            return .{ .next = r, .op = exit, .left = left };
+         }
+         o += 1;
+         w = word(o);
+diff --git a/src/a64/ops.zig b/src/a64/ops.zig
+index 51f47d7..bf8df53 100644
+--- a/src/a64/ops.zig
++++ b/src/a64/ops.zig
+@@ -186,6 +186,11 @@ pub const H = enum(u8) {
+     bcond_x,
+     cbz_x,
+     tbz_x,
++    /// fused ADDS/SUBS/CMP/CMN (imm) + B.cond; the next op is still the
++    /// bcond/bcond_x (layout and ninsn unchanged); runOps skips it.
++    adds_i_bcond_x,
++    /// fused ADDS/SUBS/CMP/CMN (shifted/extended register) + B.cond side exit.
++    addsubs_r_bcond_x,
+     /// direct branch inside the block's page, followed by the decoder (the
+     /// next op is the target's); bl_f also sets x30 = (imm & ~0xfff) + d:e
+     b_f,
+@@ -193,6 +198,10 @@ pub const H = enum(u8) {
+     // terminators: pc = imm (or the register) / end_pc
+     /// B.cond: d:e = condition mask
+     bcond,
++    /// fused adds_i + terminating B.cond (imm = the bcond's, next op is bcond).
++    adds_i_bcond,
++    /// fused addsubs_r + terminating B.cond.
++    addsubs_r_bcond,
+     /// CBZ/CBNZ: taken = (a & (~0 >> e)) == 0, inverted by d
+     cbz,
+     /// TBZ/TBNZ: taken = bit d of a == e
+@@ -237,7 +246,21 @@ pub const Decoded = struct { op: Op, ends: bool = false };
+ 
+ /// Whether `h` is a side exit (taken: the block is left).
+ pub inline fn isSide(h: H) bool {
+-    return h == .bcond_x or h == .cbz_x or h == .tbz_x;
++    return h == .bcond_x or h == .cbz_x or h == .tbz_x or h == .adds_i_bcond_x or h == .addsubs_r_bcond_x;
++}
++pub inline fn isFusedBcond(h: H) bool {
++    return h == .adds_i_bcond or h == .adds_i_bcond_x or h == .addsubs_r_bcond or h == .addsubs_r_bcond_x;
++}
++/// Kind of a flag-setting ALU fused with the bcond/bcond_x that follows it.
++pub fn fusedBcond(alu: H, br: H) ?H {
++    if (br == .bcond) {
++        if (alu == .adds_i) return .adds_i_bcond;
++        if (alu == .addsubs_r) return .addsubs_r_bcond;
++    } else if (br == .bcond_x) {
++        if (alu == .adds_i) return .adds_i_bcond_x;
++        if (alu == .addsubs_r) return .addsubs_r_bcond_x;
++    }
++    return null;
+ }
+ /// The side-exit form of a conditional-branch terminator, or null.
+ pub fn sideExit(h: H) ?H {
+diff --git a/src/a64/tier.zig b/src/a64/tier.zig
+index 99e1f23..03b89d3 100644
+--- a/src/a64/tier.zig
++++ b/src/a64/tier.zig
+@@ -115,6 +115,20 @@ pub const Blocks = struct {
+             n += 1;
+             if (end or cur & page_mask == 0 or cur & ~page_mask != vpage) break;
+         }
++        // Fuse a flag-setting ALU immediately followed by B.cond into one
++        // dispatch. The bcond op stays in the stream (validate, ninsn, pcAt
++        // stay 1:1 with guest words); runOps skips it via Next.cont2.
++        // Profile: kw_run is ~90% of a no-kprof cc1 compile; static cc1
++        // text is 3.35% adjacent flag-ALU + B.cond (72.8% of flag ALUs).
++        {
++            var i: usize = 0;
++            while (i + 1 < n) {
++                if (ops.fusedBcond(o[i].h, o[i + 1].h)) |fh| {
++                    o[i].h = fh;
++                    i += 2;
++                } else i += 1;
++            }
++        }
+         const ninsn = n;
+         if (!end or o[n - 1].h == .generic) {
+             o[n] = .{ .h = .goto, .imm = cur };
+@@ -414,7 +428,7 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
+         left += blk.ninsn - k;
+         cpu.priv.smc = 0;
+         switch (r.next) {
+-            .done, .cont, .side => unreachable,
++            .done, .cont, .cont2, .side => unreachable,
+             .fault => {
+                 regs.pc = pcAt(cpu, blk, k);
+                 return event(cpu, .fault, cpu.priv.fault_access, cpu.priv.fault_addr, 0);

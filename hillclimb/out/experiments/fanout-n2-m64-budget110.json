@@ -1,0 +1,63 @@
+{
+  "label": "local-miniflare",
+  "name": "fanout-n2-m64-budget110",
+  "at": "2026-11-30T02:20:00.911Z",
+  "url": "http://127.0.0.1:8792",
+  "n": 2,
+  "memoryMiB": 64,
+  "swap": 0,
+  "cmd": "dd if=/dev/zero bs=1024 count=1024 2>/dev/null | gzip -1 > /tmp/z.gz && wc -c /tmp/z.gz && i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done; echo done-$i",
+  "wallMs": 10685,
+  "ok": 2,
+  "aggregateJobsPerSec": 0.187,
+  "sumElapsedMs": 8471,
+  "maxElapsedMs": 4259,
+  "sumCmdMs": 8354,
+  "maxCmdMs": 4203,
+  "parallelism": 0.79,
+  "note": "local miniflare: all Durable Objects share one isolate and one core of this box. Production places DOs in separate isolates (still one guest core each) so aggregate throughput can scale with the number of isolates, up to account limits. A 110 MiB isolate budget admits only one 96 MiB guest at a time; extra VMs shrink to 64 or wait (IsolateBusy).",
+  "runs": [
+    {
+      "vm": "hcfan0",
+      "ok": true,
+      "cmdMs": 4203,
+      "bootMs": 45,
+      "elapsedMs": 4259,
+      "wallMs": 4304,
+      "code": 0,
+      "state": "done",
+      "isolate": {
+        "id": "d76b05e3",
+        "kernels": 1,
+        "wasmMiB": 64,
+        "live": [
+          "run:b142710f:64"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 64,
+      "out": "1051 /tmp/z.gz\ndone-30000"
+    },
+    {
+      "vm": "hcfan1",
+      "ok": true,
+      "cmdMs": 4151,
+      "bootMs": 52,
+      "elapsedMs": 4212,
+      "wallMs": 10657,
+      "code": 0,
+      "state": "done",
+      "isolate": {
+        "id": "d76b05e3",
+        "kernels": 1,
+        "wasmMiB": 64,
+        "live": [
+          "run:b7d51525:64"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 64,
+      "out": "1051 /tmp/z.gz\ndone-30000"
+    }
+  ]
+}
