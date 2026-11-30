@@ -1,0 +1,2517 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T20:47:34.214Z",
+  "url": "http://127.0.0.1:8793",
+  "vm": "hc1",
+  "memoryMiB": 96,
+  "swap": 0,
+  "repeats": 3,
+  "benches": {
+    "hello_tcc": {
+      "cmd": "cd /tmp && rm -f hello && tcc -O0 -o hello /data/hillclimb/hello.c && ./hello",
+      "nativeKey": "hello_gcc",
+      "guest": {
+        "ok": 0,
+        "repeats": 3,
+        "cmdMs": [],
+        "bootMs": [
+          235,
+          74,
+          82
+        ],
+        "elapsedMs": [
+          561,
+          418,
+          400
+        ],
+        "p50CmdMs": null,
+        "p50BootMs": 82,
+        "p50ElapsedMs": 418,
+        "mips": []
+      },
+      "nativeP50Ms": 25.855,
+      "slowdownVsNative": null,
+      "runs": [
+        {
+          "ok": false,
+          "cmdMs": 298,
+          "bootMs": 235,
+          "elapsedMs": 561,
+          "wallMs": 612,
+          "insns": null,
+          "mips": null,
+          "code": 1,
+          "state": "done",
+          "out": "tcc: error: file 'libtcc1.a' not found",
+          "disk": {
+            "storeReads": 55,
+            "storeBlocksRead": 809,
+            "aheadBlocks": 413,
+            "aheadHits": 134,
+            "saves": 7,
+            "blocksSaved": 46,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 47,
+              "maxSaveRows": 21,
+              "syncMs": 14,
+              "journaled": 47
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 16,
+            "lastFlushMs": 3,
+            "flushMsTotal": 78
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": false,
+          "cmdMs": 329,
+          "bootMs": 74,
+          "elapsedMs": 418,
+          "wallMs": 430,
+          "insns": null,
+          "mips": null,
+          "code": 1,
+          "state": "done",
+          "out": "tcc: error: file 'libtcc1.a' not found",
+          "disk": {
+            "storeReads": 58,
+            "storeBlocksRead": 837,
+            "aheadBlocks": 410,
+            "aheadHits": 145,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 11,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 23,
+            "lastFlushMs": 1,
+            "flushMsTotal": 90
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": false,
+          "cmdMs": 294,
+          "bootMs": 82,
+          "elapsedMs": 400,
+          "wallMs": 411,
+          "insns": null,
+          "mips": null,
+          "code": 1,
+          "state": "done",
+          "out": "tcc: error: file 'libtcc1.a' not found",
+          "disk": {
+            "storeReads": 54,
+            "storeBlocksRead": 818,
+            "aheadBlocks": 395,
+            "aheadHits": 145,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 10,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 30,
+            "lastFlushMs": 1,
+            "flushMsTotal": 101
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "hello_gcc": {
+      "cmd": "cd /tmp && rm -f hello-gcc && gcc -O0 -o hello-gcc /data/hillclimb/hello.c && ./hello-gcc",
+      "nativeKey": "hello_gcc",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          1129,
+          1225,
+          1341
+        ],
+        "bootMs": [
+          76,
+          67,
+          73
+        ],
+        "elapsedMs": [
+          1233,
+          1311,
+          1434
+        ],
+        "p50CmdMs": 1225,
+        "p50BootMs": 73,
+        "p50ElapsedMs": 1311,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 25.855,
+      "slowdownVsNative": 47.4,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 1129,
+          "bootMs": 76,
+          "elapsedMs": 1233,
+          "wallMs": 1250,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "hello-hillclimb",
+          "disk": {
+            "storeReads": 543,
+            "storeBlocksRead": 12182,
+            "aheadBlocks": 4356,
+            "aheadHits": 1248,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 18,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 37,
+            "lastFlushMs": 2,
+            "flushMsTotal": 120
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 1225,
+          "bootMs": 67,
+          "elapsedMs": 1311,
+          "wallMs": 1328,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "hello-hillclimb",
+          "disk": {
+            "storeReads": 547,
+            "storeBlocksRead": 12207,
+            "aheadBlocks": 4374,
+            "aheadHits": 1245,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 7,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 44,
+            "lastFlushMs": 3,
+            "flushMsTotal": 131
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 1341,
+          "bootMs": 73,
+          "elapsedMs": 1434,
+          "wallMs": 1452,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "hello-hillclimb",
+          "disk": {
+            "storeReads": 543,
+            "storeBlocksRead": 12182,
+            "aheadBlocks": 4356,
+            "aheadHits": 1248,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 7,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 51,
+            "lastFlushMs": 1,
+            "flushMsTotal": 140
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "multifile_tcc": {
+      "cmd": "cd /tmp && rm -f mf && tcc -O0 -o mf /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf",
+      "nativeKey": "multifile_gcc",
+      "guest": {
+        "ok": 0,
+        "repeats": 3,
+        "cmdMs": [],
+        "bootMs": [
+          82,
+          88,
+          67
+        ],
+        "elapsedMs": [
+          497,
+          501,
+          470
+        ],
+        "p50CmdMs": null,
+        "p50BootMs": 82,
+        "p50ElapsedMs": 497,
+        "mips": []
+      },
+      "nativeP50Ms": 152.946,
+      "slowdownVsNative": null,
+      "runs": [
+        {
+          "ok": false,
+          "cmdMs": 396,
+          "bootMs": 82,
+          "elapsedMs": 497,
+          "wallMs": 512,
+          "insns": null,
+          "mips": null,
+          "code": 1,
+          "state": "done",
+          "out": "tcc: error: file 'libtcc1.a' not found",
+          "disk": {
+            "storeReads": 60,
+            "storeBlocksRead": 832,
+            "aheadBlocks": 403,
+            "aheadHits": 153,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 11,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 58,
+            "lastFlushMs": 2,
+            "flushMsTotal": 151
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": false,
+          "cmdMs": 395,
+          "bootMs": 88,
+          "elapsedMs": 501,
+          "wallMs": 522,
+          "insns": null,
+          "mips": null,
+          "code": 1,
+          "state": "done",
+          "out": "tcc: error: file 'libtcc1.a' not found",
+          "disk": {
+            "storeReads": 60,
+            "storeBlocksRead": 833,
+            "aheadBlocks": 404,
+            "aheadHits": 153,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 8,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 65,
+            "lastFlushMs": 2,
+            "flushMsTotal": 160
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": false,
+          "cmdMs": 385,
+          "bootMs": 67,
+          "elapsedMs": 470,
+          "wallMs": 481,
+          "insns": null,
+          "mips": null,
+          "code": 1,
+          "state": "done",
+          "out": "tcc: error: file 'libtcc1.a' not found",
+          "disk": {
+            "storeReads": 60,
+            "storeBlocksRead": 832,
+            "aheadBlocks": 403,
+            "aheadHits": 153,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 8,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 72,
+            "lastFlushMs": 2,
+            "flushMsTotal": 169
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "multifile_gcc": {
+      "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+      "nativeKey": "multifile_gcc",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          9236,
+          8845,
+          8921
+        ],
+        "bootMs": [
+          68,
+          228,
+          123
+        ],
+        "elapsedMs": [
+          9317,
+          9093,
+          9059
+        ],
+        "p50CmdMs": 8921,
+        "p50BootMs": 123,
+        "p50ElapsedMs": 9093,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 152.946,
+      "slowdownVsNative": 58.3,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 9236,
+          "bootMs": 68,
+          "elapsedMs": 9317,
+          "wallMs": 9339,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "-931534592",
+          "disk": {
+            "storeReads": 596,
+            "storeBlocksRead": 13385,
+            "aheadBlocks": 4694,
+            "aheadHits": 1265,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 11,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 80,
+            "lastFlushMs": 0,
+            "flushMsTotal": 207
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 8845,
+          "bootMs": 228,
+          "elapsedMs": 9093,
+          "wallMs": 9122,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "-931534592",
+          "disk": {
+            "storeReads": 596,
+            "storeBlocksRead": 13385,
+            "aheadBlocks": 4694,
+            "aheadHits": 1265,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 21,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 88,
+            "lastFlushMs": 0,
+            "flushMsTotal": 272
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 8921,
+          "bootMs": 123,
+          "elapsedMs": 9059,
+          "wallMs": 9079,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "-931534592",
+          "disk": {
+            "storeReads": 596,
+            "storeBlocksRead": 13385,
+            "aheadBlocks": 4694,
+            "aheadHits": 1265,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 4,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 96,
+            "lastFlushMs": 0,
+            "flushMsTotal": 307
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "targz": {
+      "cmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "nativeKey": "targz",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          4142,
+          4282,
+          4214
+        ],
+        "bootMs": [
+          209,
+          70,
+          73
+        ],
+        "elapsedMs": [
+          4368,
+          4363,
+          4298
+        ],
+        "p50CmdMs": 4214,
+        "p50BootMs": 73,
+        "p50ElapsedMs": 4363,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 138.184,
+      "slowdownVsNative": 30.5,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 4142,
+          "bootMs": 209,
+          "elapsedMs": 4368,
+          "wallMs": 4380,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 138,
+            "storeBlocksRead": 2013,
+            "aheadBlocks": 1118,
+            "aheadHits": 643,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 39,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 104,
+            "lastFlushMs": 0,
+            "flushMsTotal": 355
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 4282,
+          "bootMs": 70,
+          "elapsedMs": 4363,
+          "wallMs": 4374,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 134,
+            "storeBlocksRead": 2004,
+            "aheadBlocks": 1113,
+            "aheadHits": 643,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 21,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 112,
+            "lastFlushMs": 0,
+            "flushMsTotal": 406
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 4214,
+          "bootMs": 73,
+          "elapsedMs": 4298,
+          "wallMs": 4308,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 138,
+            "storeBlocksRead": 2021,
+            "aheadBlocks": 1126,
+            "aheadHits": 643,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 19,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 120,
+            "lastFlushMs": 0,
+            "flushMsTotal": 457
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "shell_awk_sed": {
+      "cmd": "cd /data/hillclimb && awk -f count.awk access.log | wc -l >/tmp/hc-awk.out && sed -f fix.sed access.log | awk -f count.awk | wc -l >>/tmp/hc-awk.out && cat /tmp/hc-awk.out",
+      "nativeKey": "shell_awk_sed",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          10413,
+          10278,
+          10532
+        ],
+        "bootMs": [
+          64,
+          215,
+          155
+        ],
+        "elapsedMs": [
+          10492,
+          10508,
+          10703
+        ],
+        "p50CmdMs": 10413,
+        "p50BootMs": 155,
+        "p50ElapsedMs": 10508,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 23.079,
+      "slowdownVsNative": 451.2,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 10413,
+          "bootMs": 64,
+          "elapsedMs": 10492,
+          "wallMs": 10504,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2\n2",
+          "disk": {
+            "storeReads": 67,
+            "storeBlocksRead": 1391,
+            "aheadBlocks": 665,
+            "aheadHits": 360,
+            "saves": 7,
+            "blocksSaved": 36,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 37,
+              "maxSaveRows": 13,
+              "syncMs": 27,
+              "journaled": 37
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 128,
+            "lastFlushMs": 0,
+            "flushMsTotal": 541
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 10278,
+          "bootMs": 215,
+          "elapsedMs": 10508,
+          "wallMs": 10517,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2\n2",
+          "disk": {
+            "storeReads": 66,
+            "storeBlocksRead": 1416,
+            "aheadBlocks": 738,
+            "aheadHits": 400,
+            "saves": 7,
+            "blocksSaved": 35,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 36,
+              "maxSaveRows": 12,
+              "syncMs": 43,
+              "journaled": 36
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 136,
+            "lastFlushMs": 0,
+            "flushMsTotal": 607
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 10532,
+          "bootMs": 155,
+          "elapsedMs": 10703,
+          "wallMs": 10712,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2\n2",
+          "disk": {
+            "storeReads": 65,
+            "storeBlocksRead": 1303,
+            "aheadBlocks": 617,
+            "aheadHits": 400,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 9,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 144,
+            "lastFlushMs": 1,
+            "flushMsTotal": 659
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "shell_gawk_sed": {
+      "cmd": "cd /data/hillclimb && gawk -f count.awk access.log | wc -l >/tmp/hc-gawk.out && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/hc-gawk.out && cat /tmp/hc-gawk.out",
+      "nativeKey": "shell_awk_sed",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          11068,
+          10909,
+          10652
+        ],
+        "bootMs": [
+          130,
+          120,
+          231
+        ],
+        "elapsedMs": [
+          11215,
+          11045,
+          10898
+        ],
+        "p50CmdMs": 10909,
+        "p50BootMs": 130,
+        "p50ElapsedMs": 11045,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 23.079,
+      "slowdownVsNative": 472.7,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 11068,
+          "bootMs": 130,
+          "elapsedMs": 11215,
+          "wallMs": 11226,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2\n2",
+          "disk": {
+            "storeReads": 67,
+            "storeBlocksRead": 1326,
+            "aheadBlocks": 600,
+            "aheadHits": 360,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 9,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 152,
+            "lastFlushMs": 0,
+            "flushMsTotal": 707
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 10909,
+          "bootMs": 120,
+          "elapsedMs": 11045,
+          "wallMs": 11055,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2\n2",
+          "disk": {
+            "storeReads": 64,
+            "storeBlocksRead": 1391,
+            "aheadBlocks": 729,
+            "aheadHits": 424,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 44,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 160,
+            "lastFlushMs": 0,
+            "flushMsTotal": 800
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 10652,
+          "bootMs": 231,
+          "elapsedMs": 10898,
+          "wallMs": 10908,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2\n2",
+          "disk": {
+            "storeReads": 65,
+            "storeBlocksRead": 1302,
+            "aheadBlocks": 616,
+            "aheadHits": 400,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 13,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 168,
+            "lastFlushMs": 0,
+            "flushMsTotal": 857
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "jq_ident_1kb": {
+      "cmd": "jq . /data/hillclimb/payload-1kb.json >/dev/null",
+      "nativeKey": "jq_ident_1kb",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          287,
+          285,
+          311
+        ],
+        "bootMs": [
+          118,
+          70,
+          72
+        ],
+        "elapsedMs": [
+          436,
+          393,
+          418
+        ],
+        "p50CmdMs": 287,
+        "p50BootMs": 72,
+        "p50ElapsedMs": 418,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 3.976,
+      "slowdownVsNative": 72.2,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 287,
+          "bootMs": 118,
+          "elapsedMs": 436,
+          "wallMs": 445,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 47,
+            "storeBlocksRead": 811,
+            "aheadBlocks": 364,
+            "aheadHits": 150,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 12,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 175,
+            "lastFlushMs": 3,
+            "flushMsTotal": 871
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 285,
+          "bootMs": 70,
+          "elapsedMs": 393,
+          "wallMs": 404,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 47,
+            "storeBlocksRead": 810,
+            "aheadBlocks": 363,
+            "aheadHits": 150,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 12,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 182,
+            "lastFlushMs": 4,
+            "flushMsTotal": 885
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 311,
+          "bootMs": 72,
+          "elapsedMs": 418,
+          "wallMs": 428,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 47,
+            "storeBlocksRead": 811,
+            "aheadBlocks": 364,
+            "aheadHits": 150,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 9,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 189,
+            "lastFlushMs": 2,
+            "flushMsTotal": 897
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "jq_filter_1kb": {
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1kb.json",
+      "nativeKey": "jq_filter_1kb",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          283,
+          280,
+          286
+        ],
+        "bootMs": [
+          75,
+          67,
+          65
+        ],
+        "elapsedMs": [
+          391,
+          380,
+          385
+        ],
+        "p50CmdMs": 283,
+        "p50BootMs": 67,
+        "p50ElapsedMs": 385,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 3.589,
+      "slowdownVsNative": 78.9,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 283,
+          "bootMs": 75,
+          "elapsedMs": 391,
+          "wallMs": 402,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "22",
+          "disk": {
+            "storeReads": 47,
+            "storeBlocksRead": 810,
+            "aheadBlocks": 363,
+            "aheadHits": 150,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 8,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 196,
+            "lastFlushMs": 1,
+            "flushMsTotal": 905
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 280,
+          "bootMs": 67,
+          "elapsedMs": 380,
+          "wallMs": 389,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "22",
+          "disk": {
+            "storeReads": 47,
+            "storeBlocksRead": 811,
+            "aheadBlocks": 364,
+            "aheadHits": 150,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 7,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 203,
+            "lastFlushMs": 2,
+            "flushMsTotal": 917
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 286,
+          "bootMs": 65,
+          "elapsedMs": 385,
+          "wallMs": 396,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "22",
+          "disk": {
+            "storeReads": 47,
+            "storeBlocksRead": 810,
+            "aheadBlocks": 363,
+            "aheadHits": 150,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 12,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 210,
+            "lastFlushMs": 3,
+            "flushMsTotal": 931
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "jq_ident_100kb": {
+      "cmd": "jq . /data/hillclimb/payload-100kb.json >/dev/null",
+      "nativeKey": "jq_ident_100kb",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          641,
+          621,
+          620
+        ],
+        "bootMs": [
+          79,
+          68,
+          87
+        ],
+        "elapsedMs": [
+          745,
+          723,
+          737
+        ],
+        "p50CmdMs": 621,
+        "p50BootMs": 79,
+        "p50ElapsedMs": 737,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 8.569,
+      "slowdownVsNative": 72.5,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 641,
+          "bootMs": 79,
+          "elapsedMs": 745,
+          "wallMs": 754,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 52,
+            "storeBlocksRead": 845,
+            "aheadBlocks": 378,
+            "aheadHits": 158,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 6,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 217,
+            "lastFlushMs": 1,
+            "flushMsTotal": 938
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 621,
+          "bootMs": 68,
+          "elapsedMs": 723,
+          "wallMs": 732,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 48,
+            "storeBlocksRead": 826,
+            "aheadBlocks": 363,
+            "aheadHits": 158,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 8,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 224,
+            "lastFlushMs": 2,
+            "flushMsTotal": 949
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 620,
+          "bootMs": 87,
+          "elapsedMs": 737,
+          "wallMs": 751,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 48,
+            "storeBlocksRead": 827,
+            "aheadBlocks": 364,
+            "aheadHits": 158,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 7,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 231,
+            "lastFlushMs": 1,
+            "flushMsTotal": 958
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "jq_filter_100kb": {
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-100kb.json",
+      "nativeKey": "jq_filter_100kb",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          599,
+          549,
+          557
+        ],
+        "bootMs": [
+          78,
+          69,
+          75
+        ],
+        "elapsedMs": [
+          712,
+          649,
+          665
+        ],
+        "p50CmdMs": 557,
+        "p50BootMs": 75,
+        "p50ElapsedMs": 665,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 6.619,
+      "slowdownVsNative": 84.2,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 599,
+          "bootMs": 78,
+          "elapsedMs": 712,
+          "wallMs": 725,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2167",
+          "disk": {
+            "storeReads": 48,
+            "storeBlocksRead": 826,
+            "aheadBlocks": 363,
+            "aheadHits": 158,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 9,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 238,
+            "lastFlushMs": 2,
+            "flushMsTotal": 970
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 549,
+          "bootMs": 69,
+          "elapsedMs": 649,
+          "wallMs": 661,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2167",
+          "disk": {
+            "storeReads": 48,
+            "storeBlocksRead": 827,
+            "aheadBlocks": 364,
+            "aheadHits": 158,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 12,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 245,
+            "lastFlushMs": 2,
+            "flushMsTotal": 982
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 557,
+          "bootMs": 75,
+          "elapsedMs": 665,
+          "wallMs": 682,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "2167",
+          "disk": {
+            "storeReads": 48,
+            "storeBlocksRead": 826,
+            "aheadBlocks": 363,
+            "aheadHits": 158,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 11,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 252,
+            "lastFlushMs": 3,
+            "flushMsTotal": 994
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "jq_ident_1mb": {
+      "cmd": "jq . /data/hillclimb/payload-1mb.json >/dev/null",
+      "nativeKey": "jq_ident_1mb",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          3492,
+          3703,
+          3453
+        ],
+        "bootMs": [
+          80,
+          69,
+          71
+        ],
+        "elapsedMs": [
+          3598,
+          3798,
+          3550
+        ],
+        "p50CmdMs": 3492,
+        "p50BootMs": 71,
+        "p50ElapsedMs": 3598,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 53.115,
+      "slowdownVsNative": 65.7,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 3492,
+          "bootMs": 80,
+          "elapsedMs": 3598,
+          "wallMs": 3608,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 58,
+            "storeBlocksRead": 1124,
+            "aheadBlocks": 522,
+            "aheadHits": 242,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 11,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 260,
+            "lastFlushMs": 0,
+            "flushMsTotal": 1040
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 3703,
+          "bootMs": 69,
+          "elapsedMs": 3798,
+          "wallMs": 3808,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 53,
+            "storeBlocksRead": 1105,
+            "aheadBlocks": 523,
+            "aheadHits": 258,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 9,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 268,
+            "lastFlushMs": 0,
+            "flushMsTotal": 1091
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 3453,
+          "bootMs": 71,
+          "elapsedMs": 3550,
+          "wallMs": 3561,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "",
+          "disk": {
+            "storeReads": 53,
+            "storeBlocksRead": 1106,
+            "aheadBlocks": 524,
+            "aheadHits": 258,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 10,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 276,
+            "lastFlushMs": 0,
+            "flushMsTotal": 1154
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    },
+    "jq_filter_1mb": {
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1mb.json",
+      "nativeKey": "jq_filter_1mb",
+      "guest": {
+        "ok": 3,
+        "repeats": 3,
+        "cmdMs": [
+          2871,
+          2869,
+          2819
+        ],
+        "bootMs": [
+          82,
+          69,
+          69
+        ],
+        "elapsedMs": [
+          2980,
+          2960,
+          2913
+        ],
+        "p50CmdMs": 2869,
+        "p50BootMs": 69,
+        "p50ElapsedMs": 2960,
+        "mips": [
+          null,
+          null,
+          null
+        ]
+      },
+      "nativeP50Ms": 43.307,
+      "slowdownVsNative": 66.2,
+      "runs": [
+        {
+          "ok": true,
+          "cmdMs": 2871,
+          "bootMs": 82,
+          "elapsedMs": 2980,
+          "wallMs": 2991,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "21363",
+          "disk": {
+            "storeReads": 53,
+            "storeBlocksRead": 1105,
+            "aheadBlocks": 523,
+            "aheadHits": 258,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 27,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 284,
+            "lastFlushMs": 0,
+            "flushMsTotal": 1221
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 2869,
+          "bootMs": 69,
+          "elapsedMs": 2960,
+          "wallMs": 2971,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "21363",
+          "disk": {
+            "storeReads": 53,
+            "storeBlocksRead": 1106,
+            "aheadBlocks": 524,
+            "aheadHits": 258,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 10,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 292,
+            "lastFlushMs": 0,
+            "flushMsTotal": 1257
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        },
+        {
+          "ok": true,
+          "cmdMs": 2819,
+          "bootMs": 69,
+          "elapsedMs": 2913,
+          "wallMs": 2923,
+          "insns": null,
+          "mips": null,
+          "code": 0,
+          "state": "done",
+          "out": "21363",
+          "disk": {
+            "storeReads": 57,
+            "storeBlocksRead": 1123,
+            "aheadBlocks": 537,
+            "aheadHits": 258,
+            "saves": 7,
+            "blocksSaved": 34,
+            "blocksDeleted": 1,
+            "rmw": 0,
+            "saveErrors": 0,
+            "memBytes": 0,
+            "store": {
+              "saves": 7,
+              "chunks": 7,
+              "rows": 35,
+              "maxSaveRows": 12,
+              "syncMs": 7,
+              "journaled": 35
+            },
+            "forcedFlushes": 0,
+            "maxDirty": 221,
+            "dirtyMax": 1024,
+            "saveChunk": 1024,
+            "cowRa": {
+              "raMin": 8,
+              "raMax": 128,
+              "aheadMax": 1024
+            },
+            "flushes": 300,
+            "lastFlushMs": 0,
+            "flushMsTotal": 1292
+          },
+          "isolate": {
+            "id": "3f80841e",
+            "kernels": 1,
+            "wasmMiB": 96,
+            "live": [
+              "run:9dcb4bfd:96"
+            ],
+            "crossObjectPulses": 0
+          }
+        }
+      ]
+    }
+  }
+}

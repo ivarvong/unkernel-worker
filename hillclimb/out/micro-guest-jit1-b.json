@@ -1,0 +1,315 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T20:56:57.755Z",
+  "url": "http://127.0.0.1:8793",
+  "vm": "hc1",
+  "memoryMiB": 96,
+  "repeats": 5,
+  "flags": "gcc -O2 -fno-tree-vectorize -fno-unroll-loops",
+  "compileAndAllMs": 32631,
+  "bootMs": 81,
+  "elapsedMs": 33058,
+  "wallMs": 33125,
+  "benches": {
+    "int": {
+      "guest": {
+        "ok": 5,
+        "repeats": 5,
+        "p50Ms": 1526.5,
+        "checksums": [
+          "8108852091427859156"
+        ],
+        "matchNative": true,
+        "runs": [
+          {
+            "name": "int",
+            "checksum": "8108852091427859156",
+            "wallNs": 1552597760,
+            "wallMs": 1552.598
+          },
+          {
+            "name": "int",
+            "checksum": "8108852091427859156",
+            "wallNs": 1544498432,
+            "wallMs": 1544.498
+          },
+          {
+            "name": "int",
+            "checksum": "8108852091427859156",
+            "wallNs": 1505148160,
+            "wallMs": 1505.148
+          },
+          {
+            "name": "int",
+            "checksum": "8108852091427859156",
+            "wallNs": 1513499648,
+            "wallMs": 1513.5
+          },
+          {
+            "name": "int",
+            "checksum": "8108852091427859156",
+            "wallNs": 1526499584,
+            "wallMs": 1526.5
+          }
+        ]
+      },
+      "native": {
+        "p50Ms": 84.64,
+        "checksums": [
+          "8108852091427859156"
+        ]
+      },
+      "slowdown": 18.04
+    },
+    "memcpy": {
+      "guest": {
+        "ok": 5,
+        "repeats": 5,
+        "p50Ms": 183.05,
+        "checksums": [
+          "1704000"
+        ],
+        "matchNative": true,
+        "runs": [
+          {
+            "name": "memcpy",
+            "checksum": "1704000",
+            "wallNs": 183049984,
+            "wallMs": 183.05
+          },
+          {
+            "name": "memcpy",
+            "checksum": "1704000",
+            "wallNs": 175000064,
+            "wallMs": 175
+          },
+          {
+            "name": "memcpy",
+            "checksum": "1704000",
+            "wallNs": 180598784,
+            "wallMs": 180.599
+          },
+          {
+            "name": "memcpy",
+            "checksum": "1704000",
+            "wallNs": 221748992,
+            "wallMs": 221.749
+          },
+          {
+            "name": "memcpy",
+            "checksum": "1704000",
+            "wallNs": 202748928,
+            "wallMs": 202.749
+          }
+        ]
+      },
+      "native": {
+        "p50Ms": 19.795,
+        "checksums": [
+          "1704000"
+        ]
+      },
+      "slowdown": 9.25
+    },
+    "copy_words": {
+      "guest": {
+        "ok": 5,
+        "repeats": 5,
+        "p50Ms": 100.198,
+        "checksums": [
+          "1604393254250610720"
+        ],
+        "matchNative": true,
+        "runs": [
+          {
+            "name": "copy_words",
+            "checksum": "1604393254250610720",
+            "wallNs": 100198144,
+            "wallMs": 100.198
+          },
+          {
+            "name": "copy_words",
+            "checksum": "1604393254250610720",
+            "wallNs": 105848832,
+            "wallMs": 105.849
+          },
+          {
+            "name": "copy_words",
+            "checksum": "1604393254250610720",
+            "wallNs": 99998976,
+            "wallMs": 99.999
+          },
+          {
+            "name": "copy_words",
+            "checksum": "1604393254250610720",
+            "wallNs": 98899968,
+            "wallMs": 98.9
+          },
+          {
+            "name": "copy_words",
+            "checksum": "1604393254250610720",
+            "wallNs": 103150336,
+            "wallMs": 103.15
+          }
+        ]
+      },
+      "native": {
+        "p50Ms": 11.527,
+        "checksums": [
+          "1604393254250610720"
+        ]
+      },
+      "slowdown": 8.69
+    },
+    "chase": {
+      "guest": {
+        "ok": 5,
+        "repeats": 5,
+        "p50Ms": 347.398,
+        "checksums": [
+          "9740925"
+        ],
+        "matchNative": true,
+        "runs": [
+          {
+            "name": "chase",
+            "checksum": "9740925",
+            "wallNs": 376000000,
+            "wallMs": 376
+          },
+          {
+            "name": "chase",
+            "checksum": "9740925",
+            "wallNs": 349899776,
+            "wallMs": 349.9
+          },
+          {
+            "name": "chase",
+            "checksum": "9740925",
+            "wallNs": 347398400,
+            "wallMs": 347.398
+          },
+          {
+            "name": "chase",
+            "checksum": "9740925",
+            "wallNs": 340798720,
+            "wallMs": 340.799
+          },
+          {
+            "name": "chase",
+            "checksum": "9740925",
+            "wallNs": 341249280,
+            "wallMs": 341.249
+          }
+        ]
+      },
+      "native": {
+        "p50Ms": 136.125,
+        "checksums": [
+          "9740925"
+        ]
+      },
+      "slowdown": 2.55
+    },
+    "fp": {
+      "guest": {
+        "ok": 5,
+        "repeats": 5,
+        "p50Ms": 3434.499,
+        "checksums": [
+          "9218868437267405312"
+        ],
+        "matchNative": true,
+        "runs": [
+          {
+            "name": "fp",
+            "checksum": "9218868437267405312",
+            "wallNs": 3434498560,
+            "wallMs": 3434.499
+          },
+          {
+            "name": "fp",
+            "checksum": "9218868437267405312",
+            "wallNs": 3316000000,
+            "wallMs": 3316
+          },
+          {
+            "name": "fp",
+            "checksum": "9218868437267405312",
+            "wallNs": 3520798976,
+            "wallMs": 3520.799
+          },
+          {
+            "name": "fp",
+            "checksum": "9218868437267405312",
+            "wallNs": 3520449536,
+            "wallMs": 3520.45
+          },
+          {
+            "name": "fp",
+            "checksum": "9218868437267405312",
+            "wallNs": 3429848832,
+            "wallMs": 3429.849
+          }
+        ]
+      },
+      "native": {
+        "p50Ms": 95.804,
+        "checksums": [
+          "9218868437267405312"
+        ]
+      },
+      "slowdown": 35.85
+    },
+    "syscall": {
+      "guest": {
+        "ok": 5,
+        "repeats": 5,
+        "p50Ms": 111.359,
+        "checksums": [
+          "0"
+        ],
+        "matchNative": true,
+        "runs": [
+          {
+            "name": "syscall",
+            "checksum": "0",
+            "wallNs": 111456768,
+            "wallMs": 111.457
+          },
+          {
+            "name": "syscall",
+            "checksum": "0",
+            "wallNs": 111608832,
+            "wallMs": 111.609
+          },
+          {
+            "name": "syscall",
+            "checksum": "0",
+            "wallNs": 111258624,
+            "wallMs": 111.259
+          },
+          {
+            "name": "syscall",
+            "checksum": "0",
+            "wallNs": 111208448,
+            "wallMs": 111.208
+          },
+          {
+            "name": "syscall",
+            "checksum": "0",
+            "wallNs": 111358720,
+            "wallMs": 111.359
+          }
+        ]
+      },
+      "native": {
+        "p50Ms": 15.234,
+        "checksums": [
+          "0"
+        ]
+      },
+      "slowdown": 7.31
+    }
+  }
+}

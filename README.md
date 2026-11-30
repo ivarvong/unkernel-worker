@@ -92,7 +92,9 @@ npm run typecheck
 ```
 
 `src/unkernel.wasm` isn't in git. It is the bundle (UP kernel, base initramfs, data disk template) that the fork's
-`kernel/build.sh kernel datadisk base` builds with `KW_SMP=0`. Its kernel patch series adds swap and kwtel to
+`KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel` (then `datadisk`, then `base`; one target per invocation) builds.
+`KWEMU_JIT=0` compiles the JIT hooks out: workerd cannot compile wasm from bytes at runtime, so they would be unused.
+Its kernel patch series adds swap and kwtel to
 upstream's. `./fetch-kernel.sh release`
 fetches the stock upstream kernel instead, which has no swap and no kprof.
 

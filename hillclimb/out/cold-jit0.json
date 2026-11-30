@@ -1,0 +1,227 @@
+[
+  {
+    "i": 0,
+    "brief": {
+      "ok": true,
+      "elapsedMs": 501,
+      "bootMs": 142,
+      "wallMs": 564,
+      "memoryMiB": 96,
+      "isolate": {
+        "id": "6e0de4d2",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "run:9dcb4bfd:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "swap": {
+        "mib": 0,
+        "ok": true,
+        "ms": 0
+      },
+      "disk": {
+        "storeReads": 68,
+        "storeBlocksRead": 1264,
+        "aheadBlocks": 507,
+        "aheadHits": 156,
+        "saves": 7,
+        "blocksSaved": 64,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 65,
+          "maxSaveRows": 37,
+          "syncMs": 12,
+          "journaled": 65
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 37,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        },
+        "flushes": 7,
+        "lastFlushMs": 2,
+        "flushMsTotal": 14
+      },
+      "synced": true,
+      "results": [
+        {
+          "cmd": "uname -a; echo TOOLS; command -v gcc; gcc --version | head -1; test -f /data/hillclimb/hello.c && echo HAS_WORKLOADS",
+          "code": 0,
+          "state": "done",
+          "ms": 334,
+          "insns": null,
+          "mips": null,
+          "out": "Linux unkernel 7.3.4+ #21670fe1125a Sun Nov 29 19:47:33 UTC 2026 aarch64 GNU/Linux\nTOOLS\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\nHAS_WORKLOADS"
+        }
+      ]
+    },
+    "out": [
+      {
+        "code": 0,
+        "out": "Linux unkernel 7.3.4+ #21670fe1125a Sun Nov 29 19:47:33 UTC 2026 aarch64 GNU/Linux\nTOOLS\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\nHAS_WORKLOADS",
+        "ms": 334
+      }
+    ]
+  },
+  {
+    "i": 1,
+    "brief": {
+      "ok": true,
+      "elapsedMs": 391,
+      "bootMs": 80,
+      "wallMs": 402,
+      "memoryMiB": 96,
+      "isolate": {
+        "id": "6e0de4d2",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "run:9dcb4bfd:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "swap": {
+        "mib": 0,
+        "ok": true,
+        "ms": 0
+      },
+      "disk": {
+        "storeReads": 68,
+        "storeBlocksRead": 1234,
+        "aheadBlocks": 503,
+        "aheadHits": 151,
+        "saves": 7,
+        "blocksSaved": 35,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 36,
+          "maxSaveRows": 12,
+          "syncMs": 12,
+          "journaled": 36
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 37,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        },
+        "flushes": 14,
+        "lastFlushMs": 2,
+        "flushMsTotal": 27
+      },
+      "synced": true,
+      "results": [
+        {
+          "cmd": "uname -a; echo TOOLS; command -v gcc; gcc --version | head -1; test -f /data/hillclimb/hello.c && echo HAS_WORKLOADS",
+          "code": 0,
+          "state": "done",
+          "ms": 284,
+          "insns": null,
+          "mips": null,
+          "out": "Linux unkernel 7.3.4+ #21670fe1125a Sun Nov 29 19:47:33 UTC 2026 aarch64 GNU/Linux\nTOOLS\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\nHAS_WORKLOADS"
+        }
+      ]
+    },
+    "out": [
+      {
+        "code": 0,
+        "out": "Linux unkernel 7.3.4+ #21670fe1125a Sun Nov 29 19:47:33 UTC 2026 aarch64 GNU/Linux\nTOOLS\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\nHAS_WORKLOADS",
+        "ms": 284
+      }
+    ]
+  },
+  {
+    "i": 2,
+    "brief": {
+      "ok": true,
+      "elapsedMs": 384,
+      "bootMs": 72,
+      "wallMs": 396,
+      "memoryMiB": 96,
+      "isolate": {
+        "id": "6e0de4d2",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "run:9dcb4bfd:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "swap": {
+        "mib": 0,
+        "ok": true,
+        "ms": 0
+      },
+      "disk": {
+        "storeReads": 67,
+        "storeBlocksRead": 1233,
+        "aheadBlocks": 494,
+        "aheadHits": 151,
+        "saves": 7,
+        "blocksSaved": 34,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 35,
+          "maxSaveRows": 12,
+          "syncMs": 8,
+          "journaled": 35
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 37,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        },
+        "flushes": 21,
+        "lastFlushMs": 2,
+        "flushMsTotal": 37
+      },
+      "synced": true,
+      "results": [
+        {
+          "cmd": "uname -a; echo TOOLS; command -v gcc; gcc --version | head -1; test -f /data/hillclimb/hello.c && echo HAS_WORKLOADS",
+          "code": 0,
+          "state": "done",
+          "ms": 287,
+          "insns": null,
+          "mips": null,
+          "out": "Linux unkernel 7.3.4+ #21670fe1125a Sun Nov 29 19:47:33 UTC 2026 aarch64 GNU/Linux\nTOOLS\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\nHAS_WORKLOADS"
+        }
+      ]
+    },
+    "out": [
+      {
+        "code": 0,
+        "out": "Linux unkernel 7.3.4+ #21670fe1125a Sun Nov 29 19:47:33 UTC 2026 aarch64 GNU/Linux\nTOOLS\n/usr/bin/gcc\ngcc (Alpine 15.2.0) 15.2.0\nHAS_WORKLOADS",
+        "ms": 287
+      }
+    ]
+  }
+]
