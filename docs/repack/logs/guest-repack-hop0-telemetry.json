@@ -1,0 +1,23 @@
+{
+  "period": 250000,
+  "armed": true,
+  "records": 1512459,
+  "samples": 169284,
+  "stacks": 5272,
+  "bytes": 82584232,
+  "dropped": 0,
+  "cut": 0,
+  "drains": 13214,
+  "maxRingFill": 46512,
+  "skippedSys": 701,
+  "object": "kprof/repack-h0.kwtel.gz",
+  "gzBytes": 5444397,
+  "flame": {
+    "samples": 169284,
+    "stacks": 1153,
+    "files": 7,
+    "symbolizedFrames": 58067,
+    "svg": "kprof/repack-h0.svg",
+    "folded": "kprof/repack-h0.folded"
+  }
+}

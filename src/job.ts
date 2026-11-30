@@ -79,6 +79,8 @@ export interface JobDeps {
 	rowsWritten?(): number;
 	/** A job with `notify` ended: hand its status to the CI run (an outgoing call; it never holds an incoming event open on this VM). */
 	notify?(to: { run: string; idx: number }, status: Record<string, unknown>): Promise<void>;
+	/** LOCAL kprof: store this hop's telemetry log in GOLDEN (index.ts #storeTelemetry). */
+	storeTelemetry?(vm: KernelInstance, key: string): Promise<Record<string, unknown>>;
 }
 
 export interface JobSpec {
@@ -91,6 +93,8 @@ export interface JobSpec {
 	swap?: number;
 	/** Test only: in hop `crashHop`, at this CPU estimate, exhaust memory once (a reset, as a real memory limit is). */
 	crashAtMs?: number; crashHop?: number;
+	/** LOCAL kprof only (KPROF_LOCAL=1): sample period (user instructions) and GOLDEN object key. */
+	telemetry?: { period?: number; key?: string };
 }
 
 interface Hop { n: number; kind: string; phase: string; startedAt: number; version?: string }
@@ -118,6 +122,8 @@ interface Job {
 	/** Hops that died of a deploy or a platform reset (not counted in retries; MAX_FREE_RESETS). */
 	freeResets?: number;
 	crash?: { atMs: number; hop: number; done?: boolean };
+	/** LOCAL kprof: period and GOLDEN key, persisted so every hop arms the same log prefix. */
+	telemetry?: { period: number; key: string };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -215,6 +221,7 @@ export class JobRunner {
 			baseGen: storedGen(sql), hop: null, retries: 0, outTail: "", cpuEstMs: 0,
 			...(spec.notify && typeof spec.notify.run === "string" && typeof spec.notify.idx === "number" ? { notify: { run: spec.notify.run, idx: spec.notify.idx } } : {}),
 			...(typeof spec.crashAtMs === "number" ? { crash: { atMs: spec.crashAtMs, hop: typeof spec.crashHop === "number" ? spec.crashHop : 1 } } : {}),
+			...(spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: { period: Math.max(1000, Number(spec.telemetry.period) || 100000), key: String(spec.telemetry.key ?? "").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 120) || `job-${id}` } } : {}),
 		};
 		this.#d.ctx.storage.transactionSync(() => {
 			sql.exec("DELETE FROM blk_undo");
@@ -401,6 +408,7 @@ export class JobRunner {
 				vm = await createKernelOn(this.#d.platform, {
 					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
 					disks: [data], onOutput: () => {}, log,
+					...(j.telemetry ? { telemetry: { period: j.telemetry.period, keepLog: true, maxSamples: 200000 } } : {}),
 				}) as KernelInstance;
 				hop.bootMs = Date.now() - tb;
 				stage("booted");
@@ -414,6 +422,7 @@ export class JobRunner {
 				vm = await createKernelOn(this.#d.platform, {
 					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
 					disks: [data], onOutput: () => {}, log,
+					...(j.telemetry ? { telemetry: { period: j.telemetry.period, keepLog: true, maxSamples: 200000 } } : {}),
 				}) as KernelInstance;
 				hop.restoreMs = Date.now() - tb;
 				stage("restored");
@@ -494,6 +503,7 @@ export class JobRunner {
 				await vm.sync();
 				const r = await within(vm.exec("/bin/sh", ["-c", `tail -c ${j.outMax ?? TAIL} /data/job/${j.id}/out`], { maxBuffer: 1 << 20 }), 30000);
 				if (r) j.outTail = r.stdout;
+				await this.#storeHopTel(vm, j, n, hop);
 				vm.dispose({ code: 0, reason: "job done" });
 				Object.assign(hop, { end: "done", rc: j.rc, totalWallS: Math.round((Date.now() - j.startedAt) / 1000) });
 				this.#hopLog(j, hop);
@@ -515,6 +525,7 @@ export class JobRunner {
 			a.phase = "snapshotting";
 			j.hop!.phase = "snapshotting";
 			this.#put(j);
+			await this.#storeHopTel(vm, j, n, hop);
 			await ctx.storage.setAlarm(Date.now() + WATCHDOG_MS + 120000);
 			const s = await this.#checkpoint(vm, j, hop);
 			Object.assign(hop, s, { end: "checkpoint", cpuEstAtEndMs: this.#cpuEst(a), rowsWritten: rowsNow() });
@@ -543,6 +554,16 @@ export class JobRunner {
 			// Every way out (checkpoint, done, error): free the kernel (its memory) for the next hop in this isolate.
 			try { vm?.dispose({ code: 0, reason: "hop ended" }); } catch {}
 			this.#active = null;
+		}
+	}
+
+	/** LOCAL kprof: write this hop's log/flame into GOLDEN at kprof/<key>-h<n>.*. */
+	async #storeHopTel(vm: KernelInstance, j: Job, n: number, hop: Record<string, unknown>): Promise<void> {
+		if (!j.telemetry || !this.#d.storeTelemetry) return;
+		try {
+			hop.telemetry = await this.#d.storeTelemetry(vm, `${j.telemetry.key}-h${n}`);
+		} catch (e) {
+			hop.telemetryError = String((e as Error).stack ?? e).slice(0, 400);
 		}
 	}
 

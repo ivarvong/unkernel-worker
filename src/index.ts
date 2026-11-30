@@ -334,12 +334,14 @@ export class VM extends DurableObject {
 			if (!ns) return;
 			await (ns.get(ns.idFromName(to.run)) as unknown as { jobDone(idx: number, status: Record<string, unknown>): Promise<void> }).jobDone(to.idx, status);
 		},
+		storeTelemetry: (vm, key) => this.#storeTelemetry(vm, key),
 	});
 
 	async jobStart(vm: string, spec: JobSpec): Promise<{ status: number; body: Record<string, unknown> }> {
 		if (this.#web && !(await this.#webStop("a job needs the disk"))) return { status: 409, body: { error: "busy", running: "the web kernel is serving a request" } };
 		if (!this.#running && !this.#jobs.running()) await this.#settleRun();
-		return this.#jobs.start(vm, { ...spec, swap: swapMiB(spec.swap, this.env) });
+		const tel = (this.env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" && spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: spec.telemetry } : {};
+		return this.#jobs.start(vm, { ...spec, swap: swapMiB(spec.swap, this.env), ...tel });
 	}
 	/** Drain (ci.ts, before a deploy): the running job checkpoints and waits, or goes on (job.ts drain). */
 	async jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.drain(on); }
