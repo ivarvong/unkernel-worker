@@ -4,9 +4,10 @@ from __future__ import annotations
 import json, os, subprocess, sys, time, urllib.request
 from datetime import datetime
 from pathlib import Path
+from paths import out_dir, secrets_dir
 
 # Make helpers importable
-sys.path.insert(0, "/workspace/unkernel-redis-poc/scripts")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prod_tcp_bench import (  # type: ignore
     resolve_a, ssh_banner, load_auth, redis_cli, connect_times, benchmark, now, doh
 )
@@ -18,8 +19,9 @@ SSH_WORKER = "4d55bed42c7f46a1bc9e51bf870ec278"
 HOST = "redis.softref.com"
 SSH_HOST = "ssh.softref.com"
 KNOWN_SSH_IP = "172.65.116.160"
-OUT = Path("/workspace/unkernel-redis-poc/out/prod/06-tcp-spectrum.json")
-LOG = Path("/workspace/unkernel-redis-poc/logs/spectrum-swap.log")
+OUT = out_dir() / "06-tcp-spectrum.json"
+LOG = Path(os.environ.get("REDIS_POC_LOG", str(out_dir().parent.parent / "logs" / "spectrum-swap.log")))
+LOG.parent.mkdir(parents=True, exist_ok=True)
 # Start restore this many seconds after swap begins, no matter what. Leave margin inside 10 min.
 RESTORE_DEADLINE_S = 480
 RESTORE_MARGIN_S = 40  # min time reserved to restore + banner check
@@ -49,7 +51,7 @@ def spectrum_get() -> dict:
         return {"_raw": (r.stdout or r.stderr or "")[-2000:], "rc": r.returncode}
 
 def http_stop():
-    token = Path("/workspace/unkernel-redis-poc/secrets/RUN_TOKEN").read_text().strip()
+    token = (secrets_dir() / "RUN_TOKEN").read_text().strip()
     req = urllib.request.Request(
         "https://unkernel-redis-poc.ivar.workers.dev/vm/redis96/redis/stop",
         data=b"{}",

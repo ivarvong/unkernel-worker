@@ -4,10 +4,11 @@ from __future__ import annotations
 import json, os, ssl, time, urllib.error, urllib.request
 from datetime import datetime
 from pathlib import Path
+from paths import out_dir, secrets_dir
 from zoneinfo import ZoneInfo
 
 BASE = "https://unkernel-redis-poc.ivar.workers.dev"
-OUT = Path("/workspace/unkernel-redis-poc/out/prod")
+OUT = out_dir()
 ET = ZoneInfo("America/New_York")
 CTX = ssl.create_default_context()
 UA = "unkernel-redis-poc-prod/1"
@@ -17,7 +18,7 @@ def now() -> str:
 
 def load_env() -> dict[str, str]:
     vals: dict[str, str] = {}
-    p = Path("/workspace/unkernel-redis-poc/secrets/deploy.env")
+    p = secrets_dir() / "deploy.env"
     for line in p.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:

@@ -5,9 +5,10 @@ import json, os, socket, ssl, subprocess, time, urllib.request, statistics
 from datetime import datetime
 from pathlib import Path
 import prod_tcp_auth_proxy  # AUTH locally so redis-benchmark argv has no password
+from paths import out_dir, secrets_dir
 
 DOH = "https://1.1.1.1/dns-query"
-OUT = Path("/workspace/unkernel-redis-poc/out/prod")
+OUT = out_dir()
 
 def now():
     return datetime.now().astimezone().isoformat()
@@ -53,7 +54,7 @@ def ssh_banner(ip: str, port=22) -> dict:
     return {"ip": ip, "port": port, "banner": data.decode("latin1", "replace"), "ms": round(ms,1), "status": st, "ok": data.startswith(b"SSH-2.0-sshw_0.1"), "at": now()}
 
 def load_auth():
-    p = Path("/workspace/unkernel-redis-poc/secrets/REDIS_REQUIREPASS")
+    p = secrets_dir() / "REDIS_REQUIREPASS"
     os.environ["REDISCLI_AUTH"] = p.read_text().strip()
 
 def redis_cli(ip: str, port: int, *args: str, timeout=180) -> dict:
