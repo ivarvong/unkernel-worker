@@ -1225,7 +1225,9 @@ export class VM extends DurableObject {
 			const s = [...xs].sort((a, b) => a - b);
 			const k = (p / 100) * (s.length - 1);
 			const lo = Math.floor(k), hi = Math.min(lo + 1, s.length - 1), f = k - lo;
-			return Math.round((s[lo] * (1 - f) + s[hi] * f) * 1000) / 1000;
+			const a = s[lo], b = s[hi];
+			if (a === undefined || b === undefined) return null;
+			return Math.round((a * (1 - f) + b * f) * 1000) / 1000;
 		};
 		this.#webInflight++;
 		try {
@@ -1728,7 +1730,8 @@ export default {
 				let drop = false;
 				try { const b = await req.json() as { dropSnapshot?: boolean }; drop = !!b.dropSnapshot; } catch { /* empty */ }
 				if (drop) await stub.redisDropSnap();
-				return Response.json({ ...(await stub.redisStop()), droppedSnapshot: drop });
+				const stopped = await stub.redisStop() as Record<string, unknown>;
+				return Response.json({ ...stopped, droppedSnapshot: drop });
 			}
 			if (rds[2] === "load" && req.method === "POST") {
 				let b: { n?: unknown; prefix?: unknown };
@@ -1764,7 +1767,7 @@ export default {
 					const deadline = performance.now() + 15_000;
 					for (;;) {
 						const parsed = parseResp(hold);
-						if (parsed) { hold = parsed[1]; return parsed[0]; }
+						if (parsed) { hold = new Uint8Array(parsed[1]); return parsed[0]; }
 						if (performance.now() >= deadline) throw new Error("hop-bench reply timeout");
 						const got = await reader.read();
 						if (got.done) throw new Error("hop-bench closed");
