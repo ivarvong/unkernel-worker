@@ -1,0 +1,2612 @@
+{
+ "key": {
+  "hash": "3796f76a9c63",
+  "files": {
+   "package-lock.json": 167856
+  }
+ },
+ "jobs": [
+  {
+   "name": "test/protocol.test.js",
+   "cmd": "vitest run 'test/protocol.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 94,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-outcome-boundary.1.test.js",
+   "cmd": "vitest run 'test/space/push-outcome-boundary.1.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 94,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-outcome-boundary.3.test.js",
+   "cmd": "vitest run 'test/space/push-outcome-boundary.3.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 94,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-outcome.test.js",
+   "cmd": "vitest run 'test/space/push-outcome.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 87,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-outcome-boundary.0.test.js",
+   "cmd": "vitest run 'test/space/push-outcome-boundary.0.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 74,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-outcome-boundary.2.test.js",
+   "cmd": "vitest run 'test/space/push-outcome-boundary.2.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 74,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/probes/probes.test.js",
+   "cmd": "vitest run 'test/probes/probes.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 61,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/adversarial.test.js",
+   "cmd": "vitest run 'test/adversarial.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 58,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/version-refname.test.js",
+   "cmd": "vitest run 'test/space/version-refname.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 49,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/stream-memory.test.js",
+   "cmd": "vitest run 'test/stream-memory.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 47,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test:fuzz-pinned",
+   "cmd": "node test/fuzz/pinned.mjs",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/git-bytes.test.js",
+   "cmd": "vitest run 'test/git-bytes.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 29,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/mergebase-space.test.js",
+   "cmd": "vitest run 'test/mergebase-space.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 29,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push.test.js",
+   "cmd": "vitest run 'test/push.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 29,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/changes-create-race.test.js",
+   "cmd": "vitest run 'test/changes-create-race.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 28,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/merge-renames.test.js",
+   "cmd": "vitest run 'test/merge-renames.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 28,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/advertisement.test.js",
+   "cmd": "vitest run 'test/space/advertisement.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 28,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/dotnames.test.js",
+   "cmd": "vitest run 'test/dotnames.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 27,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/edit-race-f34.test.js",
+   "cmd": "vitest run 'test/edit-race-f34.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 26,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/merge.test.js",
+   "cmd": "vitest run 'test/merge.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 26,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-range-resolve-bound.test.js",
+   "cmd": "vitest run 'test/pack-range-resolve-bound.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 25,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/path-trees.test.js",
+   "cmd": "vitest run 'test/path-trees.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 25,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/probes/wire.test.js",
+   "cmd": "vitest run 'test/probes/wire.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 25,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/transfer-outcomes.test.js",
+   "cmd": "vitest run 'test/transfer-outcomes.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 25,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/changes-twins.test.js",
+   "cmd": "vitest run 'test/changes-twins.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 24,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/compliance.test.js",
+   "cmd": "vitest run 'test/compliance.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 24,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/pack-cut.test.js",
+   "cmd": "vitest run 'test/space/pack-cut.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 24,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/wide-limits.test.js",
+   "cmd": "vitest run 'test/wide-limits.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 24,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/changes-delete-race.test.js",
+   "cmd": "vitest run 'test/changes-delete-race.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/changes.test.js",
+   "cmd": "vitest run 'test/changes.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/cherrypick-rename.test.js",
+   "cmd": "vitest run 'test/cherrypick-rename.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/encode-tree-fsck.test.js",
+   "cmd": "vitest run 'test/encode-tree-fsck.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fsck-space.test.js",
+   "cmd": "vitest run 'test/fsck-space.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/log.test.js",
+   "cmd": "vitest run 'test/log.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/read.test.js",
+   "cmd": "vitest run 'test/read.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/rebase.test.js",
+   "cmd": "vitest run 'test/rebase.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/default-depth.test.js",
+   "cmd": "vitest run 'test/space/default-depth.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/fsck-tree.test.js",
+   "cmd": "vitest run 'test/space/fsck-tree.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/pkt-frame.test.js",
+   "cmd": "vitest run 'test/space/pkt-frame.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-outcome-boundary.plan.test.js",
+   "cmd": "vitest run 'test/space/push-outcome-boundary.plan.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/refname.test.js",
+   "cmd": "vitest run 'test/space/refname.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 23,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/changes-generated.test.js",
+   "cmd": "vitest run 'test/changes-generated.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/checkout-tree.test.js",
+   "cmd": "vitest run 'test/checkout-tree.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/e2e-customer.test.js",
+   "cmd": "vitest run 'test/e2e-customer.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/edges.test.js",
+   "cmd": "vitest run 'test/edges.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/no-filter.test.js",
+   "cmd": "vitest run 'test/no-filter.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/packstream.test.js",
+   "cmd": "vitest run 'test/packstream.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/parsetree.test.js",
+   "cmd": "vitest run 'test/parsetree.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-stream.test.js",
+   "cmd": "vitest run 'test/push-stream.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-tree.test.js",
+   "cmd": "vitest run 'test/push-tree.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/stamps.test.js",
+   "cmd": "vitest run 'test/stamps.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/upload-progress-socket.test.js",
+   "cmd": "vitest run 'test/upload-progress-socket.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/workerd.test.js",
+   "cmd": "vitest run 'test/workerd.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 22,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/artifacts-compat.test.js",
+   "cmd": "vitest run 'test/artifacts-compat.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/callback-throw.test.js",
+   "cmd": "vitest run 'test/callback-throw.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/concurrency.test.js",
+   "cmd": "vitest run 'test/concurrency.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/deadline.test.js",
+   "cmd": "vitest run 'test/deadline.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/delta-bound.test.js",
+   "cmd": "vitest run 'test/delta-bound.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/encode-commit-roundtrip.test.js",
+   "cmd": "vitest run 'test/encode-commit-roundtrip.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/examples.test.js",
+   "cmd": "vitest run 'test/examples.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fetchobject-deepen-refusal.test.js",
+   "cmd": "vitest run 'test/fetchobject-deepen-refusal.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fuzz-pinned.test.js",
+   "cmd": "vitest run 'test/fuzz-pinned.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/ident-timestamp.test.js",
+   "cmd": "vitest run 'test/ident-timestamp.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/linear-matchers-274.test.js",
+   "cmd": "vitest run 'test/linear-matchers-274.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/lsrefs-step.test.js",
+   "cmd": "vitest run 'test/lsrefs-step.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/mutant-kill-packs.test.js",
+   "cmd": "vitest run 'test/mutant-kill-packs.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/otel-throw.test.js",
+   "cmd": "vitest run 'test/otel-throw.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-range-resolve-honest.test.js",
+   "cmd": "vitest run 'test/pack-range-resolve-honest.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-range-resolve.test.js",
+   "cmd": "vitest run 'test/pack-range-resolve.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-resolve-linear.test.js",
+   "cmd": "vitest run 'test/pack-resolve-linear.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-saved.test.js",
+   "cmd": "vitest run 'test/pack-saved.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/packcache.test.js",
+   "cmd": "vitest run 'test/packcache.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/parity.test.js",
+   "cmd": "vitest run 'test/parity.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pick-empty.test.js",
+   "cmd": "vitest run 'test/pick-empty.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/plan-build.test.js",
+   "cmd": "vitest run 'test/plan-build.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-budget.test.js",
+   "cmd": "vitest run 'test/push-budget.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-keepalive-git.test.js",
+   "cmd": "vitest run 'test/push-keepalive-git.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-once.test.js",
+   "cmd": "vitest run 'test/push-once.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-pack-preabort.test.js",
+   "cmd": "vitest run 'test/push-pack-preabort.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-pack.test.js",
+   "cmd": "vitest run 'test/push-pack.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-repo.test.js",
+   "cmd": "vitest run 'test/push-repo.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/ratchets.test.js",
+   "cmd": "vitest run 'test/ratchets.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/regex-linear.test.js",
+   "cmd": "vitest run 'test/regex-linear.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/resolve-memory.test.js",
+   "cmd": "vitest run 'test/resolve-memory.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/scan-pack-index.test.js",
+   "cmd": "vitest run 'test/scan-pack-index.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/merge-depth.test.js",
+   "cmd": "vitest run 'test/space/merge-depth.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/span-contract.test.js",
+   "cmd": "vitest run 'test/span-contract.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/transfer-tempref.test.js",
+   "cmd": "vitest run 'test/transfer-tempref.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/transfer.test.js",
+   "cmd": "vitest run 'test/transfer.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 21,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/behaviours/matrix.test.js",
+   "cmd": "vitest run 'test/behaviours/matrix.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/blobcache.test.js",
+   "cmd": "vitest run 'test/blobcache.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/bundle.test.js",
+   "cmd": "vitest run 'test/bundle.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/config-comment.test.js",
+   "cmd": "vitest run 'test/config-comment.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/custom-exchange.test.js",
+   "cmd": "vitest run 'test/custom-exchange.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/deadline-scenarios.test.js",
+   "cmd": "vitest run 'test/deadline-scenarios.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/describe-pack.test.js",
+   "cmd": "vitest run 'test/describe-pack.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/dist-types.test.js",
+   "cmd": "vitest run 'test/dist-types.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/edit-tag-of-tag.test.js",
+   "cmd": "vitest run 'test/edit-tag-of-tag.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/encode-tag.test.js",
+   "cmd": "vitest run 'test/encode-tag.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/encode-tree-error-bound.test.js",
+   "cmd": "vitest run 'test/encode-tree-error-bound.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/entry-internal.test.js",
+   "cmd": "vitest run 'test/entry-internal.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/err-pkt-git.test.js",
+   "cmd": "vitest run 'test/err-pkt-git.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fetch-lying-server.test.js",
+   "cmd": "vitest run 'test/fetch-lying-server.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fetchobject-deepen-paths.test.js",
+   "cmd": "vitest run 'test/fetchobject-deepen-paths.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fetchobject-deepen.test.js",
+   "cmd": "vitest run 'test/fetchobject-deepen.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/format-facts.test.js",
+   "cmd": "vitest run 'test/format-facts.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fsck-oracle.test.js",
+   "cmd": "vitest run 'test/fsck-oracle.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/git-differential.test.js",
+   "cmd": "vitest run 'test/git-differential.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/harness-maintenance.test.js",
+   "cmd": "vitest run 'test/harness-maintenance.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/http-options.test.js",
+   "cmd": "vitest run 'test/http-options.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/import-graph.test.js",
+   "cmd": "vitest run 'test/import-graph.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/inflate-codesets.test.js",
+   "cmd": "vitest run 'test/inflate-codesets.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/inflate-pos.test.js",
+   "cmd": "vitest run 'test/inflate-pos.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/inflate-zlib-git.test.js",
+   "cmd": "vitest run 'test/inflate-zlib-git.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/input-validation.test.js",
+   "cmd": "vitest run 'test/input-validation.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/linemerge.test.js",
+   "cmd": "vitest run 'test/linemerge.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/lsrefs-unborn.test.js",
+   "cmd": "vitest run 'test/lsrefs-unborn.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/merge-machine.test.js",
+   "cmd": "vitest run 'test/merge-machine.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/merge-renames-removal.test.js",
+   "cmd": "vitest run 'test/merge-renames-removal.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/mutant-kill-tree.test.js",
+   "cmd": "vitest run 'test/mutant-kill-tree.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/mutant-kill.test.js",
+   "cmd": "vitest run 'test/mutant-kill.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/mutate-plan.test.js",
+   "cmd": "vitest run 'test/mutate-plan.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/oid.test.js",
+   "cmd": "vitest run 'test/oid.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/operation-callback-contract.test.js",
+   "cmd": "vitest run 'test/operation-callback-contract.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/option.test.js",
+   "cmd": "vitest run 'test/option.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/oracle.test.js",
+   "cmd": "vitest run 'test/oracle.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/otel-ended.test.js",
+   "cmd": "vitest run 'test/otel-ended.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-install.test.js",
+   "cmd": "vitest run 'test/pack-install.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-plan.test.js",
+   "cmd": "vitest run 'test/pack-plan.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-range-resolve-shared.test.js",
+   "cmd": "vitest run 'test/pack-range-resolve-shared.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pack-subset.test.js",
+   "cmd": "vitest run 'test/pack-subset.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/packindex.test.js",
+   "cmd": "vitest run 'test/packindex.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/packwrite.test.js",
+   "cmd": "vitest run 'test/packwrite.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/parse-once.test.js",
+   "cmd": "vitest run 'test/parse-once.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/path-trees-unit.test.js",
+   "cmd": "vitest run 'test/path-trees-unit.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/prefix-closure.test.js",
+   "cmd": "vitest run 'test/prefix-closure.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/props.test.js",
+   "cmd": "vitest run 'test/props.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pullstream.test.js",
+   "cmd": "vitest run 'test/pullstream.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/pure.test.js",
+   "cmd": "vitest run 'test/pure.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-commands.test.js",
+   "cmd": "vitest run 'test/push-commands.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-repo-fs.test.js",
+   "cmd": "vitest run 'test/push-repo-fs.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-report-bound.test.js",
+   "cmd": "vitest run 'test/push-report-bound.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/push-unpack-host.test.js",
+   "cmd": "vitest run 'test/push-unpack-host.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/readme-scanpack.test.js",
+   "cmd": "vitest run 'test/readme-scanpack.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/redirect.test.js",
+   "cmd": "vitest run 'test/redirect.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/relay.test.js",
+   "cmd": "vitest run 'test/relay.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/remote-text.test.js",
+   "cmd": "vitest run 'test/remote-text.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/response-headers.test.js",
+   "cmd": "vitest run 'test/response-headers.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/result.test.js",
+   "cmd": "vitest run 'test/result.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/root-option.test.js",
+   "cmd": "vitest run 'test/root-option.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sha1.test.js",
+   "cmd": "vitest run 'test/sha1.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sign.test.js",
+   "cmd": "vitest run 'test/sign.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/describe-pack.test.js",
+   "cmd": "vitest run 'test/space/describe-pack.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/failsites.test.js",
+   "cmd": "vitest run 'test/space/failsites.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-ng.test.js",
+   "cmd": "vitest run 'test/space/push-ng.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/push-oid.test.js",
+   "cmd": "vitest run 'test/space/push-oid.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/registry.test.js",
+   "cmd": "vitest run 'test/space/registry.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/streamed-lies.test.js",
+   "cmd": "vitest run 'test/space/streamed-lies.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/space/thin-base.test.js",
+   "cmd": "vitest run 'test/space/thin-base.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sweep/boundary.test.js",
+   "cmd": "vitest run 'test/sweep/boundary.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sync-ref.test.js",
+   "cmd": "vitest run 'test/sync-ref.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/transfer-partition.test.js",
+   "cmd": "vitest run 'test/transfer-partition.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/transfer-plancheck.test.js",
+   "cmd": "vitest run 'test/transfer-plancheck.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/tree-budget.test.js",
+   "cmd": "vitest run 'test/tree-budget.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/tree-sort-git.test.js",
+   "cmd": "vitest run 'test/tree-sort-git.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/uprequest.test.js",
+   "cmd": "vitest run 'test/uprequest.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/url-scheme.test.js",
+   "cmd": "vitest run 'test/url-scheme.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/version-refname.test.js",
+   "cmd": "vitest run 'test/version-refname.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/want-oracle.test.js",
+   "cmd": "vitest run 'test/want-oracle.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/workflows.test.js",
+   "cmd": "vitest run 'test/workflows.test.js'",
+   "source": "vitest files",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {
+    "GIT_AUTHOR_NAME": "ply",
+    "GIT_AUTHOR_EMAIL": "ply@example.com",
+    "GIT_COMMITTER_NAME": "ply",
+    "GIT_COMMITTER_EMAIL": "ply@example.com"
+   },
+   "weight": 20,
+   "timeoutSec": 600
+  }
+ ],
+ "steps": [
+  {
+   "name": "pkgs",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "PKGS_OK",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; grep -q community /etc/apk/repositories || echo https://dl-cdn.alpinelinux.org/alpine/v3.24/community | sudo tee -a /etc/apk/repositories >/dev/null; for i in 1 2 3 4 5; do sudo apk update -q; sudo apk add -q 'git' 'git-daemon' 'nodejs' 'npm' 2>&1 | tail -3 && command -v git >/dev/null && break; echo \"apk retry $i\"; sleep 5; done; git --version; node --version; npm --version && echo PKGS_OK"
+  },
+  {
+   "name": "npmrc",
+   "timeoutSec": 120,
+   "memoryMiB": 128,
+   "expect": "NPMRC_OK",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; npm config set registry http://192.0.2.80/https/registry.npmjs.org/ && npm config set fund false && npm config set audit false && npm config set update-notifier false && git config --global user.name ci && git config --global user.email ci@example.com && git config --global advice.detachedHead false && echo NPMRC_OK"
+  },
+  {
+   "name": "clone",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "HEAD=19912563f540228593df0c489082e5e2508e21e4",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo mkdir -p /data/w && sudo chown user /data/w && rm -rf '/data/w/ply' && mkdir -p '/data/w/ply' && cd '/data/w/ply' && git init -q && git remote add origin 'https://github.com/ivarvong/ply' && git fetch -q --depth 1 origin 19912563f540228593df0c489082e5e2508e21e4 && git checkout -q FETCH_HEAD && echo HEAD=$(git rev-parse HEAD) && git ls-files | wc -l && [ -z \"$(git status --porcelain)\" ] && du -sh ."
+  },
+  {
+   "name": "install1",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "INSTALL_OK",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/ply' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && (npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1) > /tmp/step.log 2>&1; rc=$?; tail -c 1500 /tmp/step.log; npm cache clean --force 2>/dev/null; [ $rc = 0 ] && echo INSTALL_OK"
+  },
+  {
+   "name": "install2",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "INSTALL_OK",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/ply' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && (./node_modules/.bin/tsc -p tsconfig.json) > /tmp/step.log 2>&1; rc=$?; tail -c 1500 /tmp/step.log; npm cache clean --force 2>/dev/null; [ $rc = 0 ] && echo INSTALL_OK"
+  },
+  {
+   "name": "warm1",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "WARM_OK",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/ply' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && mkdir -p /data/w/cc && export NODE_COMPILE_CACHE=/data/w/cc && (./node_modules/.bin/vitest run test/pure.test.js) > /tmp/step.log 2>&1; rc=$?; tail -c 1000 /tmp/step.log; sync; du -sh /data/w/cc; [ $rc = 0 ] && echo WARM_OK"
+  },
+  {
+   "name": "prep",
+   "timeoutSec": 200,
+   "memoryMiB": 128,
+   "expect": "PREP_OK",
+   "cmd": "cd '/data/w/ply' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo swapoff /data/gswap 2>/dev/null; sudo rm -f /data/gswap; cd '/data/w/ply' && git status --porcelain | head; sudo rm -rf /var/cache/apk/* ~/.npm/_cacache; du -sh '/data/w/ply'; df -h /data | tail -1; sync; echo PREP_OK"
+  }
+ ],
+ "cmd0": "__ci_up() { wget -q -T 120 -O /dev/null --header 'content-type: application/octet-stream' --post-file \"$1\" \"http://192.0.2.80/https/example.workers.dev/ci/ingest/$2?c=r-test-0000&j=0&s=SIG\" >/dev/null 2>&1 || echo \"[ci] upload of $2 failed\" >&2; }\n__ci_job() {\n  echo \"[ci] job test/protocol.test.js on $(hostname) at $(date -u +%FT%TZ)\"\n  export PATH=\"$PWD/node_modules/.bin:$PATH\" CI=true UNKERNEL_CI=1\n  if [ \"$(git rev-parse HEAD 2>/dev/null)\" != 19912563f540228593df0c489082e5e2508e21e4 ]; then echo \"[ci] checkout 19912563f540228593df0c489082e5e2508e21e4\"; git fetch -q --depth 1 origin 19912563f540228593df0c489082e5e2508e21e4 && git checkout -q -f FETCH_HEAD || { echo \"[ci] checkout failed\"; return 98; }; fi\n  echo \"[ci] HEAD $(git rev-parse HEAD)\"\n  sudo sh -c 'test -f /data/swap-512M || { fallocate -l 512M /data/swap-512M && chmod 600 /data/swap-512M && mkswap /data/swap-512M >/dev/null; }; swapon /data/swap-512M 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; free -m | tail -2\n  if [ -d /data/w/cc ]; then rm -rf /tmp/cc; cp -r /data/w/cc /tmp/cc && export NODE_COMPILE_CACHE=/tmp/cc; fi\n  __ci_s=$(wget -q -T 60 -O - \"http://192.0.2.80/https/example.workers.dev/ci/ingest/secrets?c=r-test-0000&s=SSIG\") || { echo \"[ci] could not fetch secrets\"; return 97; }; eval \"$__ci_s\"; unset __ci_s\n  export GIT_AUTHOR_NAME='ply'\n  export GIT_AUTHOR_EMAIL='ply@example.com'\n  export GIT_COMMITTER_NAME='ply'\n  export GIT_COMMITTER_EMAIL='ply@example.com'\n  { git config --global user.name ply && git config --global user.email ply@example.com; } || { echo \"[ci] setup failed: git config --global user.name ply && git config --global use\"; return 96; }\n  { ./node_modules/.bin/tsc -p tsconfig.json; } || { echo \"[ci] setup failed: ./node_modules/.bin/tsc -p tsconfig.json\"; return 96; }\n  echo \"[ci] run: vitest run 'test/protocol.test.js'\"\n  vitest run 'test/protocol.test.js'\n}\n__ci_t0=$(date +%s); __ci_job; __rc=$?; echo \"[ci] exit $__rc after $(( $(date +%s) - __ci_t0 )) s\"\n__ci_up /tmp/ci.out log\nexit $__rc"
+}

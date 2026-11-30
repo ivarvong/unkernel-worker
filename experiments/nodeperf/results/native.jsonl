@@ -1,0 +1,8 @@
+{"label":"node -e 0","median":33.8,"min":32.2,"first":35.7,"all":[36,36,34,34,33,33,34,37,32,32],"last":""}
+{"label":"micro","median":101.4,"min":89.2,"first":90.8,"all":[91,89,101,102,103],"last":"{\"json\":11.43,\"json_chk\":1325380,\"regex\":8.46,\"regex_chk\":3460805,\"loop\":21.07,\"loop_chk\":-584273876,\"string\":6.01,\"string_chk\":2177800,\"objmap\":14.29,\"objmap_chk\":266669332,\"total\":61.26}"}
+{"label":"http","median":143.6,"min":142.3,"first":148.2,"all":[148,145,144,142,143],"last":"{\"mode\":\"http\",\"n\":200,\"startMs\":49.4,\"totalMs\":41.3,\"rps\":4837.5,\"p50\":0.16,\"p90\":0.22,\"p99\":0.66,\"first\":5.77,\"bytes\":155490}"}
+{"label":"express","median":186.7,"min":184.6,"first":188,"all":[188,185,187,191,187],"last":"{\"mode\":\"express\",\"n\":200,\"startMs\":84.5,\"totalMs\":48.2,\"rps\":4151.2,\"p50\":0.19,\"p90\":0.26,\"p99\":0.7,\"first\":7.04,\"bytes\":155490}"}
+{"label":"npm install express (cold cache)","median":1439,"min":1326.4,"first":1326.4,"all":[1326,1439,1453],"last":"65"}
+{"label":"npm install express (warm cache)","median":540.7,"min":500,"first":643.4,"all":[643,541,500],"last":"65"}
+{"label":"tsc","median":302.7,"min":297.6,"first":353.9,"all":[354,300,298,303,305],"last":"14"}
+{"label":"rc-svg","median":223.7,"min":220.9,"first":224.1,"all":[224,224,227,223,221],"last":"rc-svg: svg.fonttype none writes one <text> per string, as matplotlib does"}

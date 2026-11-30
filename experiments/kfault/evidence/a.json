@@ -1,0 +1,1 @@
+{"rules":[{"name":"enospc-150th-write","syscall":"writes","path":"/data/proj/","errno":"ENOSPC","nth":150}]}

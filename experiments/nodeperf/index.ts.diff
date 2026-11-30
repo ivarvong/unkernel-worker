@@ -1,0 +1,30 @@
+--- cf-worker/src/index.ts	2026-11-29 16:13:41
++++ m1/cf-worker/src/index.ts	2026-11-29 18:49:15
+@@ -19,6 +19,7 @@
+ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+ import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+ import type { TelDecoder } from "../../js/core/kwtel-report.ts";
++import { serveKnode, type KnodeStat } from "./knode/host.ts";
+ 
+ const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+ const MEMORY_MIB = 96;
+@@ -487,6 +488,9 @@
+ 			}) as KernelInstance;
+ 			vmRef = vm;
+ 			trackFree(vm);
++			// nodeperf M1: guest knode runs its JS in a dynamic worker (knode/host.ts).
++			const loader = (this.env as { LOADER?: unknown }).LOADER;
++			if (loader) { const ks: KnodeStat[] = []; out.knode = ks; serveKnode(vm, loader as Parameters<typeof serveKnode>[1], (m) => { if (logs.length < 40) logs.push(m.slice(0, 400)); }, (s) => { if (ks.length < 50) ks.push(s); }); }
+ 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
+ 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
+ 			out.bootMs = Date.now() - t0;
+@@ -582,6 +586,9 @@
+ 			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
+ 		}) as KernelInstance;
+ 		trackFree(vm);
++		// nodeperf M4: knode in the web kernel too (a knode server behind /vm/<id>/http/).
++		const loader = (this.env as { LOADER?: unknown }).LOADER;
++		if (loader) serveKnode(vm, loader as Parameters<typeof serveKnode>[1], log);
+ 		const sw = await within(enableSwap(vm, swapMiB(undefined, this.env)), 60000);
+ 		if (!sw?.ok) log(`swap not enabled: ${sw?.out ?? "timed out"}`);
+ 		const st = await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 120000);

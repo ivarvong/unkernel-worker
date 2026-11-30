@@ -1,0 +1,9 @@
+skipped a64 qemu comparison: qemu-aarch64 not found (only the exit statuses are checked)
+skipped a64 wasm32+jit: /w/kperf/src-test/vendor/toolchain/binaryen/bin/wasm-opt not found (set WASM_OPT)
+skip wasm64+jit a64.tier_tests.test.a64 tier: without a JIT host, a block that returns after a nursery reset lives in the tenured ring and still sees stores into its code
+ok   wasm64+jit a64.jit.tests.test.a64 jit: nursery resets and the tenured ring keep running the right code
+a64 unit (wasm64+jit): 138 passed, 2 skipped, 0 failed; host: 63281 compiles, 63281 frees, 0 compile failures, 0 left installed, 11982 ms compiling 146758 KiB
+skip wasm64+jit a64.tier_tests.test.a64 tier: without a JIT host, a block that returns after a nursery reset lives in the tenured ring and still sees stores into its code
+ok   wasm64+jit a64.jit.tests.test.a64 jit: nursery resets and the tenured ring keep running the right code
+a64-nosimd unit (wasm64+jit): 138 passed, 2 skipped, 0 failed; host: 63336 compiles, 63336 frees, 0 compile failures, 0 left installed, 13367 ms compiling 154969 KiB
+RC 0

@@ -1,0 +1,3 @@
+{"memoryMiB":128,"timeoutSec":1800,"swap":0,"outMax":20000,"deterministic":{"seed":1},
+ "faults":{"rules":[{"name":"enospc-150th-write-under-proj","syscall":"writes","path":"/data/proj/","errno":"ENOSPC","nth":150}]},
+ "cmds":["cd /data/proj && npm install --offline --no-audit --no-fund 2>&1 | grep -v 'complete log'; echo npm_rc=$?; for p in alpha bravo charlie delta echo; do diff -rq /data/fx/src/$p/lib node_modules/$p/lib; done; echo diff_done"]}

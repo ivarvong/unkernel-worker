@@ -1,0 +1,87 @@
+{
+    "ok": true,
+    "now": "2026-11-29T07:33:04.757Z",
+    "lastCron": "2026-11-29T07:30:23.991Z",
+    "lastCronResult": {
+        "at": 1795937424171,
+        "scheduled": 1795937423000,
+        "polled": {
+            "ivarvong/mpl": {
+                "sha": "8befb5cddc461d9d3a29b4b8270efe2d559f9d00",
+                "fresh": false,
+                "queued": null
+            },
+            "ivarvong/tape": {
+                "sha": "f474487087da8abedcb2ebfe567cfe0af08e9e82",
+                "fresh": false,
+                "queued": null
+            },
+            "ivarvong/ply": {
+                "sha": "19912563f540228593df0c489082e5e2508e21e4",
+                "fresh": false,
+                "queued": null
+            }
+        }
+    },
+    "lastTick": "2026-11-29T07:32:56.825Z",
+    "runs": {
+        "queued": 0,
+        "building": 0,
+        "ready": 0,
+        "running": 1,
+        "total": 2
+    },
+    "goldens": [
+        {
+            "repo": "ivarvong/mpl",
+            "name": "plat-mpl-a46d19ee1644-mx1hu12c",
+            "state": "candidate"
+        }
+    ],
+    "quotas": {
+        "maxConcurrentRuns": 2,
+        "maxShardsPerRun": 32
+    },
+    "github": {
+        "limit": null,
+        "remaining": null,
+        "reset": null,
+        "at": 0,
+        "token": false
+    },
+    "r2": {
+        "ok": true,
+        "sample": "golden/mpl-8befb5c-v1/"
+    },
+    "vm": {
+        "ok": true
+    },
+    "vmPrefix": "platform",
+    "repos": [
+        {
+            "repo": "ivarvong/mpl",
+            "branch": "main",
+            "autorun": 1,
+            "last_sha": "8befb5cddc461d9d3a29b4b8270efe2d559f9d00",
+            "last_poll": 1795937424062,
+            "poll_error": null
+        },
+        {
+            "repo": "ivarvong/tape",
+            "branch": "main",
+            "autorun": 0,
+            "last_sha": "f474487087da8abedcb2ebfe567cfe0af08e9e82",
+            "last_poll": 1795937424114,
+            "poll_error": null
+        },
+        {
+            "repo": "ivarvong/ply",
+            "branch": "main",
+            "autorun": 0,
+            "last_sha": "19912563f540228593df0c489082e5e2508e21e4",
+            "last_poll": 1795937424171,
+            "poll_error": null
+        }
+    ],
+    "recentErrors": []
+}

@@ -1,0 +1,18 @@
+# Experiments (2026-11-28/29): records, not merged code
+
+Each folder is one workstream's drop: its diff (against the tree of that day, mostly the pre-rebase base c7ad163), any kernel patch, its README and results. None of it is wired into this repo yet; each lands as its own PR, ported to the rebased fork and gated by `e2e.sh`. Built wasm binaries are left out (rebuild from the patches); secrets and personal paths are scrubbed.
+
+| Folder | What | Headline (local unless noted) |
+|---|---|---|
+| wasmproc | wasm-native processes: an exec'd ELF with a known build-id runs as a V8-compiled wasm module through the real kernel | WordPress on native php-fpm: p50 213 ms vs 2,372 ms interpreted, byte-identical pages |
+| nodeperf | knode: guest Node.js runs on the host's V8 (Worker Loader), fs/child_process/net bridged to the guest | tsc 0.18-0.7 s vs 46 s; mpl oracle suite 53.6 s vs 83.8 s native; http 1,100-1,400 req/s vs ~47 |
+| kprof | forced profiling: kwemu shadow stacks + kwtel kernel events (deployed) | 1.3% overhead at 100k; spans within 2% of the bench |
+| kotel | live OpenTelemetry from kernel events (see PR #1) | 99.5%+ trace coverage; SQL spans = MariaDB counters |
+| kfault | deterministic, targeted fault injection | npm ENOSPC repro bit-identical twice; found npm exiting 0 on a corrupt node_modules |
+| kwaf | behaviour-based WAF in the kernel (code and policy only; attack bodies omitted) | 23/23 test attacks blocked at the syscall |
+| kperf | interpreter/kernel data pass, decode retention, sync reads | interpreter core near its ceiling; workerd "iowait" is mostly clock catch-up |
+| chunks | log-structured block store with 1 MiB segments, lazy golden overlay | rows written 20-400x lower |
+| memtier | host-RAM swap tier, kernel config 0058 | tier works; not a WordPress win |
+| swapdrop | swap/zswap kernel config and dirty gate (merged) | |
+| sec, speed, reliab, platform | the reviews and fixes merged earlier | |
+| wp | WordPress workload, bench and perf results | page cache hit 6.5 ms; PHP JIT loses under emulation |

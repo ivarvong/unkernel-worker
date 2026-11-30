@@ -1,0 +1,7 @@
+m64-s1024M-c1-n100 rc=0 wall=453s {"bench":"wp-bench","version":1,"label":"m64-s1024M-c1-n100","params":{"n":100,"warm":20,"conc":1,"seed":1,"mix":{"home":20,"post":40,"category":10,"search":10,"rest":10,"comment":10}},"run":{"startSe
+m96-s1024M-c1-n100 rc=0 wall=277s {"bench":"wp-bench","version":1,"label":"m96-s1024M-c1-n100","params":{"n":100,"warm":20,"conc":1,"seed":1,"mix":{"home":20,"post":40,"category":10,"search":10,"rest":10,"comment":10}},"run":{"startSe
+curl: (18) transfer closed with outstanding read data remaining
+m112-s1024M-c1-n100 rc=18 wall=298s 
+m64-s1024M-c2-n100 rc=0 wall=426s {"bench":"wp-bench","version":1,"label":"m64-s1024M-c2-n100","params":{"n":100,"warm":20,"conc":2,"seed":1,"mix":{"home":20,"post":40,"category":10,"search":10,"rest":10,"comment":10}},"run":{"startSe
+m96-s1024M-c2-n100 rc=0 wall=356s {"bench":"wp-bench","version":1,"label":"m96-s1024M-c2-n100","params":{"n":100,"warm":20,"conc":2,"seed":1,"mix":{"home":20,"post":40,"category":10,"search":10,"rest":10,"comment":10}},"run":{"startSe
+m112-s1024M-c2-n100 rc=0 wall=382s {"bench":"wp-bench","version":1,"label":"m112-s1024M-c2-n100","params":{"n":100,"warm":20,"conc":2,"seed":1,"mix":{"home":20,"post":40,"category":10,"search":10,"rest":10,"comment":10}},"run":{"startS

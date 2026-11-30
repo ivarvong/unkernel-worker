@@ -1,0 +1,1199 @@
+diff --color -ruN a/arch/wasm/include/asm/kfault.h b/arch/wasm/include/asm/kfault.h
+--- a/arch/wasm/include/asm/kfault.h	1969-12-31 19:00:00
++++ b/arch/wasm/include/asm/kfault.h	2026-11-29 18:45:56
+@@ -0,0 +1,212 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Fault injection for the host (kfault.c; host js/core/faults.ts).
++ *
++ * The host writes rules into the exported struct kw_fault, before boot or
++ * between two runs of the kernel (it is suspended then: UP only), and sets
++ * `armed`. Each rule is a match, an action and a trigger:
++ *
++ * - match: a system call (a bitmap of arm64 numbers), a kwblk request or a
++ *   network frame; optionally the task's comm (exact or prefix) and tgid, a
++ *   path prefix (the file behind the fd, the path argument of *at() calls,
++ *   or an AF_UNIX socket's address or its peer's), the kind of fd (file,
++ *   pipe, socket, unix, tcp, udp), a TCP/UDP port, a request id (the
++ *   task's, as kwaf sets it), a block device and sector range;
++ * - action: fail with an errno (the call is not made), delay N ms of guest
++ *   time, cap a read or write's count (short read or write), drop a frame,
++ *   flip a byte of what a read returned (only with KW_FAULT_F_CORRUPT),
++ *   step CLOCK_REALTIME, or kill the task's process as the OOM killer does;
++ * - trigger: from the Nth match (for `times` injections, 0: no limit),
++ *   with a probability decided by a hash of (seed, rule, match ordinal),
++ *   and only after the CPU's user instruction count passes `after`. With
++ *   KW_FAULT_S_CONN the unit counted and decided is the socket (each
++ *   socket's first match decides for all of its matches) or, with
++ *   KW_FAULT_S_REQ, the request id.
++ *
++ * Nothing depends on time or on the host: the same rules on the same
++ * instruction stream fire at the same points. Every injection is logged
++ * (struct kw_tel_kfault) into kfault's own ring (kw_fault.log), and into kwtel's when
++ * that is armed, so it sits among the rest of the telemetry. Nothing of it
++ * is reachable from user space. Unarmed, each hook is one load of
++ * kw_fault.armed and a branch.
++ */
++
++#ifndef _ASM_WASM_KFAULT_H
++#define _ASM_WASM_KFAULT_H
++
++#ifndef __ASSEMBLY__
++#include <linux/types.h>
++#endif
++
++#define KW_FAULT_VERSION	1
++#define KW_FAULT_RULES		16
++#define KW_FAULT_LOG_SIZE	(64U << 10)	/* bytes, a power of 2 */
++#define KW_FAULT_PATH		96
++#define KW_FAULT_UNITS		64		/* remembered per-socket / per-request decisions */
++
++/* kw_fault.flags (host) */
++#define KW_FAULT_F_CORRUPT	1		/* allow KW_FA_CORRUPT */
++
++/* rule.kind */
++#define KW_FK_SYS		1
++#define KW_FK_BLK		2
++#define KW_FK_NET		3
++
++/* rule.action */
++#define KW_FA_ERRNO		1	/* arg: the errno */
++#define KW_FA_DELAY		2	/* arg: ms (guest time), then the call */
++#define KW_FA_SHORT		3	/* arg: most bytes (0: half the count, at least 1) */
++#define KW_FA_DROP		4	/* net: the frame is lost */
++#define KW_FA_CORRUPT		5	/* arg: offset (< 0: picked by the hash); a byte of the data read is flipped */
++#define KW_FA_CLOCK		6	/* arg: ns added to CLOCK_REALTIME, then the call */
++#define KW_FA_OOM		7	/* the task's process is killed as by the OOM killer */
++
++/* rule.match */
++#define KW_FM_COMM		0x001	/* comm equals */
++#define KW_FM_COMM_PREFIX	0x002	/* comm starts with */
++#define KW_FM_PID		0x004	/* tgid */
++#define KW_FM_PATH		0x008	/* path prefix */
++#define KW_FM_FD		0x010	/* fd kind in fdkinds */
++#define KW_FM_PORT		0x020	/* TCP/UDP local or remote port */
++#define KW_FM_REQ		0x040	/* request id (kwaf) */
++#define KW_FM_DEV		0x080	/* blk: device index */
++#define KW_FM_SECTOR		0x100	/* blk: request overlaps [sector_lo, sector_hi) */
++
++/* rule.fdkinds */
++#define KW_FD_FILE		0x01	/* regular file */
++#define KW_FD_DIR		0x02
++#define KW_FD_PIPE		0x04
++#define KW_FD_SOCK		0x08	/* any socket */
++#define KW_FD_UNIX		0x10
++#define KW_FD_TCP		0x20
++#define KW_FD_UDP		0x40
++#define KW_FD_OTHER		0x80	/* char devices, eventfd, ... */
++
++/* rule.ops: blk (KW_FB_*) or net direction (KW_FN_*); 0: any */
++#define KW_FB_READ		0x01
++#define KW_FB_WRITE		0x02
++#define KW_FB_FLUSH		0x04
++#define KW_FB_DISCARD		0x08
++#define KW_FN_TX		0x01	/* out of the guest (kwnet) */
++#define KW_FN_RX		0x02	/* into the guest (kwnet) */
++#define KW_FN_LO		0x04	/* loopback */
++
++/* rule.scope */
++#define KW_FAULT_S_CALL		0	/* each match is a unit */
++#define KW_FAULT_S_CONN		1	/* each socket */
++#define KW_FAULT_S_REQ		2	/* each request id */
++
++#ifndef __ASSEMBLY__
++struct kw_fault_rule {
++	u32 kind;
++	u32 action;
++	u32 match;
++	u32 fdkinds;
++	u64 sys[8];		/* arm64 syscall numbers 0..511; all zero: any */
++	s32 pid;
++	u16 port;
++	u8 proto;		/* net: IPPROTO_TCP / IPPROTO_UDP, 0: any */
++	u8 ops;
++	u32 dev;
++	u32 scope;
++	u64 sector_lo;
++	u64 sector_hi;
++	u64 req;
++	char comm[16];
++	char path[KW_FAULT_PATH];
++	u32 pathlen;
++	u32 prob;		/* trigger: P(fire) * 2^32; 0: always (nth/times only) */
++	u64 nth;		/* first unit (1-based) that may fire; 0 = 1 */
++	u64 times;		/* most injections; 0: no limit */
++	u64 after;		/* only once the CPU's user instruction count is >= this */
++	u64 seed;
++	s64 arg;
++	/* kernel: */
++	u64 hits;		/* units counted (matches past `after`) */
++	u64 fired;		/* injections */
++};
++
++struct kw_fault_unit {
++	u64 key;		/* socket cookie or request id; 0: free */
++	u32 rule;
++	u32 fire;		/* the decision for this unit */
++};
++
++/* The host's view: exported as `kw_fault`. */
++struct kw_fault {
++	u32 version;
++	u32 armed;		/* host: nonzero to apply the rules */
++	u32 nrules;		/* host */
++	u32 flags;		/* host: KW_FAULT_F_* */
++	u32 gen;		/* host: bumped on every rule change (resets decisions) */
++	u32 seen_gen;		/* kernel */
++	u32 log;		/* address of the log ring (set at boot) */
++	u32 log_size;
++	u32 head;		/* bytes written (release) */
++	u32 tail;		/* host: bytes read */
++	u32 dropped;		/* records that found the log full */
++	u32 injected;		/* all injections */
++	struct kw_fault_rule rules[KW_FAULT_RULES];
++	struct kw_fault_unit units[KW_FAULT_UNITS];
++	u32 unit_next;
++	u32 _pad;
++};
++
++/*
++ * The log record (kwtel type KW_TEL_KFAULT, after struct kw_tel_hdr; the
++ * header's ts is the guest's monotonic clock in ns, as kwtel's).
++ */
++#define KW_TEL_KFAULT		14
++struct kw_tel_kfault {
++	u64 icount;		/* the CPU's user instructions */
++	u64 task_insns;		/* the task's user instructions */
++	u64 hit;		/* the unit ordinal it fired at */
++	u64 a[4];		/* sys: x0..x3; blk: dev, sector, bytes, op; net: dir, proto, sport, dport */
++	s64 arg;		/* the action's argument */
++	s64 ret;		/* what the caller got (sys: x0; blk: blk status; net: frame length) */
++	u64 req;		/* the task's request id (0: none) */
++	u32 tgid;
++	s32 nr;			/* syscall number; -1 blk, -2 net */
++	u16 rule;
++	u16 action;
++	u16 kind;
++	u16 pathlen;
++	char comm[16];
++	char path[64];
++};
++
++/* Per task, in thread_struct. */
++struct kw_fault_task {
++	u64 insns;		/* user instructions while armed */
++	u64 x2;			/* a short call's count, restored at the exit */
++	u32 pending;		/* KW_FA_SHORT / KW_FA_CORRUPT: finish at the exit */
++	u32 _pad;
++	struct kw_tel_kfault ev;
++};
++
++#ifdef __KERNEL__
++struct pt_regs;
++struct sk_buff;
++
++extern struct kw_fault kw_fault;
++struct task_struct;
++/* The request id the task serves (kwaf; weak, 0 here). */
++u64 kw_fault_req_of(struct task_struct *tsk);
++
++static __always_inline bool kw_fault_on(void)
++{
++	return READ_ONCE(kw_fault.armed);
++}
++
++/* do_syscall() (traps.c): true if the call is not to be made (x0 is set). */
++bool kw_fault_sys_enter(struct pt_regs *regs, long nr);
++void kw_fault_sys_exit(struct pt_regs *regs, long nr);
++/* kwblk.c: nonzero (a blk_status_t) to fail the request instead of issuing it */
++int kw_fault_blk(u32 dev, u8 op, u64 sector, u32 bytes);
++/* kwnet.c, loopback.c: true to drop the frame (data at the network header) */
++bool kw_fault_net(struct sk_buff *skb, unsigned int dir);
++#endif
++
++#endif /* !__ASSEMBLY__ */
++
++#endif /* _ASM_WASM_KFAULT_H */
+diff --color -ruN a/arch/wasm/include/asm/kwtel.h b/arch/wasm/include/asm/kwtel.h
+--- a/arch/wasm/include/asm/kwtel.h	2026-11-29 18:45:56
++++ b/arch/wasm/include/asm/kwtel.h	2026-11-29 18:45:56
+@@ -254,6 +254,10 @@
+ /* kwblk.c */
+ void kw_tel_blk(u64 id, u8 op, u8 phase, u16 dev, u64 sector, u32 bytes, s32 status);
+ 
++/* kfault.c: the record clock, and a record of any type into the ring */
++u64 kw_tel_clock(void);
++void kw_tel_put(unsigned int type, const void *payload, unsigned int len, u32 tid, u64 ts);
++
+ /* kwemu, not part of its ABI (src/a64/tel.zig) */
+ u32 kw_tel_enable(struct kw_cpu *cpu, u32 on);
+ void kw_tel_stack(struct kw_cpu *cpu, u64 cs);
+diff --color -ruN a/arch/wasm/include/asm/processor.h b/arch/wasm/include/asm/processor.h
+--- a/arch/wasm/include/asm/processor.h	2026-11-29 18:45:56
++++ b/arch/wasm/include/asm/processor.h	2026-11-29 18:45:55
+@@ -5,6 +5,7 @@
+ 
+ #include <linux/const.h>
+ #include <asm/kwtel.h>
++#include <asm/kfault.h>
+ 
+ /* Calling C code requires the stack to be 16-byte alignment (LLVM mandated). */
+ #define STACK_ALIGN 16
+@@ -57,6 +58,8 @@
+ 	int park_state;		/* KW_PARK_* (asm/park.h) */
+ 	/* Forced telemetry (kwtel.c): shadow call stack, counters. */
+ 	struct kw_tel_task tel;
++	/* Fault injection (kfault.c): user instructions, a call to finish. */
++	struct kw_fault_task kf;
+ #ifdef CONFIG_SMP
+ 	/* The CPU whose host thread holds the task's wasm stack (process.c). */
+ 	int stack_cpu;
+diff --color -ruN a/arch/wasm/kernel/Makefile b/arch/wasm/kernel/Makefile
+--- a/arch/wasm/kernel/Makefile	2026-11-29 18:45:55
++++ b/arch/wasm/kernel/Makefile	2026-11-29 18:45:55
+@@ -11,6 +11,7 @@
+ obj-y += process.o
+ obj-y += prof.o
+ obj-y += kwtel.o
++obj-y += kfault.o
+ obj-y += ptrace.o
+ obj-y += random.o
+ obj-y += reboot.o
+diff --color -ruN a/arch/wasm/kernel/kfault.c b/arch/wasm/kernel/kfault.c
+--- a/arch/wasm/kernel/kfault.c	1969-12-31 19:00:00
++++ b/arch/wasm/kernel/kfault.c	2026-11-29 18:45:55
+@@ -0,0 +1,739 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Fault injection for the host (asm/kfault.h; host js/core/faults.ts).
++ *
++ * The host writes rules into kw_fault and sets kw_fault.armed; the hooks
++ * (do_syscall(), kwblk_queue_rq(), kwnet's and loopback's frame paths)
++ * cost one load of it while it is clear. Armed, a hook walks the rules in
++ * order and applies the first that matches and fires. Triggers depend only
++ * on what the guest did (match ordinals, a hash of the seed, the CPU's
++ * user instruction count), never on time or the host, so the same rules
++ * on the same instruction stream inject at the same points. Each injection
++ * is logged into kfault's ring (kw_fault.log) (and kwtel's ring when it is armed) as a
++ * KW_TEL_KFAULT record.
++ *
++ * UP: the rule state is updated with interrupts off (the block and frame
++ * hooks also run from interrupts and softirqs).
++ */
++
++#include <linux/dcache.h>
++#include <linux/fdtable.h>
++#include <linux/file.h>
++#include <linux/fs.h>
++#include <linux/fs_struct.h>
++#include <linux/if_ether.h>
++#include <linux/init.h>
++#include <linux/ip.h>
++#include <linux/ipv6.h>
++#include <linux/jiffies.h>
++#include <linux/mm.h>
++#include <linux/net.h>
++#include <linux/oom.h>
++#include <linux/path.h>
++#include <linux/sched.h>
++#include <linux/sched/mm.h>
++#include <linux/sched/signal.h>
++#include <linux/skbuff.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <linux/tcp.h>
++#include <linux/timekeeping.h>
++#include <linux/udp.h>
++#include <linux/uaccess.h>
++#include <linux/vmstat.h>
++#include <linux/blk_types.h>
++#include <net/af_unix.h>
++#include <net/sock.h>
++#include <linux/sock_diag.h>
++#include <asm/kfault.h>
++#include <asm/kw_emu.h>
++#include <asm/kwcpu.h>
++#include <asm/kwtel.h>
++#include <asm/ptrace.h>
++#include <asm/unistd.h>
++#include <asm/wasm.h>
++
++struct kw_fault kw_fault = {
++	.version = KW_FAULT_VERSION,
++	.log_size = KW_FAULT_LOG_SIZE,
++};
++
++/* kwaf (request attribution) defines this: the request the task serves, 0 if none. */
++u64 __weak kw_fault_req_of(struct task_struct *tsk)
++{
++	return 0;
++}
++
++/* The log: KW_TEL_KFAULT records (and pads), as kwtel's ring. */
++static u8 kf_ring[KW_FAULT_LOG_SIZE] __aligned(8);
++
++static int __init kw_fault_init(void)
++{
++	/* The host's offsets (js/core/faults.ts). */
++	BUILD_BUG_ON(sizeof(struct kw_fault_rule) != 296);
++	BUILD_BUG_ON(offsetof(struct kw_fault_rule, hits) != 280);
++	BUILD_BUG_ON(offsetof(struct kw_fault, rules) != 48);
++	BUILD_BUG_ON(sizeof(struct kw_fault) != 5816);
++	BUILD_BUG_ON(sizeof(struct kw_tel_kfault) != 176);
++	BUILD_BUG_ON(offsetof(struct kw_tel_kfault, comm) != 96);
++	kw_fault.log = (u32)(unsigned long)kf_ring;
++	return 0;
++}
++early_initcall(kw_fault_init);
++
++/* ---- the log ------------------------------------------------------------ */
++
++static void kf_log(const struct kw_tel_kfault *src)
++{
++	struct kw_tel_hdr *h;
++	unsigned long flags;
++	u32 need = ALIGN(sizeof(*h) + sizeof(*src), 8);
++	u32 head, tail, off, room;
++	u64 ts = kw_tel_clock();
++
++	local_irq_save(flags);
++	kw_fault.injected++;
++	head = kw_fault.head;
++	tail = smp_load_acquire(&kw_fault.tail);
++	off = head & (KW_FAULT_LOG_SIZE - 1);
++	room = KW_FAULT_LOG_SIZE - off;
++	if (room < need) {
++		if (head + room + need - tail > KW_FAULT_LOG_SIZE)
++			goto full;
++		h = (struct kw_tel_hdr *)(kf_ring + off);
++		h->type = KW_TEL_PAD;
++		h->len = room > 0xffff ? 0 : room;
++		h->tid = 0;
++		h->ts = 0;
++		head += room;
++		off = 0;
++	}
++	if (head + need - tail > KW_FAULT_LOG_SIZE)
++		goto full;
++	h = (struct kw_tel_hdr *)(kf_ring + off);
++	memset(h, 0, need);
++	h->type = KW_TEL_KFAULT;
++	h->len = need;
++	h->tid = in_task() ? task_pid_nr(current) : 0;
++	h->ts = ts;
++	memcpy(h + 1, src, sizeof(*src));
++	smp_store_release(&kw_fault.head, head + need);
++	goto tel;
++full:
++	kw_fault.dropped++;
++tel:
++	local_irq_restore(flags);
++	if (kw_tel_active())
++		kw_tel_put(KW_TEL_KFAULT, src, sizeof(*src), in_task() ? task_pid_nr(current) : 0, ts);
++}
++
++/* ---- triggers ----------------------------------------------------------- */
++
++static __always_inline u64 kf_mix(u64 x)
++{
++	x += 0x9e3779b97f4a7c15ULL;
++	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
++	x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
++	return x ^ (x >> 31);
++}
++
++static u64 kf_hash(const struct kw_fault_rule *r, int i, u64 unit)
++{
++	return kf_mix(r->seed ^ kf_mix(((u64)i << 56) ^ unit));
++}
++
++static void kf_gen_check(void)
++{
++	u32 gen = READ_ONCE(kw_fault.gen);
++
++	if (likely(gen == kw_fault.seen_gen))
++		return;
++	memset(kw_fault.units, 0, sizeof(kw_fault.units));
++	kw_fault.unit_next = 0;
++	kw_fault.seen_gen = gen;
++}
++
++/*
++ * Count a unit (a match past `after`) and decide. Per-socket and
++ * per-request scopes decide at a unit's first match and remember it, so
++ * all its later matches get the same answer (and are not counted again).
++ * Returns the unit ordinal (>= 1) if it fires, else 0. Interrupts off.
++ */
++static u64 kf_trigger(struct kw_fault_rule *r, int i, u64 key)
++{
++	u64 hit, nth = r->nth ?: 1;
++	bool fire;
++	int u;
++
++	if (r->scope != KW_FAULT_S_CALL && key) {
++		for (u = 0; u < KW_FAULT_UNITS; u++) {
++			struct kw_fault_unit *e = &kw_fault.units[u];
++
++			if (e->key == key && e->rule == i) {
++				if (!e->fire || (r->times && r->fired >= r->times))
++					return 0;
++				r->fired++;
++				return r->hits;	/* the unit's own ordinal is not kept: the latest */
++			}
++		}
++	}
++	hit = ++r->hits;
++	fire = hit >= nth && (!r->times || r->fired < r->times) &&
++	       (!r->prob || (u32)(kf_hash(r, i, hit) >> 32) < r->prob);
++	if (r->scope != KW_FAULT_S_CALL && key) {
++		struct kw_fault_unit *e = &kw_fault.units[kw_fault.unit_next++ % KW_FAULT_UNITS];
++
++		e->key = key;
++		e->rule = i;
++		e->fire = fire;
++	}
++	if (!fire)
++		return 0;
++	r->fired++;
++	return hit;
++}
++
++static bool kf_task_match(const struct kw_fault_rule *r, u64 *req)
++{
++	if (!in_task())
++		return !(r->match & (KW_FM_COMM | KW_FM_COMM_PREFIX | KW_FM_PID | KW_FM_REQ));
++	if ((r->match & KW_FM_PID) && task_tgid_nr(current) != r->pid)
++		return false;
++	if ((r->match & KW_FM_COMM) && strncmp(current->comm, r->comm, TASK_COMM_LEN))
++		return false;
++	if (r->match & KW_FM_COMM_PREFIX) {
++		size_t n = strnlen(r->comm, sizeof(r->comm));
++
++		if (strncmp(current->comm, r->comm, n))
++			return false;
++	}
++	*req = kw_fault_req_of(current);
++	if ((r->match & KW_FM_REQ) && *req != r->req)
++		return false;
++	return true;
++}
++
++static __always_inline bool kf_after(const struct kw_fault_rule *r)
++{
++	return !r->after || wasm_kw_cpu->icount >= r->after;
++}
++
++/* ---- system calls ------------------------------------------------------- */
++
++/* Calls whose x0 is a file descriptor. */
++static bool kf_fd_call(long nr)
++{
++	switch (nr) {
++	case __NR_read: case __NR_write: case __NR_readv: case __NR_writev:
++	case __NR_pread64: case __NR_pwrite64: case __NR_preadv: case __NR_pwritev:
++	case __NR_preadv2: case __NR_pwritev2: case __NR_sendfile:
++	case __NR_close: case __NR_fsync: case __NR_fdatasync: case __NR_sync_file_range:
++	case __NR_ftruncate: case __NR_fallocate: case __NR_fstat: case __NR_fstatfs:
++	case __NR_getdents64: case __NR_lseek: case __NR_ioctl: case __NR_fcntl:
++	case __NR_flock: case __NR_fchmod: case __NR_fchown: case __NR_splice:
++	case __NR_copy_file_range:
++	case __NR_connect: case __NR_accept: case __NR_accept4: case __NR_bind:
++	case __NR_listen: case __NR_sendto: case __NR_recvfrom: case __NR_setsockopt:
++	case __NR_getsockopt: case __NR_shutdown: case __NR_sendmsg: case __NR_recvmsg:
++	case __NR_sendmmsg: case __NR_recvmmsg:
++		return true;
++	}
++	return false;
++}
++
++/* Calls with a dirfd in x0 and a path in x1 (1), a path in x0 (2). */
++static int kf_path_call(long nr)
++{
++	switch (nr) {
++	case __NR_openat: case __NR_openat2: case __NR_mkdirat: case __NR_mknodat:
++	case __NR_unlinkat: case __NR_linkat: case __NR_renameat2:
++#ifdef __NR_renameat
++	case __NR_renameat:
++#endif
++	case __NR_newfstatat: case __NR_statx: case __NR_faccessat: case __NR_faccessat2:
++	case __NR_fchmodat: case __NR_fchmodat2: case __NR_fchownat: case __NR_utimensat:
++	case __NR_readlinkat: case __NR_execveat:
++		return 1;
++	case __NR_execve: case __NR_truncate: case __NR_chdir: case __NR_chroot:
++	case __NR_statfs:
++		return 2;
++	}
++	return 0;
++}
++
++/* Calls with a count in x2 (short reads and writes) and, for reads, the buffer in x1. */
++static int kf_count_call(long nr)
++{
++	switch (nr) {
++	case __NR_read: case __NR_pread64: case __NR_recvfrom:
++		return 1;	/* a read */
++	case __NR_write: case __NR_pwrite64: case __NR_sendto:
++		return 2;	/* a write */
++	}
++	return 0;
++}
++
++/* What the call's fd or path is: computed once per call, when a rule asks. */
++struct kf_obj {
++	bool fd_done, path_done;
++	u32 kind;		/* KW_FD_*, 0: none */
++	u16 lport, rport;
++	u64 cookie;		/* socket: sock_gen_cookie() */
++	int pathlen;		/* -1: none */
++	char *path;
++	char buf[256];
++};
++
++static void kf_sock_path(struct sock *sk, struct kf_obj *o)
++{
++	struct unix_address *addr;
++	struct sock *peer;
++
++	unix_state_lock(sk);
++	addr = unix_sk(sk)->addr;
++	peer = unix_peer(sk);
++	if (!addr && peer)
++		addr = unix_sk(peer)->addr;
++	if (addr && addr->len > offsetof(struct sockaddr_un, sun_path) &&
++	    addr->name->sun_path[0]) {
++		int n = min_t(int, addr->len - offsetof(struct sockaddr_un, sun_path), sizeof(o->buf) - 1);
++
++		memcpy(o->buf, addr->name->sun_path, n);
++		o->buf[n] = 0;
++		o->path = o->buf;
++		o->pathlen = strnlen(o->buf, n);
++	}
++	unix_state_unlock(sk);
++}
++
++static void kf_fd_info(int fd, struct kf_obj *o, bool want_path)
++{
++	struct socket *sock;
++	struct inode *inode;
++	struct file *f;
++	umode_t mode;
++
++	f = fd >= 0 ? fget_raw(fd) : NULL;
++	if (!f)
++		return;
++	inode = file_inode(f);
++	mode = inode->i_mode;
++	if (S_ISREG(mode))
++		o->kind = KW_FD_FILE;
++	else if (S_ISDIR(mode))
++		o->kind = KW_FD_DIR;
++	else if (S_ISFIFO(mode))
++		o->kind = KW_FD_PIPE;
++	else if ((sock = sock_from_file(f)) && sock->sk) {
++		struct sock *sk = sock->sk;
++
++		o->kind = KW_FD_SOCK;
++		o->cookie = sock_gen_cookie(sk);
++		if (sk->sk_family == AF_UNIX) {
++			o->kind |= KW_FD_UNIX;
++			if (want_path)
++				kf_sock_path(sk, o);
++		} else if (sk->sk_family == AF_INET || sk->sk_family == AF_INET6) {
++			if (sk->sk_protocol == IPPROTO_TCP)
++				o->kind |= KW_FD_TCP;
++			else if (sk->sk_protocol == IPPROTO_UDP)
++				o->kind |= KW_FD_UDP;
++			o->lport = sk->sk_num;
++			o->rport = ntohs(sk->sk_dport);
++		}
++	} else
++		o->kind = KW_FD_OTHER;
++	if (want_path && !o->path && !(o->kind & KW_FD_SOCK)) {
++		char *p = d_path(&f->f_path, o->buf, sizeof(o->buf));
++
++		if (!IS_ERR(p)) {
++			o->path = p;
++			o->pathlen = strlen(p);
++		}
++	}
++	fput(f);
++}
++
++/* The path argument of an *at() call (or of a path call), made absolute without normalizing. */
++static void kf_arg_path(struct pt_regs *regs, int how, struct kf_obj *o)
++{
++	const char __user *up = (const char __user *)(how == 1 ? regs->user.x[1] : regs->user.x[0]);
++	char *rel = o->buf + sizeof(o->buf) / 2;
++	long n = strncpy_from_user(rel, up, sizeof(o->buf) / 2);
++	char *dir;
++	size_t dl;
++
++	if (n <= 0)
++		return;
++	rel[sizeof(o->buf) / 2 - 1] = 0;
++	if (rel[0] == '/' || how != 1) {
++		o->path = rel;
++		o->pathlen = strlen(rel);
++		if (rel[0] == '/')
++			return;
++	}
++	/* Relative: under the dirfd's path or the cwd's. */
++	if ((int)regs->user.x[0] == AT_FDCWD || how != 1) {
++		struct path pwd;
++
++		get_fs_pwd(current->fs, &pwd);
++		dir = d_path(&pwd, o->buf, sizeof(o->buf) / 2);
++		path_put(&pwd);
++	} else {
++		struct file *f = fget_raw((int)regs->user.x[0]);
++
++		if (!f)
++			return;
++		dir = d_path(&f->f_path, o->buf, sizeof(o->buf) / 2);
++		fput(f);
++	}
++	if (IS_ERR(dir))
++		return;
++	dl = strlen(dir);
++	memmove(o->buf, dir, dl);
++	if (dl && o->buf[dl - 1] != '/')
++		o->buf[dl++] = '/';
++	memmove(o->buf + dl, rel, strlen(rel) + 1);
++	o->path = o->buf;
++	o->pathlen = strlen(o->buf);
++}
++
++static void kf_obj_get(struct pt_regs *regs, long nr, struct kf_obj *o, bool want_path)
++{
++	int how;
++
++	if (!o->fd_done || (want_path && !o->path_done)) {
++		o->fd_done = true;
++		o->path_done |= want_path;
++		if (kf_fd_call(nr))
++			kf_fd_info((int)regs->user.x[0], o, want_path);
++		if (want_path && !o->path && (how = kf_path_call(nr)))
++			kf_arg_path(regs, how, o);
++	}
++}
++
++static bool kf_obj_match(const struct kw_fault_rule *r, struct pt_regs *regs, long nr, struct kf_obj *o)
++{
++	if (!(r->match & (KW_FM_PATH | KW_FM_FD | KW_FM_PORT)) && r->scope != KW_FAULT_S_CONN)
++		return true;
++	kf_obj_get(regs, nr, o, r->match & KW_FM_PATH);
++	if ((r->match & KW_FM_FD) && !(o->kind & r->fdkinds))
++		return false;
++	if ((r->match & KW_FM_PORT) && o->lport != r->port && o->rport != r->port)
++		return false;
++	if (r->match & KW_FM_PATH) {
++		u32 n = min_t(u32, r->pathlen, KW_FAULT_PATH);
++
++		if (!o->path || o->pathlen < n || memcmp(o->path, r->path, n))
++			return false;
++	}
++	return true;
++}
++
++static void kf_fill(struct kw_tel_kfault *e, int i, const struct kw_fault_rule *r, u64 hit, u64 req)
++{
++	memset(e, 0, sizeof(*e));
++	e->icount = wasm_kw_cpu->icount;
++	e->hit = hit;
++	e->arg = r->arg;
++	e->rule = i;
++	e->action = r->action;
++	e->kind = r->kind;
++	e->req = req;
++	if (in_task()) {
++		e->task_insns = current->thread.kf.insns;
++		e->tgid = task_tgid_nr(current);
++		memcpy(e->comm, current->comm, sizeof(e->comm));
++	}
++}
++
++static void kf_fill_sys(struct kw_tel_kfault *e, struct pt_regs *regs, long nr, const struct kf_obj *o)
++{
++	e->nr = nr;
++	e->a[0] = regs->orig_x0;
++	e->a[1] = regs->user.x[1];
++	e->a[2] = regs->user.x[2];
++	e->a[3] = regs->user.x[3];
++	if (o->path) {
++		int n = min_t(int, o->pathlen, sizeof(e->path));
++
++		memcpy(e->path, o->path + (o->pathlen - n), n);	/* the end of a long path */
++		e->pathlen = n;
++	}
++}
++
++#define KF_K(x) ((x) << (PAGE_SHIFT - 10))
++
++/* OOM: kill the task's process as oom_kill_process() does, with its message. */
++static void kf_oom_kill(void)
++{
++	struct task_struct *p = current;
++	struct mm_struct *mm = p->mm;
++
++	if (mm)
++		pr_err("Out of memory: Killed process %d (%s) total-vm:%lukB, anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB, UID:%u pgtables:%lukB oom_score_adj:%hd\n",
++		       task_tgid_nr(p), p->comm, KF_K(mm->total_vm),
++		       KF_K(get_mm_counter(mm, MM_ANONPAGES)),
++		       KF_K(get_mm_counter(mm, MM_FILEPAGES)),
++		       KF_K(get_mm_counter(mm, MM_SHMEMPAGES)),
++		       from_kuid(&init_user_ns, task_uid(p)),
++		       mm_pgtables_bytes(mm) >> 10, p->signal->oom_score_adj);
++	count_vm_event(OOM_KILL);
++	do_send_sig_info(SIGKILL, SEND_SIG_PRIV, p, PIDTYPE_TGID);
++}
++
++bool kw_fault_sys_enter(struct pt_regs *regs, long nr)
++{
++	struct kw_fault_task *t = &current->thread.kf;
++	struct kw_tel_kfault e;
++	struct kf_obj *o = NULL;
++	struct kf_obj obj_small;
++	u32 i, n = min_t(u32, READ_ONCE(kw_fault.nrules), KW_FAULT_RULES);
++	struct kw_fault_rule *r;
++	unsigned long flags;
++	bool skip = false;
++	u64 hit = 0, req = 0;
++
++	t->pending = 0;
++	if (nr < 0 || nr >= 512)
++		return false;
++	obj_small.fd_done = obj_small.path_done = false;
++	obj_small.kind = 0;
++	obj_small.lport = obj_small.rport = 0;
++	obj_small.cookie = 0;
++	obj_small.pathlen = -1;
++	obj_small.path = NULL;
++	o = &obj_small;
++
++	for (i = 0; i < n; i++) {
++		u64 key = 0;
++
++		r = &kw_fault.rules[i];
++		if (r->kind != KW_FK_SYS)
++			continue;
++		if ((r->sys[0] | r->sys[1] | r->sys[2] | r->sys[3] | r->sys[4] | r->sys[5] |
++		     r->sys[6] | r->sys[7]) && !(r->sys[nr >> 6] & (1ULL << (nr & 63))))
++			continue;
++		if (!kf_task_match(r, &req) || !kf_after(r))
++			continue;
++		if (!kf_obj_match(r, regs, nr, o))
++			continue;
++		if (r->scope == KW_FAULT_S_CONN)
++			key = o->cookie;
++		else if (r->scope == KW_FAULT_S_REQ)
++			key = req;
++		if (r->scope != KW_FAULT_S_CALL && !key)
++			continue;	/* no socket, or no request: not a unit */
++		local_irq_save(flags);
++		kf_gen_check();
++		hit = kf_trigger(r, i, key);
++		local_irq_restore(flags);
++		if (hit)
++			break;
++	}
++	if (i >= n)
++		return false;
++
++	kf_fill(&e, i, r, hit, req);
++	kf_fill_sys(&e, regs, nr, o);
++	switch (r->action) {
++	case KW_FA_ERRNO:
++		regs->user.x[0] = -(long)clamp_t(s64, r->arg, 1, MAX_ERRNO);
++		skip = true;
++		break;
++	case KW_FA_OOM:
++		kf_oom_kill();
++		regs->user.x[0] = -EINTR;
++		skip = true;
++		break;
++	case KW_FA_DROP:
++		/* A write that is lost: reported as done, not made. */
++		if (kf_count_call(nr) == 2 || nr == __NR_writev || nr == __NR_sendmsg) {
++			regs->user.x[0] = nr == __NR_writev || nr == __NR_sendmsg ? 0 : regs->user.x[2];
++			skip = true;
++		}
++		break;
++	case KW_FA_DELAY:
++		e.ret = 0;
++		kf_log(&e);
++		schedule_timeout_killable(msecs_to_jiffies(clamp_t(s64, r->arg, 0, 3600000)));
++		return false;
++	case KW_FA_CLOCK: {
++		struct timespec64 ts;
++
++		ktime_get_real_ts64(&ts);
++		ts = timespec64_add(ts, ns_to_timespec64(r->arg));
++		e.ret = do_settimeofday64(&ts);
++		kf_log(&e);
++		return false;
++	}
++	case KW_FA_SHORT:
++		if (kf_count_call(nr) && regs->user.x[2] > 1) {
++			u64 c = regs->user.x[2];
++
++			t->x2 = c;
++			regs->user.x[2] = r->arg > 0 ? min_t(u64, c, r->arg) : max_t(u64, c / 2, 1);
++			t->pending = KW_FA_SHORT;
++		}
++		break;
++	case KW_FA_CORRUPT:
++		if ((READ_ONCE(kw_fault.flags) & KW_FAULT_F_CORRUPT) && kf_count_call(nr) == 1)
++			t->pending = KW_FA_CORRUPT;
++		break;
++	}
++	if (t->pending) {
++		/* Logged at the exit, with what the call returned. */
++		t->ev = e;
++		return false;
++	}
++	e.ret = skip ? (s64)regs->user.x[0] : 0;
++	kf_log(&e);
++	return skip;
++}
++
++void kw_fault_sys_exit(struct pt_regs *regs, long nr)
++{
++	struct kw_fault_task *t = &current->thread.kf;
++	s64 ret = (s64)regs->user.x[0];
++
++	if (likely(!t->pending))
++		return;
++	if (t->pending == KW_FA_SHORT) {
++		regs->user.x[2] = t->x2;	/* arm64 keeps every register but x0 */
++	} else if (t->pending == KW_FA_CORRUPT && ret > 0) {
++		const struct kw_fault_rule *r = &kw_fault.rules[t->ev.rule];
++		u64 off = r->arg >= 0 ? min_t(u64, r->arg, ret - 1) :
++			  kf_hash(r, t->ev.rule, t->ev.hit ^ 0x5a5a) % ret;
++		u8 __user *p = (u8 __user *)regs->user.x[1] + off;
++		u8 b, x = (u8)(kf_hash(r, t->ev.rule, t->ev.hit) | 1);
++
++		if (!get_user(b, p) && !put_user(b ^ x, p))
++			t->ev.a[3] = off << 8 | x;	/* where and with what (a3 of a read is unused) */
++	}
++	t->ev.ret = ret;
++	kf_log(&t->ev);
++	t->pending = 0;
++}
++
++/* ---- block requests ----------------------------------------------------- */
++
++int kw_fault_blk(u32 dev, u8 op, u64 sector, u32 bytes)
++{
++	u32 i, n = min_t(u32, READ_ONCE(kw_fault.nrules), KW_FAULT_RULES);
++	struct kw_tel_kfault e;
++	struct kw_fault_rule *r;
++	unsigned long flags;
++	u64 hit = 0, req = 0;
++	u8 bit = op == 0 ? KW_FB_READ : op == 1 ? KW_FB_WRITE : op == 2 ? KW_FB_FLUSH : KW_FB_DISCARD;
++
++	for (i = 0; i < n; i++) {
++		r = &kw_fault.rules[i];
++		if (r->kind != KW_FK_BLK)
++			continue;
++		if (r->ops && !(r->ops & bit))
++			continue;
++		if ((r->match & KW_FM_DEV) && dev != r->dev)
++			continue;
++		if ((r->match & KW_FM_SECTOR) &&
++		    (sector >= r->sector_hi || sector + (bytes >> 9) <= r->sector_lo))
++			continue;
++		if (!kf_task_match(r, &req) || !kf_after(r))
++			continue;
++		local_irq_save(flags);
++		kf_gen_check();
++		hit = kf_trigger(r, i, 0);
++		local_irq_restore(flags);
++		if (hit)
++			break;
++	}
++	if (i >= n)
++		return 0;
++	kf_fill(&e, i, r, hit, req);
++	e.nr = -1;
++	e.a[0] = dev;
++	e.a[1] = sector;
++	e.a[2] = bytes;
++	e.a[3] = op;
++	switch (r->action) {
++	case KW_FA_ERRNO:
++		e.ret = -(s64)clamp_t(s64, r->arg, 1, MAX_ERRNO);
++		break;
++	default:
++		return 0;	/* only errors for requests */
++	}
++	kf_log(&e);
++	return (int)e.ret;
++}
++
++/* ---- frames ------------------------------------------------------------- */
++
++bool kw_fault_net(struct sk_buff *skb, unsigned int dir)
++{
++	u32 i, n = min_t(u32, READ_ONCE(kw_fault.nrules), KW_FAULT_RULES);
++	unsigned int nh, th;
++	u16 sport = 0, dport = 0;
++	struct kw_tel_kfault e;
++	struct kw_fault_rule *r;
++	unsigned long flags;
++	u64 hit = 0, req = 0;
++	u8 proto = 0;
++
++	/* Transmit: from the Ethernet header; receive: after eth_type_trans(). */
++	nh = dir == KW_FN_TX ? skb_network_offset(skb) : 0;
++	if (skb->protocol == htons(ETH_P_IP)) {
++		struct iphdr _ip, *ip = skb_header_pointer(skb, nh, sizeof(_ip), &_ip);
++
++		if (!ip)
++			return false;
++		proto = ip->protocol;
++		th = nh + ip->ihl * 4;
++	} else if (skb->protocol == htons(ETH_P_IPV6)) {
++		struct ipv6hdr _ip6, *ip6 = skb_header_pointer(skb, nh, sizeof(_ip6), &_ip6);
++
++		if (!ip6)
++			return false;
++		proto = ip6->nexthdr;
++		th = nh + sizeof(*ip6);
++	} else {
++		return false;
++	}
++	if (proto == IPPROTO_TCP || proto == IPPROTO_UDP) {
++		__be16 _p[2], *p = skb_header_pointer(skb, th, sizeof(_p), _p);
++
++		if (p) {
++			sport = ntohs(p[0]);
++			dport = ntohs(p[1]);
++		}
++	}
++
++	for (i = 0; i < n; i++) {
++		r = &kw_fault.rules[i];
++		if (r->kind != KW_FK_NET)
++			continue;
++		if (r->ops && !(r->ops & dir))
++			continue;
++		if (r->proto && r->proto != proto)
++			continue;
++		if ((r->match & KW_FM_PORT) && sport != r->port && dport != r->port)
++			continue;
++		if (!kf_task_match(r, &req) || !kf_after(r))
++			continue;
++		local_irq_save(flags);
++		kf_gen_check();
++		hit = kf_trigger(r, i, 0);
++		local_irq_restore(flags);
++		if (hit)
++			break;
++	}
++	if (i >= n || r->action != KW_FA_DROP)
++		return false;
++	kf_fill(&e, i, r, hit, req);
++	e.nr = -2;
++	e.a[0] = dir;
++	e.a[1] = proto;
++	e.a[2] = sport;
++	e.a[3] = dport;
++	e.ret = skb->len;
++	kf_log(&e);
++	return true;
++}
+diff --color -ruN a/arch/wasm/kernel/kwtel.c b/arch/wasm/kernel/kwtel.c
+--- a/arch/wasm/kernel/kwtel.c	2026-11-29 18:45:55
++++ b/arch/wasm/kernel/kwtel.c	2026-11-29 18:45:55
+@@ -193,6 +193,27 @@
+ 		raw_spin_unlock(&kw_tel_lock);
+ }
+ 
++/* For kfault.c: the record clock, and a whole record from a payload. */
++u64 kw_tel_clock(void)
++{
++	return kw_tel_now();
++}
++
++void kw_tel_put(unsigned int type, const void *payload, unsigned int len, u32 tid, u64 ts)
++{
++	struct kw_tel_hdr *h;
++	unsigned long flags;
++
++	local_irq_save(flags);
++	h = kw_tel_reserve(type, len, tid);
++	if (h) {
++		h->ts = ts;
++		memcpy(h + 1, payload, len);
++		kw_tel_commit(h);
++	}
++	local_irq_restore(flags);
++}
++
+ /* ---- shadow stacks ---------------------------------------------------- */
+ 
+ static void kw_tel_cs_alloc(struct task_struct *p, gfp_t gfp)
+diff --color -ruN a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
+--- a/arch/wasm/kernel/process.c	2026-11-29 18:45:55
++++ b/arch/wasm/kernel/process.c	2026-11-29 18:45:55
+@@ -429,6 +429,7 @@
+ 
+ 	task_thread_info(p)->flags |= _TIF_NEVER_RUN;
+ 	kw_tel_copy(p, args);
++	memset(&p->thread.kf, 0, sizeof(p->thread.kf));
+ 
+ 	if (unlikely(args->fn)) {
+ 		/* Kernel thread (or user worker). */
+diff --color -ruN a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
+--- a/arch/wasm/kernel/traps.c	2026-11-29 18:45:55
++++ b/arch/wasm/kernel/traps.c	2026-11-29 18:45:55
+@@ -19,6 +19,7 @@
+ #include <asm/kwcpu.h>
+ #include <asm/kwprof.h>
+ #include <asm/kwtel.h>
++#include <asm/kfault.h>
+ #include <asm/park.h>
+ #include <asm/syscall.h>
+ #include <asm/tlbflush.h>
+@@ -76,15 +77,21 @@
+ 	if (syscall_enter_from_user_mode_randomize_stack(regs, &nr) &&
+ 	    nr != NO_SYSCALL) {
+ 		bool tel = kw_tel_active();
++		bool kf = kw_fault_on();
+ 
+ 		if (unlikely(tel))
+ 			kw_tel_sys_enter(regs, nr);
+-		if (nr >= 0 && nr < NR_syscalls) {
++		/* Fault injection (kfault.c): may answer the call instead. */
++		if (unlikely(kf) && kw_fault_sys_enter(regs, nr)) {
++			/* not made: x0 is the injected result */
++		} else if (nr >= 0 && nr < NR_syscalls) {
+ 			nr = array_index_nospec(nr, NR_syscalls);
+ 			regs->user.x[0] = ((syscall_t)sys_call_table[nr])(regs);
+ 		} else {
+ 			regs->user.x[0] = -ENOSYS;
+ 		}
++		if (unlikely(kf))
++			kw_fault_sys_exit(regs, nr);
+ 		if (unlikely(tel))
+ 			kw_tel_sys_exit(regs, nr);
+ 	}
+@@ -161,8 +168,8 @@
+ 	unsigned int ev;
+ 
+ 	for (;;) {
+-		u64 prof_rest, tel_rest, step_rest = 0;
+-		bool prof, tel, tel_only, step;
++		u64 prof_rest, tel_rest, step_rest = 0, kf_ic0 = 0;
++		bool prof, tel, tel_only, step, kf;
+ 
+ 		regs->cause = PT_CAUSE_NONE;
+ 
+@@ -213,8 +220,14 @@
+ #else
+ 		local_irq_enable();
+ #endif
++		/* Fault injection counts each task's user instructions while armed. */
++		kf = kw_fault_on();
++		if (unlikely(kf))
++			kf_ic0 = cpu->icount;
+ 		ev = kw_run(cpu, &regs->user);
+ 		local_irq_disable();
++		if (unlikely(kf))
++			current->thread.kf.insns += cpu->icount - kf_ic0;
+ 
+ 		/*
+ 		 * A stop only for an instruction sample: user code goes on, as if
+diff --color -ruN a/drivers/block/kwblk.c b/drivers/block/kwblk.c
+--- a/drivers/block/kwblk.c	2026-11-29 18:45:55
++++ b/drivers/block/kwblk.c	2026-11-29 18:45:55
+@@ -45,6 +45,7 @@
+ #include <asm/wasm.h>
+ #ifdef CONFIG_WASM
+ #include <asm/kwtel.h>
++#include <asm/kfault.h>
+ #endif
+ 
+ #define KWBLK_MAX_DEVS		16
+@@ -210,6 +211,18 @@
+ 	if (unlikely(kw_tel_active()))
+ 		kw_tel_blk((u64)(unsigned long)rq, req->op, KW_TEL_B_ISSUE, req->dev,
+ 			   req->sector, req->bytes, 0);
++	/* Fault injection (kfault.c): fail the request instead of issuing it. */
++	if (unlikely(kw_fault_on())) {
++		int err = kw_fault_blk(req->dev, req->op, req->sector, req->bytes);
++
++		if (err) {
++			if (unlikely(kw_tel_active()))
++				kw_tel_blk((u64)(unsigned long)rq, req->op, KW_TEL_B_DONE,
++					   req->dev, req->sector, req->bytes, err);
++			blk_mq_end_request(rq, errno_to_blk_status(err));
++			return BLK_STS_OK;
++		}
++	}
+ #ifdef CONFIG_SMP
+ 	if (smp_processor_id()) {
+ 		kwblk_defer(rq);
+diff --color -ruN a/drivers/net/kwnet.c b/drivers/net/kwnet.c
+--- a/drivers/net/kwnet.c	2026-11-29 18:45:55
++++ b/drivers/net/kwnet.c	2026-11-29 18:45:55
+@@ -26,6 +26,7 @@
+ #include <linux/workqueue.h>
+ #include <asm/irq.h>
+ #include <asm/wasm.h>
++#include <asm/kfault.h>
+ 
+ /* Host imports, module "unkernel" (js/core/kernel.ts). */
+ /* Returns < 0 when the host has no network; fills the MAC address. */
+@@ -77,6 +78,12 @@
+ 		}
+ 		wasm_driver_net_recv(skb_put(skb, len), len);
+ 		skb->protocol = eth_type_trans(skb, dev);
++		/* Fault injection (kfault.c): a frame lost on the way in. */
++		if (unlikely(kw_fault_on()) && kw_fault_net(skb, KW_FN_RX)) {
++			dev->stats.rx_dropped++;
++			kfree_skb(skb);
++			continue;
++		}
+ 		skb->ip_summed = CHECKSUM_UNNECESSARY;
+ 		dev->stats.rx_packets++;
+ 		dev->stats.rx_bytes += len;
+@@ -106,6 +113,11 @@
+ 
+ 	if (skb->len > KWNET_MAX_FRAME) {
+ 		dev->stats.tx_dropped++;
++		goto out;
++	}
++	/* Fault injection (kfault.c): a frame lost on the way out (not counted as dropped). */
++	if (unlikely(kw_fault_on()) && kw_fault_net(skb, KW_FN_TX)) {
++		dev->stats.tx_packets++;
+ 		goto out;
+ 	}
+ 	if (skb_is_nonlinear(skb)) {
+diff --color -ruN a/drivers/net/loopback.c b/drivers/net/loopback.c
+--- a/drivers/net/loopback.c	2026-11-29 18:45:55
++++ b/drivers/net/loopback.c	2026-11-29 18:45:55
+@@ -54,6 +54,9 @@
+ #include <linux/percpu.h>
+ #include <linux/net_tstamp.h>
+ #include <net/net_namespace.h>
++#ifdef CONFIG_WASM
++#include <asm/kfault.h>
++#endif
+ #include <net/netdev_lock.h>
+ #include <linux/u64_stats_sync.h>
+ 
+@@ -85,6 +88,13 @@
+ 	skb_dst_force(skb);
+ 
+ 	skb->protocol = eth_type_trans(skb, dev);
++#ifdef CONFIG_WASM
++	/* Fault injection (kfault.c): a frame lost on loopback. */
++	if (unlikely(kw_fault_on()) && kw_fault_net(skb, KW_FN_LO)) {
++		kfree_skb(skb);
++		return NETDEV_TX_OK;
++	}
++#endif
+ 
+ 	len = skb->len;
+ 	if (likely(__netif_rx(skb) == NET_RX_SUCCESS))

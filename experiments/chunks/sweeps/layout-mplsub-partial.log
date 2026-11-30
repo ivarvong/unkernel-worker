@@ -1,0 +1,63 @@
+19:02:10 layout-mplsub log cold test:issue14: pass 165 s rows 2698
+19:02:27 layout-mplsub log cold test:glyphcache: pass 181 s rows 98
+19:02:57 layout-mplsub log cold test:conic: pass 211 s rows 104
+19:03:17 layout-mplsub log cold test:png-palette: pass 232 s rows 114
+19:05:38 layout-mplsub log cold test:annotate: pass 191 s rows 169
+19:06:11 layout-mplsub log cold test:png-mem[rest]: pass 33 s rows 59
+19:06:19 layout-mplsub log cold test:png-mem[noise-max]: pass 182 s rows 607
+19:06:49 layout-mplsub log cold test:png-mem[clean-isolate]: pass 232 s rows 397
+19:06:55 layout-mplsub log cold check:lint: pass 6 s rows 19
+19:07:00 layout-mplsub log cold test:title: pass 4 s rows 19
+19:07:13 layout-mplsub log cold test:examples: pass 302 s rows 622
+19:07:33 layout-mplsub log cold compare[0:22]: pass 74 s rows 21
+19:09:57 layout-mplsub log cold check:typecheck: pass 225 s rows 1124
+19:12:33 layout-mplsub c64 cold test:issue14: pass 149 s rows 50243
+19:13:05 layout-mplsub c64 cold test:glyphcache: pass 181 s rows 173
+19:13:25 layout-mplsub c64 cold test:conic: pass 201 s rows 185
+19:13:55 layout-mplsub c64 cold test:png-palette: pass 232 s rows 198
+19:16:16 layout-mplsub c64 cold test:annotate: pass 191 s rows 1409
+19:16:27 layout-mplsub c64 cold test:png-mem[noise-max]: pass 151 s rows 6787
+19:16:52 layout-mplsub c64 cold test:png-mem[rest]: pass 35 s rows 476
+19:17:18 layout-mplsub c64 cold test:png-mem[clean-isolate]: pass 233 s rows 5195
+19:17:25 layout-mplsub c64 cold check:lint: pass 7 s rows 79
+19:17:30 layout-mplsub c64 cold test:title: pass 5 s rows 79
+19:17:46 layout-mplsub c64 cold test:examples: pass 313 s rows 2913
+19:19:27 layout-mplsub c64 cold compare[0:22]: pass 155 s rows 127
+19:20:19 layout-mplsub c64 cold check:typecheck: pass 233 s rows 43963
+19:23:23 layout-mplsub c256 cold test:issue14: pass 179 s rows 23375
+19:23:25 layout-mplsub c256 cold test:glyphcache: pass 181 s rows 151
+19:23:45 layout-mplsub c256 cold test:conic: pass 201 s rows 161
+19:24:16 layout-mplsub c256 cold test:png-palette: pass 232 s rows 167
+19:26:57 layout-mplsub c256 cold test:annotate: pass 212 s rows 535
+19:27:08 layout-mplsub c256 cold test:png-mem[noise-max]: pass 172 s rows 3169
+19:28:12 layout-mplsub c256 cold test:png-mem[rest]: pass 74 s rows 159
+19:28:12 disk: 4.8 GiB free, waiting
+19:28:39 layout-mplsub c256 cold test:png-mem[clean-isolate]: pass 294 s rows 1663
+19:28:39 disk: 4.2 GiB free, waiting
+19:28:42 disk: 4.1 GiB free, waiting
+19:29:09 disk: 2.9 GiB free, waiting
+19:29:12 disk: 2.7 GiB free, waiting
+19:29:17 layout-mplsub c256 cold test:examples: pass 354 s rows 1706
+19:29:17 disk: 2.7 GiB free, waiting
+19:29:39 disk: 2.6 GiB free, waiting
+19:29:42 disk: 2.6 GiB free, waiting
+19:29:47 disk: 2.4 GiB free, waiting
+19:30:09 disk: 1.8 GiB free, waiting
+19:30:12 disk: 1.7 GiB free, waiting
+19:30:17 disk: 1.6 GiB free, waiting
+19:30:22 layout-mplsub c256 cold check:typecheck: pass 194 s rows 20021
+19:30:39 disk: 1.6 GiB free, waiting
+19:30:42 disk: 1.6 GiB free, waiting
+19:30:47 disk: 1.6 GiB free, waiting
+19:31:09 disk: 2.7 GiB free, waiting
+19:31:12 disk: 2.7 GiB free, waiting
+19:31:17 disk: 2.7 GiB free, waiting
+19:31:39 disk: 2.7 GiB free, waiting
+19:31:42 disk: 2.6 GiB free, waiting
+19:31:47 disk: 2.5 GiB free, waiting
+19:32:09 disk: 2.1 GiB free, waiting
+19:32:12 disk: 2.1 GiB free, waiting
+19:32:17 disk: 2.0 GiB free, waiting
+19:32:39 disk: 1.8 GiB free, waiting
+19:32:42 disk: 1.7 GiB free, waiting
+19:32:47 disk: 1.7 GiB free, waiting
