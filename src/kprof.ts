@@ -80,6 +80,27 @@ export async function profFold(vm: KernelInstance, d: TelDecoder, q: ProfQuery, 
 	}, elfCache);
 }
 
+
+/** Top leaf frames from folded stacks (for hop.telemetry in job status, no GET /kprof). */
+export function foldedTopLeaves(folded: string, n = 12): { leaf: string; samples: number; pct: number }[] {
+	const counts = new Map<string, number>();
+	let total = 0;
+	for (const line of folded.split("\n")) {
+		const sp = line.lastIndexOf(" ");
+		if (sp < 0) continue;
+		const stack = line.slice(0, sp);
+		const c = Number(line.slice(sp + 1));
+		if (!stack || !Number.isFinite(c) || c <= 0) continue;
+		const leaf = stack.slice(stack.lastIndexOf(";") + 1) || stack;
+		counts.set(leaf, (counts.get(leaf) ?? 0) + c);
+		total += c;
+	}
+	if (!total) return [];
+	return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([leaf, samples]) => ({
+		leaf, samples, pct: +((100 * samples) / total).toFixed(2),
+	}));
+}
+
 /** The flame graph (SVG) or folded stacks of a VM's guest, as a Response. */
 export async function profResponse(vm: KernelInstance, d: TelDecoder | undefined, kind: "svg" | "folded" | "json", q: ProfQuery): Promise<Response> {
 	if (!d) return new Response("profiling is off for this vm (KPROF_PERIOD)\n", { status: 409 });
@@ -106,5 +127,6 @@ export function symsJson(d: TelDecoder): string {
 export async function profRun(vm: KernelInstance, d: TelDecoder, title: string): Promise<{ folded: string; svg: string; meta: Record<string, unknown> }> {
 	const f = await profFold(vm, d, {});
 	const svg = flameSvg(f.lines, title, `${f.samples} samples, 1 per ${f.period.toLocaleString("en-US")} user instructions`);
-	return { folded: foldedText(f), svg, meta: { samples: f.samples, stacks: f.lines.size, files: f.files, symbolizedFrames: f.symbolized } };
+	const folded = foldedText(f);
+	return { folded, svg, meta: { samples: f.samples, stacks: f.lines.size, files: f.files, symbolizedFrames: f.symbolized, topLeaves: foldedTopLeaves(folded) } };
 }

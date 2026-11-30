@@ -340,7 +340,8 @@ export class VM extends DurableObject {
 	async jobStart(vm: string, spec: JobSpec): Promise<{ status: number; body: Record<string, unknown> }> {
 		if (this.#web && !(await this.#webStop("a job needs the disk"))) return { status: 409, body: { error: "busy", running: "the web kernel is serving a request" } };
 		if (!this.#running && !this.#jobs.running()) await this.#settleRun();
-		const tel = (this.env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" && spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: spec.telemetry } : {};
+		// Job request telemetry arms kprof on each hop (GOLDEN stores kwtel/folded). GET /kprof stays KPROF_LOCAL-only.
+		const tel = spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: spec.telemetry } : {};
 		return this.#jobs.start(vm, { ...spec, swap: swapMiB(spec.swap, this.env), ...tel });
 	}
 	/** Drain (ci.ts, before a deploy): the running job checkpoints and waits, or goes on (job.ts drain). */
@@ -482,7 +483,7 @@ export class VM extends DurableObject {
 		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
 	}
 
-	/** LOCAL kprof only: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
+	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
 	async #storeTelemetry(vm: KernelInstance, key: string): Promise<Record<string, unknown>> {
 		const t = (vm as unknown as { telemetry?: () => { log: Uint8Array[]; stats: Record<string, unknown> } | undefined }).telemetry?.();
 		if (!t) return { error: "no telemetry (kernel without kwtel?)" };
