@@ -1,0 +1,8 @@
+| benchmark | Minsns | wasm64 MIPS | checksum |
+| --- | ---: | ---: | --- |
+| sieve+fib | 99.7 | 315.5 | fib: 196418 |
+| mem | 65.3 | 326.1 | mem: 4dfffff921d3 |
+| fib | 25.6 | 363.5 | fib: cb228 |
+| fp | 136.0 | 139.1 | fp: c04a8f |
+| sha | 171.9 | 370.0 | sha: e407a0e350162d1a |
+| interp | 175.2 | 335.1 | interp: 825bde13e5b06581 |

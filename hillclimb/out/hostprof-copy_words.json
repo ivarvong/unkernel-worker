@@ -1,0 +1,737 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T02:33:58.667Z",
+  "inspector": "ws://127.0.0.1:9240/ws",
+  "intervalUs": 100,
+  "key": "copy_words",
+  "cmd": "/data/hillclimb/micro/micro copy_words; /data/hillclimb/micro/micro copy_words; /data/hillclimb/micro/micro copy_words; /data/hillclimb/micro/micro copy_words; /data/hillclimb/micro/micro copy_words",
+  "kprof": true,
+  "kprofPeriod": 10000,
+  "run": {
+    "ok": true,
+    "cmdMs": 510,
+    "bootMs": 87,
+    "elapsedMs": 995,
+    "wallMs": 1011,
+    "code": 0,
+    "out": "copy_words checksum=1604393254250610720 wall_ns=104438784\ncopy_words checksum=1604393254250610720 wall_ns=97548544\ncopy_words checksum=1604393254250610720 wall_ns=95698688\ncopy_words checksum=1604393254250610720 wall_ns=92000000\ncopy_words checksum=1604393254250610720 wall_ns=102050048"
+  },
+  "host": {
+    "total": 1019319,
+    "sampleCount": 5338,
+    "nodes": 1269,
+    "startTime": 225579811154,
+    "endTime": 225580840064,
+    "durationUs": 1028910,
+    "self": [
+      {
+        "name": "kw_run",
+        "samples": 623445,
+        "pct": 61.16
+      },
+      {
+        "name": "(program)",
+        "samples": 58282,
+        "pct": 5.72
+      },
+      {
+        "name": "unkernel.wasm_switch_to",
+        "samples": 49544,
+        "pct": 4.86
+      },
+      {
+        "name": "(idle)",
+        "samples": 29188,
+        "pct": 2.86
+      },
+      {
+        "name": "#sample",
+        "samples": 23315,
+        "pct": 2.29
+      },
+      {
+        "name": "(garbage collector)",
+        "samples": 22542,
+        "pct": 2.21
+      },
+      {
+        "name": "toArray",
+        "samples": 19600,
+        "pct": 1.92
+      },
+      {
+        "name": "(anonymous)",
+        "samples": 19259,
+        "pct": 1.89
+      },
+      {
+        "name": "ZSTD_decompressBlock_internal",
+        "samples": 8590,
+        "pct": 0.84
+      },
+      {
+        "name": "folded",
+        "samples": 8420,
+        "pct": 0.83
+      },
+      {
+        "name": "fetch",
+        "samples": 7930,
+        "pct": 0.78
+      },
+      {
+        "name": "do_pte_missing",
+        "samples": 7150,
+        "pct": 0.7
+      },
+      {
+        "name": "wasm-to-js",
+        "samples": 6851,
+        "pct": 0.67
+      },
+      {
+        "name": "now",
+        "samples": 6520,
+        "pct": 0.64
+      },
+      {
+        "name": "exec",
+        "samples": 4509,
+        "pct": 0.44
+      },
+      {
+        "name": "file:///bundle/dev-entry.js",
+        "samples": 4487,
+        "pct": 0.44
+      },
+      {
+        "name": "next",
+        "samples": 4317,
+        "pct": 0.42
+      },
+      {
+        "name": "__wasm_init_memory",
+        "samples": 4208,
+        "pct": 0.41
+      },
+      {
+        "name": "open",
+        "samples": 3390,
+        "pct": 0.33
+      },
+      {
+        "name": "connect",
+        "samples": 3383,
+        "pct": 0.33
+      },
+      {
+        "name": "drain",
+        "samples": 3240,
+        "pct": 0.32
+      },
+      {
+        "name": "instantiate",
+        "samples": 2957,
+        "pct": 0.29
+      },
+      {
+        "name": "ext4_sync_fs",
+        "samples": 2757,
+        "pct": 0.27
+      },
+      {
+        "name": ".La64.tier.Blocks.validate",
+        "samples": 2487,
+        "pct": 0.24
+      },
+      {
+        "name": "prep_new_page",
+        "samples": 2199,
+        "pct": 0.22
+      },
+      {
+        "name": "handle_irq_event",
+        "samples": 2198,
+        "pct": 0.22
+      },
+      {
+        "name": "user_mode_loop",
+        "samples": 2150,
+        "pct": 0.21
+      },
+      {
+        "name": "fnAt",
+        "samples": 2007,
+        "pct": 0.2
+      },
+      {
+        "name": "subscriptions",
+        "samples": 2000,
+        "pct": 0.2
+      },
+      {
+        "name": "abort",
+        "samples": 1999,
+        "pct": 0.2
+      },
+      {
+        "name": "customSections",
+        "samples": 1976,
+        "pct": 0.19
+      },
+      {
+        "name": "clearTimeout",
+        "samples": 1934,
+        "pct": 0.19
+      },
+      {
+        "name": "feed",
+        "samples": 1866,
+        "pct": 0.18
+      },
+      {
+        "name": "profFold",
+        "samples": 1849,
+        "pct": 0.18
+      },
+      {
+        "name": "#commit",
+        "samples": 1688,
+        "pct": 0.17
+      },
+      {
+        "name": "number",
+        "samples": 1566,
+        "pct": 0.15
+      },
+      {
+        "name": "flameSvg",
+        "samples": 1557,
+        "pct": 0.15
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.translate",
+        "samples": 1542,
+        "pct": 0.15
+      },
+      {
+        "name": "do_wp_page",
+        "samples": 1522,
+        "pct": 0.15
+      },
+      {
+        "name": "kw_cpu_setup",
+        "samples": 1411,
+        "pct": 0.14
+      }
+    ],
+    "inclusive": [
+      {
+        "name": "(root)",
+        "samples": 1019319,
+        "pct": 100
+      },
+      {
+        "name": "ret_from_fork",
+        "samples": 707862,
+        "pct": 69.44
+      },
+      {
+        "name": "user_mode_loop",
+        "samples": 688151,
+        "pct": 67.51
+      },
+      {
+        "name": "kw_run",
+        "samples": 630285,
+        "pct": 61.83
+      },
+      {
+        "name": "file:///bundle/dev-entry.js",
+        "samples": 84988,
+        "pct": 8.34
+      },
+      {
+        "name": "(program)",
+        "samples": 58282,
+        "pct": 5.72
+      },
+      {
+        "name": "unkernel.wasm_switch_to",
+        "samples": 49544,
+        "pct": 4.86
+      },
+      {
+        "name": "open",
+        "samples": 46906,
+        "pct": 4.6
+      },
+      {
+        "name": "(idle)",
+        "samples": 29188,
+        "pct": 2.86
+      },
+      {
+        "name": "drain",
+        "samples": 27038,
+        "pct": 2.65
+      },
+      {
+        "name": "#dataDisk",
+        "samples": 25584,
+        "pct": 2.51
+      },
+      {
+        "name": "#sample",
+        "samples": 24570,
+        "pct": 2.41
+      },
+      {
+        "name": "__facade_invokeChain__",
+        "samples": 23790,
+        "pct": 2.33
+      },
+      {
+        "name": "(garbage collector)",
+        "samples": 22542,
+        "pct": 2.21
+      },
+      {
+        "name": "next",
+        "samples": 20177,
+        "pct": 1.98
+      },
+      {
+        "name": "toArray",
+        "samples": 19600,
+        "pct": 1.92
+      },
+      {
+        "name": "(anonymous)",
+        "samples": 19420,
+        "pct": 1.91
+      },
+      {
+        "name": "do_user_page_fault",
+        "samples": 16857,
+        "pct": 1.65
+      },
+      {
+        "name": "handle_mm_fault",
+        "samples": 16853,
+        "pct": 1.65
+      },
+      {
+        "name": "kw_handle_fault",
+        "samples": 16696,
+        "pct": 1.64
+      },
+      {
+        "name": "profRun",
+        "samples": 16621,
+        "pct": 1.63
+      },
+      {
+        "name": "fetch",
+        "samples": 16318,
+        "pct": 1.6
+      },
+      {
+        "name": "#storeTelemetry",
+        "samples": 15050,
+        "pct": 1.48
+      },
+      {
+        "name": "instantiate",
+        "samples": 14330,
+        "pct": 1.41
+      },
+      {
+        "name": "profFold",
+        "samples": 13820,
+        "pct": 1.36
+      },
+      {
+        "name": "do_pte_missing",
+        "samples": 13616,
+        "pct": 1.34
+      },
+      {
+        "name": "ZSTD_decompressStream",
+        "samples": 12931,
+        "pct": 1.27
+      },
+      {
+        "name": "z_erofs_zstd_decompress",
+        "samples": 12931,
+        "pct": 1.27
+      },
+      {
+        "name": "z_erofs_decompress_queue",
+        "samples": 12931,
+        "pct": 1.27
+      },
+      {
+        "name": "folded",
+        "samples": 11971,
+        "pct": 1.17
+      },
+      {
+        "name": "kthread",
+        "samples": 11923,
+        "pct": 1.17
+      },
+      {
+        "name": "ZSTD_decompressBlock_internal",
+        "samples": 11838,
+        "pct": 1.16
+      },
+      {
+        "name": "ZSTD_decompressContinue",
+        "samples": 11838,
+        "pct": 1.16
+      },
+      {
+        "name": "worker_thread",
+        "samples": 10515,
+        "pct": 1.03
+      },
+      {
+        "name": "process_scheduled_works",
+        "samples": 10361,
+        "pct": 1.02
+      },
+      {
+        "name": "do_execveat_common",
+        "samples": 10080,
+        "pct": 0.99
+      },
+      {
+        "name": "__wasm_sys_execve",
+        "samples": 10080,
+        "pct": 0.99
+      },
+      {
+        "name": "#selftest",
+        "samples": 9267,
+        "pct": 0.91
+      },
+      {
+        "name": "boot",
+        "samples": 8786,
+        "pct": 0.86
+      },
+      {
+        "name": "exec",
+        "samples": 8364,
+        "pct": 0.82
+      }
+    ],
+    "classes": {
+      "a64": {
+        "samples": 628587,
+        "pct": 61.67
+      },
+      "emu": {
+        "samples": 5437,
+        "pct": 0.53
+      },
+      "kernel": {
+        "samples": 217588,
+        "pct": 21.35
+      },
+      "js": {
+        "samples": 167707,
+        "pct": 16.45
+      },
+      "other": {
+        "samples": 0,
+        "pct": 0
+      },
+      "generic_fp": {
+        "samples": 0,
+        "pct": 0
+      },
+      "execGeneric": {
+        "samples": 1708,
+        "pct": 0.17
+      },
+      "kw_run": {
+        "samples": 623445,
+        "pct": 61.16
+      },
+      "translate": {
+        "samples": 1542,
+        "pct": 0.15
+      },
+      "loadstore_slow": {
+        "samples": 312,
+        "pct": 0.03
+      },
+      "v8_idle": {
+        "samples": 110012,
+        "pct": 10.79
+      }
+    },
+    "unresolved": []
+  },
+  "otel": "no OpenTelemetry spans on this /run path; kwtel is guest PC telemetry only",
+  "kprofSummary": {
+    "total": 13632,
+    "stacks": 641,
+    "leaf": [
+      {
+        "name": "memcpy",
+        "samples": 10487,
+        "pct": 76.93
+      },
+      {
+        "name": "bench_copy_words",
+        "samples": 1215,
+        "pct": 8.91
+      },
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 596,
+        "pct": 4.37
+      },
+      {
+        "name": "busybox+0x74cc",
+        "samples": 521,
+        "pct": 3.82
+      },
+      {
+        "name": "busybox+0x4220",
+        "samples": 291,
+        "pct": 2.13
+      },
+      {
+        "name": "strchrnul",
+        "samples": 126,
+        "pct": 0.92
+      },
+      {
+        "name": "_dlstart",
+        "samples": 66,
+        "pct": 0.48
+      },
+      {
+        "name": "strcspn",
+        "samples": 23,
+        "pct": 0.17
+      },
+      {
+        "name": "busybox+0x46f0",
+        "samples": 18,
+        "pct": 0.13
+      },
+      {
+        "name": "strchr",
+        "samples": 18,
+        "pct": 0.13
+      },
+      {
+        "name": "busybox+0x46e4",
+        "samples": 15,
+        "pct": 0.11
+      },
+      {
+        "name": "[anon 0xffff875abbf4]",
+        "samples": 12,
+        "pct": 0.09
+      },
+      {
+        "name": "_init",
+        "samples": 11,
+        "pct": 0.08
+      },
+      {
+        "name": "strlen",
+        "samples": 6,
+        "pct": 0.04
+      },
+      {
+        "name": "[anon 0xffff8d78ed60]",
+        "samples": 6,
+        "pct": 0.04
+      },
+      {
+        "name": "strcmp",
+        "samples": 6,
+        "pct": 0.04
+      },
+      {
+        "name": "gawk+0x44c74",
+        "samples": 5,
+        "pct": 0.04
+      },
+      {
+        "name": "memset",
+        "samples": 5,
+        "pct": 0.04
+      },
+      {
+        "name": "[anon 0xffff875abcf0]",
+        "samples": 5,
+        "pct": 0.04
+      },
+      {
+        "name": "strncmp",
+        "samples": 4,
+        "pct": 0.03
+      },
+      {
+        "name": "busybox+0x4290",
+        "samples": 4,
+        "pct": 0.03
+      },
+      {
+        "name": "[anon 0xaaaac5456278]",
+        "samples": 4,
+        "pct": 0.03
+      },
+      {
+        "name": "busybox+0x4700",
+        "samples": 4,
+        "pct": 0.03
+      },
+      {
+        "name": "getenv",
+        "samples": 3,
+        "pct": 0.02
+      },
+      {
+        "name": "memchr",
+        "samples": 3,
+        "pct": 0.02
+      }
+    ],
+    "inclusive": [
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 12831,
+        "pct": 94.12
+      },
+      {
+        "name": "micro",
+        "samples": 11744,
+        "pct": 86.15
+      },
+      {
+        "name": "main",
+        "samples": 11700,
+        "pct": 85.83
+      },
+      {
+        "name": "bench_copy_words",
+        "samples": 11700,
+        "pct": 85.83
+      },
+      {
+        "name": "memcpy",
+        "samples": 10487,
+        "pct": 76.93
+      },
+      {
+        "name": "busybox+0x74cc",
+        "samples": 785,
+        "pct": 5.76
+      },
+      {
+        "name": "__dls3",
+        "samples": 583,
+        "pct": 4.28
+      },
+      {
+        "name": "sh",
+        "samples": 516,
+        "pct": 3.79
+      },
+      {
+        "name": "busybox+0x4e34",
+        "samples": 314,
+        "pct": 2.3
+      },
+      {
+        "name": "busybox+0x4dbc",
+        "samples": 314,
+        "pct": 2.3
+      },
+      {
+        "name": "id",
+        "samples": 313,
+        "pct": 2.3
+      },
+      {
+        "name": "busybox+0x4a88",
+        "samples": 311,
+        "pct": 2.28
+      },
+      {
+        "name": "busybox+0x4220",
+        "samples": 291,
+        "pct": 2.13
+      },
+      {
+        "name": "init",
+        "samples": 258,
+        "pct": 1.89
+      },
+      {
+        "name": "busybox+0x4da4",
+        "samples": 256,
+        "pct": 1.88
+      },
+      {
+        "name": "rc",
+        "samples": 136,
+        "pct": 1
+      },
+      {
+        "name": "strchrnul",
+        "samples": 126,
+        "pct": 0.92
+      },
+      {
+        "name": "stat",
+        "samples": 107,
+        "pct": 0.78
+      },
+      {
+        "name": "kw-binfmt.sh",
+        "samples": 72,
+        "pct": 0.53
+      },
+      {
+        "name": "mount",
+        "samples": 69,
+        "pct": 0.51
+      },
+      {
+        "name": "_dlstart",
+        "samples": 66,
+        "pct": 0.48
+      },
+      {
+        "name": "awk",
+        "samples": 61,
+        "pct": 0.45
+      },
+      {
+        "name": "udhcpc",
+        "samples": 60,
+        "pct": 0.44
+      },
+      {
+        "name": "grep",
+        "samples": 59,
+        "pct": 0.43
+      },
+      {
+        "name": "gawk+0x39a0",
+        "samples": 52,
+        "pct": 0.38
+      }
+    ]
+  }
+}

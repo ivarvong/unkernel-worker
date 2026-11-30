@@ -30,3 +30,5 @@ hillclimb/workloads/access.log
 hillclimb/workloads/payload-100kb.json
 hillclimb/workloads/payload-1mb.json
 hillclimb/workloads/hello
+hillclimb/out/hostprof/
+hillclimb/out/wasm-func-names.json

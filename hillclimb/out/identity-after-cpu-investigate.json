@@ -1,0 +1,31 @@
+{
+  "at": "2026-11-30T02:47:29.971Z",
+  "ok": true,
+  "elapsedMs": 13814,
+  "rows": [
+    {
+      "i": 0,
+      "code": 0,
+      "ms": 927,
+      "out": "hello-hillclimb\nbea1ccb7e026c15886059aa091abe3c42e2c28afb7f740f3357d6822fafab61e  /tmp/hello-gcc"
+    },
+    {
+      "i": 1,
+      "code": 0,
+      "ms": 58,
+      "out": "22"
+    },
+    {
+      "i": 2,
+      "code": 0,
+      "ms": 8352,
+      "out": "-931534592\nbf22a5fd259beea4645e8610ae76a9cf30f6641b53508d043c523b99a963e635  mf-gcc"
+    },
+    {
+      "i": 3,
+      "code": 0,
+      "ms": 3894,
+      "out": "45eeeed2da335e119ed9129c4a3d62317cc0706151046112b684a3717497eaaa  -"
+    }
+  ]
+}

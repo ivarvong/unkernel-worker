@@ -190,7 +190,7 @@ only code you would run on your own machine with your tokens in its environment.
 
 ## Local hillclimb (CI-shaped benches)
 
-Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). Local miniflare only.
+Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". Local miniflare only.
 
 ## License
 

@@ -1,0 +1,479 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T02:35:22.085Z",
+  "inspector": "ws://127.0.0.1:9240/ws",
+  "intervalUs": 100,
+  "key": "gcc_cc1_nokprof",
+  "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+  "kprof": false,
+  "kprofPeriod": 0,
+  "run": {
+    "ok": true,
+    "cmdMs": 8550,
+    "bootMs": 227,
+    "elapsedMs": 9108,
+    "wallMs": 9142,
+    "code": 0,
+    "out": "-931534592"
+  },
+  "host": {
+    "total": 9195999,
+    "sampleCount": 54961,
+    "nodes": 2032,
+    "startTime": 225654949055,
+    "endTime": 225664167850,
+    "durationUs": 9218795,
+    "self": [
+      {
+        "name": "kw_run",
+        "samples": 8245944,
+        "pct": 89.67
+      },
+      {
+        "name": "(idle)",
+        "samples": 207789,
+        "pct": 2.26
+      },
+      {
+        "name": "(program)",
+        "samples": 123009,
+        "pct": 1.34
+      },
+      {
+        "name": "next",
+        "samples": 73730,
+        "pct": 0.8
+      },
+      {
+        "name": "parked",
+        "samples": 41856,
+        "pct": 0.46
+      },
+      {
+        "name": ".La64.decode.exec",
+        "samples": 40869,
+        "pct": 0.44
+      },
+      {
+        "name": "(garbage collector)",
+        "samples": 35223,
+        "pct": 0.38
+      },
+      {
+        "name": "exec",
+        "samples": 28485,
+        "pct": 0.31
+      },
+      {
+        "name": "toArray",
+        "samples": 27550,
+        "pct": 0.3
+      },
+      {
+        "name": "scatter2",
+        "samples": 20309,
+        "pct": 0.22
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.translate",
+        "samples": 17888,
+        "pct": 0.19
+      },
+      {
+        "name": "do_pte_missing",
+        "samples": 15944,
+        "pct": 0.17
+      },
+      {
+        "name": ".La64.tier.Blocks.validate",
+        "samples": 14830,
+        "pct": 0.16
+      },
+      {
+        "name": "customSections",
+        "samples": 14660,
+        "pct": 0.16
+      },
+      {
+        "name": "ZSTD_decompressBlock_internal",
+        "samples": 10314,
+        "pct": 0.11
+      },
+      {
+        "name": ".La64.opexec.execGeneric",
+        "samples": 8781,
+        "pct": 0.1
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.loadSlow__anon_23578",
+        "samples": 8471,
+        "pct": 0.09
+      },
+      {
+        "name": "setTimeout",
+        "samples": 7074,
+        "pct": 0.08
+      },
+      {
+        "name": "open",
+        "samples": 6644,
+        "pct": 0.07
+      },
+      {
+        "name": "file:///bundle/dev-entry.js",
+        "samples": 6416,
+        "pct": 0.07
+      },
+      {
+        "name": "next_uptodate_folio",
+        "samples": 6351,
+        "pct": 0.07
+      },
+      {
+        "name": "__zap_vma_range",
+        "samples": 6010,
+        "pct": 0.07
+      },
+      {
+        "name": ".La64.common.decodeBitMasks",
+        "samples": 5537,
+        "pct": 0.06
+      },
+      {
+        "name": "__wasm_init_memory",
+        "samples": 5386,
+        "pct": 0.06
+      },
+      {
+        "name": "kw_flush_tlb_range",
+        "samples": 5129,
+        "pct": 0.06
+      },
+      {
+        "name": "do_wp_page",
+        "samples": 4869,
+        "pct": 0.05
+      },
+      {
+        "name": "user_mode_loop",
+        "samples": 4791,
+        "pct": 0.05
+      },
+      {
+        "name": ".La64.simd_move.expandImm",
+        "samples": 4333,
+        "pct": 0.05
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.loadSlow__anon_23690",
+        "samples": 4183,
+        "pct": 0.05
+      },
+      {
+        "name": "instantiate",
+        "samples": 4163,
+        "pct": 0.05
+      },
+      {
+        "name": "prep_new_page",
+        "samples": 4043,
+        "pct": 0.04
+      },
+      {
+        "name": "wasm-to-js",
+        "samples": 3859,
+        "pct": 0.04
+      },
+      {
+        "name": "copyPart",
+        "samples": 3431,
+        "pct": 0.04
+      },
+      {
+        "name": "__folio_mark_dirty",
+        "samples": 2759,
+        "pct": 0.03
+      },
+      {
+        "name": "ZSTD_decompressStream",
+        "samples": 2716,
+        "pct": 0.03
+      },
+      {
+        "name": "kw_user_addr",
+        "samples": 2617,
+        "pct": 0.03
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.loadSlow__anon_23697",
+        "samples": 2464,
+        "pct": 0.03
+      },
+      {
+        "name": "finish_task_switch",
+        "samples": 2344,
+        "pct": 0.03
+      },
+      {
+        "name": "HUF_decompress4X1_usingDTable_internal",
+        "samples": 2317,
+        "pct": 0.03
+      },
+      {
+        "name": "xas_load",
+        "samples": 2262,
+        "pct": 0.02
+      }
+    ],
+    "inclusive": [
+      {
+        "name": "(root)",
+        "samples": 9195999,
+        "pct": 100
+      },
+      {
+        "name": "ret_from_fork",
+        "samples": 8552100,
+        "pct": 93
+      },
+      {
+        "name": "user_mode_loop",
+        "samples": 8520165,
+        "pct": 92.65
+      },
+      {
+        "name": "kw_run",
+        "samples": 8358837,
+        "pct": 90.9
+      },
+      {
+        "name": "(idle)",
+        "samples": 207789,
+        "pct": 2.26
+      },
+      {
+        "name": "(program)",
+        "samples": 123009,
+        "pct": 1.34
+      },
+      {
+        "name": "next",
+        "samples": 73730,
+        "pct": 0.8
+      },
+      {
+        "name": "open",
+        "samples": 68853,
+        "pct": 0.75
+      },
+      {
+        "name": "file:///bundle/dev-entry.js",
+        "samples": 67779,
+        "pct": 0.74
+      },
+      {
+        "name": "do_user_page_fault",
+        "samples": 59739,
+        "pct": 0.65
+      },
+      {
+        "name": "kw_handle_fault",
+        "samples": 58965,
+        "pct": 0.64
+      },
+      {
+        "name": "handle_mm_fault",
+        "samples": 57825,
+        "pct": 0.63
+      },
+      {
+        "name": ".La64.opexec.execGeneric",
+        "samples": 51216,
+        "pct": 0.56
+      },
+      {
+        "name": ".La64.decode.exec",
+        "samples": 48285,
+        "pct": 0.53
+      },
+      {
+        "name": "#dataDisk",
+        "samples": 48065,
+        "pct": 0.52
+      },
+      {
+        "name": "do_pte_missing",
+        "samples": 45341,
+        "pct": 0.49
+      },
+      {
+        "name": "parked",
+        "samples": 41856,
+        "pct": 0.46
+      },
+      {
+        "name": "(garbage collector)",
+        "samples": 35223,
+        "pct": 0.38
+      },
+      {
+        "name": "exec",
+        "samples": 29253,
+        "pct": 0.32
+      },
+      {
+        "name": "toArray",
+        "samples": 27550,
+        "pct": 0.3
+      },
+      {
+        "name": "kthread",
+        "samples": 22236,
+        "pct": 0.24
+      },
+      {
+        "name": "scatter2",
+        "samples": 20309,
+        "pct": 0.22
+      },
+      {
+        "name": "instantiate",
+        "samples": 19098,
+        "pct": 0.21
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.translate",
+        "samples": 17888,
+        "pct": 0.19
+      },
+      {
+        "name": "#selftest",
+        "samples": 17724,
+        "pct": 0.19
+      },
+      {
+        "name": "ZSTD_decompressStream",
+        "samples": 17198,
+        "pct": 0.19
+      },
+      {
+        "name": "z_erofs_zstd_decompress",
+        "samples": 17198,
+        "pct": 0.19
+      },
+      {
+        "name": "z_erofs_decompress_queue",
+        "samples": 17198,
+        "pct": 0.19
+      },
+      {
+        "name": ".La64.tier.Blocks.validate",
+        "samples": 14830,
+        "pct": 0.16
+      },
+      {
+        "name": "customSections",
+        "samples": 14660,
+        "pct": 0.16
+      },
+      {
+        "name": "bundledBoot",
+        "samples": 14660,
+        "pct": 0.16
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.loadSlow__anon_23578",
+        "samples": 14639,
+        "pct": 0.16
+      },
+      {
+        "name": "worker_thread",
+        "samples": 14538,
+        "pct": 0.16
+      },
+      {
+        "name": "page_cache_ra_unbounded",
+        "samples": 14503,
+        "pct": 0.16
+      },
+      {
+        "name": "ZSTD_decompressBlock_internal",
+        "samples": 14482,
+        "pct": 0.16
+      },
+      {
+        "name": "ZSTD_decompressContinue",
+        "samples": 14482,
+        "pct": 0.16
+      },
+      {
+        "name": "do_execveat_common",
+        "samples": 14414,
+        "pct": 0.16
+      },
+      {
+        "name": "__wasm_sys_execve",
+        "samples": 14414,
+        "pct": 0.16
+      },
+      {
+        "name": "process_scheduled_works",
+        "samples": 14091,
+        "pct": 0.15
+      },
+      {
+        "name": "read_pages",
+        "samples": 12825,
+        "pct": 0.14
+      }
+    ],
+    "classes": {
+      "a64": {
+        "samples": 8328292,
+        "pct": 90.56
+      },
+      "emu": {
+        "samples": 45287,
+        "pct": 0.49
+      },
+      "kernel": {
+        "samples": 297220,
+        "pct": 3.23
+      },
+      "js": {
+        "samples": 525200,
+        "pct": 5.71
+      },
+      "other": {
+        "samples": 0,
+        "pct": 0
+      },
+      "generic_fp": {
+        "samples": 619,
+        "pct": 0.01
+      },
+      "execGeneric": {
+        "samples": 49650,
+        "pct": 0.54
+      },
+      "kw_run": {
+        "samples": 8245944,
+        "pct": 89.67
+      },
+      "translate": {
+        "samples": 17888,
+        "pct": 0.19
+      },
+      "loadstore_slow": {
+        "samples": 21110,
+        "pct": 0.23
+      },
+      "v8_idle": {
+        "samples": 366021,
+        "pct": 3.98
+      }
+    },
+    "unresolved": []
+  },
+  "otel": "no OpenTelemetry spans on this /run path; kwtel is guest PC telemetry only"
+}

@@ -12,7 +12,7 @@ What actually moved, and what to try next. Slowdowns are guest command time vs t
 
 | Rank | Limit | What we measured (local miniflare) | What moved | Next experiment |
 |---|---|---|---|---|
-| 1 | **CPU (interpreter, no JIT)** | Multi-file `gcc -O0`: **8.78 s** vs **153 ms** native (**57.4×**). Hello `gcc`: **1.13 s** vs **26 ms** (**43.6×**). `jq` identity 1 MB: **3.29 s** vs **53 ms** (**61.8×**). 100 KB jq: **76–81×**. Busybox/gawk + sed over a 2 MB log: **10.2–11.2 s** vs **23 ms** mawk on the box (**444–486×**). kprof of the compile: **88.6%** of user-instruction samples are inside `cc1`; POSIX I/O + syscall frames are **<0.5%** inclusive; host `syncMs` was **11 ms** of a **9.0 s** run. Time is guest user-space running on kwemu's software aarch64 interpreter. | Nothing we changed (RAM, swap, dirty/save chunk, CowDisk readahead) moved compile or tar time outside noise. | A cheaper compiler than gcc 15 (Alpine's `tcc` package is broken: missing `libtcc1.a`). Or host-side interpreter/JIT work in unkernel itself. For the awk cliff, try `mawk` in the guest or a tiny C rewrite of the log job. |
+| 1 | **CPU (interpreter, no JIT)** | Multi-file `gcc -O0`: **8.78 s** vs **153 ms** native (**57.4×**). Hello `gcc`: **1.13 s** vs **26 ms** (**43.6×**). `jq` identity 1 MB: **3.29 s** vs **53 ms** (**61.8×**). 100 KB jq: **76–81×**. Busybox/gawk + sed over a 2 MB log: **10.2–11.2 s** vs **23 ms** mawk on the box (**444–486×**). kprof of the compile: **88.6%** of user-instruction samples are inside `cc1`; POSIX I/O + syscall frames are **<0.5%** inclusive; host `syncMs` was **11 ms** of a **9.0 s** run. Time is guest user-space running on kwemu's software aarch64 interpreter. | Disk/RAM knobs did not move it (previous pass). This pass profiled the emulator itself: **`kw_run` is 89.7% of host samples** on a no-kprof compile. A fused `flag-ALU + B.cond` in the decoded-op tier was implemented, measured on the no-JIT wasm64 harness, and **reverted** (no reliable win; see below). The Worker `unkernel.wasm` was not rebuilt (no clang ≥21 / patched wasm-ld on this box). | Next no-JIT lever that still looks real: a **`KWEMU_JIT=0` kernel bundle** (the published wasm has the JIT compiled in even though workerd caps are 0, so `kw_run` is larger than the harness). Needs a kernel rebuild. After that, more op kinds only where host profiles show `execGeneric`/`decode.exec` (scalar FP does; cc1 does not). Production JIT is blocked on workerd (cannot compile wasm from bytes at runtime). |
 | 2 | **Cores (one guest CPU; one isolate here)** | Fan-out of a ~4 s self-contained gzip+loop job to N Durable Objects, high local budget (`ISOLATE_BUDGET_MIB=1024`): **N=1** 0.228 jobs/s (wall 4.38 s); **N=2** 0.244 jobs/s (wall 8.20 s); **N=4** 0.240 jobs/s (wall 16.7 s). Jobs overlap (sum(elapsed)/wall ≈ N) but each job stretches by ~N. Aggregate throughput is **flat**. | Under the production-like **110 MiB** budget, two 96 MiB (and even two 64 MiB) guests **did not run at the same time**: N=2 mem=96 was 0.175 jobs/s, wall 11.4 s, each job still ~4.3–4.8 s (serialized). N=1 under that budget was 0.231 jobs/s, wall 4.34 s. | In **production**, each Durable Object can be its own isolate, so N guests can actually run in parallel (still one core each) and aggregate jobs/s can scale with N, up to account limits. That is the experiment this local box cannot honestly claim. Locally, the win is a job queue, not overlapping kernels in one isolate. |
 | 3 | **Memory (isolate budget)** | This compile fits in **64, 96 and 128 MiB** with no meaningful time change (8.63–8.88 s). Swap on (`256 MiB`) added ~310 ms of `swapon` and did not help the compile. Local workerd has **no 128 MB isolate cap** and puts every object in **one isolate**; e2e already documents that. With `ISOLATE_BUDGET_MIB=110`, one 96 MiB guest fits; a second 96 or 64 MiB guest waits. | Shrinking the guest to 64 MiB did not slow this compile, which is useful if we want more headroom in a 110 MiB budget, but two 64 MiB kernels still do not fit in 110 (64+64=128). | A memory-heavy compile/link (larger objects, or a real CI image) to find the 64 MiB cliff. Then a production run where each VM is in its own isolate. |
 | 4 | **Cold start** | `/run` boot on a warm isolate (disk already installed): **p50 ~60–170 ms** (`bootMs`). End-to-end hello `/run` is ~1.2–1.4 s, almost all of it the compile. First boots of an empty Worker also pay for fetching `alpine.erofs`. | Not experimented on here. Earlier work saw a RAM snapshot restore around 60 ms, and this pass wrote a **22,153,382 B** (~21.1 MiB) live snapshot. | Store snapshots gzip-compressed (see below) and measure restore+decompress time. `/job` snapshot-resume is still the path for sub-second warm start; `/run` always cold-boots the kernel. |
@@ -69,7 +69,117 @@ KPROF_KEY=hc-compile node hillclimb/scripts/kprof-compile.mjs
 - Leaf samples are messy (lots of `[anon …]` uns-symbolized cc1 text). Classed inclusive shares: cc1 88.6%, libc/alloc 32.8%, POSIX I/O **0.04%**, syscall-like **0.46%**.
 - Host disk for that run: 11 ms `syncMs`, 34 blocks saved, 0 forced dirty flushes.
 
-## Repro
+
+## Hillclimb #1: interpreter CPU
+
+Follow-up to the ranked table above. Still local miniflare on **127.0.0.1:8792** (America/New_York, evening of 29 Nov 2026). The Worker bundle was not changed; guest stdout for hello/gcc/jq still matches the earlier suite (`hello-hillclimb`, multifile `-931534592`, jq filter 1 KB `22`).
+
+### How the aarch64 guest is executed
+
+Source lives in the `unkernel` submodule (`src/a64`, `src/emu`). The Worker loads a prebuilt `src/unkernel.wasm` (this worktree symlinks to `/workspace/unkernel-worker/src/unkernel.wasm`). There is no JS interpreter of the ISA.
+
+Three tiers, from `unkernel/.agents/a64.md` and the code:
+
+1. **Reference interpreter** (`decode.exec` / `runRef`): one raw instruction at a time. Oracle, and the fallback for anything the next tier does not specialize.
+2. **Decoded-op tier** (default `kw_run` → `tier.run` → `opexec.runOps`): a block of up to 64 instructions in one page is decoded once into 16-byte ops and cached. `runOps` is a single `switch` / wasm `br_table` over the op kind. Self-loops that land back on the block start stay inside `runOps` (no block-cache lookup per iteration). This is already a decoded-instruction cache plus a superblock (the decoder follows in-page direct branches and keeps going past not-taken-style side exits).
+3. **WASM JIT** of hot decoded blocks: compiled into the bundle when `options.jit && arch == wasm64`. In the Worker, `kw_host_jit_caps()` returns **0** (`jit: false`), so every block's compile threshold is set to `never`. `jit.C.ready()` is then a single load and returns `.interp`. **No guest code is compiled at runtime.**
+
+ISA-neutral MMU / TLBs / block cache are in `src/emu/kwemu.zig`: data TLB direct-mapped 1024 entries; exec TLB 2-way 256 sets. Fast-path loads/stores are inlined into `kw_run`; the slow path is `Cpu.translate` / `loadSlow` / `storeSlow`. SIMD and scalar FP **data processing** are not decoded-op kinds: `ops.zig` sends that whole class to `generic`, which re-enters `decode.exec` and `fparith` / `simd_*` on every instruction. Scalar FP/SIMD *loads and stores* already have op kinds (`ldr_v`, `ldr_q_*`, …).
+
+`kwemu-stats` and per-op histogram bookkeeping are comptime-off in the published bundle. Direct-threaded dispatch and tail-call dispatch were already measured in unkernel and rejected (larger loop, slower). Exec-TLB 1024 vs 256 was noise.
+
+### workerd, AOT, and threaded code
+
+workerd **cannot compile wasm from bytes at runtime**, so a runtime JIT to WASM (unkernel's tier 3) cannot be turned on in the Worker, even if we passed `jit: true`. Shared persisted translations have the same problem: the isolate still has to compile the module.
+
+**Precompiled/AOT of guest translations as wasm modules is not feasible here.** The guest program is not known at Worker-bundle build time (`cc1`, `jq`, user CI). There is no API to load a prebuilt wasm module from bytes or from the KV/R2 snapshot at runtime either.
+
+**Threaded-code / superblocks as interpreter data are feasible** and already exist (the decoded-op cache and in-page superblocks). Further fusion of common pairs is the same class of change: no new wasm is generated at runtime. A `KWEMU_JIT=0` rebuild of `unkernel.wasm` is also feasible at *bundle* build time (Zig `setup.sh`); it would compile the JIT hooks out of `kw_run` (`jc.enabled` is comptime). That is the main remaining no-JIT bundle experiment. It is blocked on this box by the kernel toolchain (clang ≥21 with wasm64, plus the patched wasm-ld), not by workerd.
+
+### Instruction-mix micros vs native
+
+Same C (`hillclimb/workloads/micro/micro.c`), `gcc -O2 -fno-tree-vectorize -fno-unroll-loops`. Guest times are `clock_gettime` inside the binary (not `/run` boot). 2 repeats, checksums identical to native.
+
+| bench | guest p50 | native p50 | slowdown | notes |
+|---|---|---|---|---|
+| `int` (80M LCG + add/xor) | 1415 ms | 84.6 ms | **16.7×** | tight integer loop |
+| `memcpy` (64× 4 MiB libc) | 173 ms | 19.8 ms | **8.7×** | already uses `ldp`/`stp` ops |
+| `copy_words` | 101 ms | 11.5 ms | **8.8×** | gcc turned the word loop into `memcpy` |
+| `chase` (8M pointer steps) | 296 ms | 136 ms | **2.2×** | memory-latency bound on both sides |
+| `fp` (40M scalar FMADD/FMUL) | 3245 ms | 95.8 ms | **33.9×** | all generic / reference FP |
+| `syscall` (200k `write` of 0 bytes) | 112 ms | 15.2 ms | **7.3×** | cheaper than CI-shaped gcc/jq |
+
+The earlier CI suite (gcc 44–57×, jq 62×, tar 34×) is a harder mix than a tight integer loop, and includes process startup / page faults / more block lookups. Pointer-chase is not the bottleneck. Scalar FP is the worst micro, but it is not what `cc1` spends time on (below).
+
+JSON: `hillclimb/out/micro-guest.json`, `micro-native.json`.
+
+### Host-side profiles (the emulator itself)
+
+Guest kprof only names *guest* PCs (`bench_int`, `cc1`, …). To see the emulator, this pass used the workerd inspector on **127.0.0.1:9240** (`Profiler.start` / `stop`, 100 µs sampling, `Origin` header required) and mapped `wasm-function[N]` through the wasm name section (`hillclimb/scripts/profile-workload.mjs`). There are **no OpenTelemetry spans** on the `/run` path; `kwtel` is guest-PC telemetry only.
+
+kprof of the micros (period 10,000 user insns): ≥89% of samples are in the intended guest function (`bench_int` 98.4%, `bench_fp` 95.4%, libc `memcpy` 90.4%, `bench_chase` 89.7%, `bench_syscall` → `write` 76%). The compile macro is still **cc1 88.1%** inclusive (144,812 samples), same story as the earlier 88.6%.
+
+Host V8 profiles, same `/run`s (plus a no-kprof compile so `#sample` / `folded` are not in the picture):
+
+**Top 3 hot spots, 12-file `gcc -O0` (no kprof, cmd 8550 ms, `hostprof-gcc_cc1_nokprof.json`):**
+
+1. **`kw_run` — 89.67% self, 90.90% inclusive.** The decoded-op dispatch loop and inlined integer/load/store handlers. This *is* the hillclimb target. `opexec.runOps` is inlined into this export, so it does not appear as its own symbol.
+2. **V8 / worker JS — about 5–6%.** `(idle)` 2.26%, `(program)` 1.34%, `(garbage collector)` 0.38%, plus `next` / `toArray` / `file:///bundle/dev-entry.js`. Not guest ISA work.
+3. **Everything else in the emulator is small on this compile.** `execGeneric` **0.54%**, `.La64.decode.exec` **0.44%**, `Cpu.translate` **0.19%**, load/store slow path **0.23%**, `do_pte_missing` **0.17%**, scalar-FP helpers **0.01%**. Software TLB and generic fallbacks are not why cc1 is 50× slow.
+
+Contrast, **`fp` micro** (the special case): self `decode.exec` **33.9%**, `kw_run` 16.0%, `fparith.mulAdd` 15.4%, `opexec.execGeneric` 8.6%, `fpu.fma` 8.1%, `fparith.mul` 7.2%. Inclusive: `execGeneric` **74.3%**, `decode.exec` **65.7%**. That is why the fp micro is 34× when the integer loop is 17×. It does not move the compile.
+
+Other micros look like the compile, not like fp: `int` `kw_run` **84.3%** self (kprof `bench_int` 98.4%); `memcpy` 62.9%; `chase` 78.6%. Syscall is mixed (`kw_run` 33.8%, plus kernel `now` / JS), as expected.
+
+### Optimizations tried
+
+| Hypothesis | Profile evidence | Change | Before / after | Kept? |
+|---|---|---|---|---|
+| Decoded-instruction cache / software TLB / direct-threaded dispatch | Already documented in `unkernel/.agents/a64/performance.md` | None this pass (already default, or already rejected as slower) | — | n/a (prior) |
+| cc1 is slow because of generic/FP or TLB misses | No-kprof compile: `kw_run` 89.7%; `execGeneric` 0.54%; `translate` 0.19% | None — would have been the wrong first patch | — | not started |
+| Lift scalar FP out of `generic` | fp micro: `execGeneric` 74% inclusive; compile: 0.01% FP | Not first: would help `fp`, not cc1 | — | deferred |
+| Fuse adjacent flag-setting ALU + `B.cond` (cuts one `br_table` dispatch per pair) | `kw_run` 89.7% of compile; static scan of guest `cc1` (37 MB): **3.35%** of words are this pair, **72.8%** of flag ALUs are immediately followed by `B.cond`. musl 2.64%, busybox 3.82%. | `adds_i` / `addsubs_r` + `bcond`/`bcond_x` peephole in `tier.Blocks.decode`, one handler in `opexec.runOps` (`Next.cont2`). Patch: `hillclimb/patches/fuse-adds-bcond.patch`. | wasm64 harness (no JIT), official guests, checksums unchanged. 5-rep medians then 7-rep medians vs a clean 7-rep baseline on the same box: sieve/mem within noise or slightly up; **fib 345.9 vs 363.5 MIPS (−4.8%)**, **sha 341.6 vs 370.0 (−7.7%)**, interp −3.6%. `a64-test.mjs`: **68/68 ok**, including lockstep vs the reference interpreter. | **Reverted.** Likely a larger `doOp` / `br_table` (same class of miss as the already-rejected direct-threaded dispatch). |
+
+Harness baseline on this box (no-JIT wasm64, first 5-rep median, before the patch): sieve+fib **334.5** MIPS, mem 340.2, fib 374.9, fp 138.6, sha 365.3, interp 337.4. These are local and faster than the 2026-11-17 published table on an i7-10700K (sieve 274, fp 96.6). Run-to-run noise is a few percent; the fib/sha drop after fusion showed up in more than one measurement.
+
+### What remains
+
+- **`KWEMU_JIT=0` Worker bundle**, measured on the same `:8792` gcc/jq/micros. The published wasm is built *with* the JIT, even though caps=0, so `kw_run` still contains comptime-on JIT branches and is a bigger function than the harness we used. This needs clang ≥21 with wasm64 and the patched wasm-ld (not installed here). Zig 0.16.0 is now at `/workspace/toolchains/zig-x86_64-linux-0.16.0`.
+- More decoded-op kinds only where a host profile shows `execGeneric` (scalar FP, and maybe rare integer encodings — 0.54% on cc1).
+- Workerd still cannot grow a runtime JIT. A real JIT win is a workerd change, or running under Node, not a Worker-side AOT of guest code.
+- The 16–57× integer/CI gap after that is the remaining cost of an interpreted `br_table` plus memory/MMU, which unkernel already spent a lot of effort on.
+
+### Repro (CPU pass)
+
+```
+# micros (needs a running :8792 and the guest tools from setup-guest.mjs)
+unset REPEATS   # a leftover REPEATS=2 in the environment would shrink the sample
+PATH=/home/box/.local/node24/bin:$PATH
+node hillclimb/scripts/bench-micro.mjs
+
+# host V8 profile + optional guest kprof (inspector :9240)
+# wasm names: already extracted to out/wasm-func-names.json when profiling
+KPROF=1 KPROF_PERIOD=10000 PROF_KEY=int \
+  PROF_CMD='/data/hillclimb/micro/micro int' \
+  node hillclimb/scripts/profile-workload.mjs
+
+# no-kprof compile (cleaner host ranking)
+KPROF=0 PROF_KEY=gcc_cc1_nokprof \
+  PROF_CMD='cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc' \
+  node hillclimb/scripts/profile-workload.mjs
+
+# static pair density (compile the scanner in the guest; /tmp does not persist across /run)
+# hillclimb/scripts/pairscan.c → /data, then:
+#   /data/hillclimb/pairscan $(gcc -print-prog-name=cc1)
+
+# harness-only interpreter benches (Zig 0.16, no kernel rebuild)
+# /workspace/toolchains/zig-x86_64-linux-0.16.0/zig build -Doptimize=ReleaseFast
+# PATH=/home/box/.local/node24/bin:$PATH node unkernel/test/kwemu-bench.mjs unkernel/zig-out --reps 7 --median --wasm-only
+```
+
+JSON for this pass: `hillclimb/out/cpu-hillclimb.json`, `micro-*.json`, `hostprof-*.json`, `pair-density.json`, `harness-baseline.txt`, `harness-after.txt`, `harness-baseline-7.txt`, `identity-after-cpu-investigate.json`. Raw `.cpuprofile` files under `hillclimb/out/hostprof/` are local-only (gitignored).
+
+## Repro (CI suite, previous pass)
 
 Node 24: `/home/box/.local/node24/bin`. Tokens live in `hillclimb/tokens.env` (not committed). The dev server must be this worktree's `cf dev` on 8792.
 

@@ -1,0 +1,6 @@
+{
+  "at": "2026-11-30T02:42:43.007Z",
+  "cmdMs": 4823,
+  "out": "/usr/libexec/gcc/aarch64-alpine-linux-musl/15.2.0/cc1 words=9308653 flag_alu=428239 (4.60%) bcond=361297 (3.88%) adjacent_flag_bcond=311894 (3.35% of words, 72.83% of flag_alu)\n/data/hillclimb/micro/micro words=1316 flag_alu=22 (1.67%) bcond=19 (1.44%) adjacent_flag_bcond=11 (0.84% of words, 50.00% of flag_alu)\n/lib/ld-musl-aarch64.so.1 words=166185 flag_alu=8254 (4.97%) bcond=5143 (3.09%) adjacent_flag_bcond=4390 (2.64% of words, 53.19% of flag_alu)\n/usr/bin/jq words=4938 flag_alu=95 (1.92%) bcond=30 (0.61%) adjacent_flag_bcond=27 (0.55% of words, 28.42% of flag_alu)\n/usr/bin/gcc words=509513 flag_alu=18468 (3.62%) bcond=15153 (2.97%) adjacent_flag_bcond=12354 (2.42% of words, 66.89% of flag_alu)\n/bin/busybox words=212993 flag_alu=11605 (5.45%) bcond=9762 (4.58%) adjacent_flag_bcond=8130 (3.82% of words, 70.06% of flag_alu)",
+  "code": 0
+}
