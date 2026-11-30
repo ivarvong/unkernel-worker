@@ -13,6 +13,8 @@ Each folder is one workstream's drop: its diff (against the tree of that day, mo
 | kperf | interpreter/kernel data pass, decode retention, sync reads | interpreter core near its ceiling; workerd "iowait" is mostly clock catch-up |
 | chunks | log-structured block store with 1 MiB segments, lazy golden overlay | rows written 20-400x lower |
 | memtier | host-RAM swap tier, kernel config 0058 | tier works; not a WordPress win |
+| phpwasm | PHP compiled to wasm: native vs Node vs workerd vs our guest, plus the wasm-native-process design | wasm in workerd 120 ms p50 = 2.3x native, ~19x faster than the interpreted guest |
+| integ | the integration of sec/speed/reliab/platform and the 2026-11-29 deploy | prod mpl CI 125/125 |
 | swapdrop | swap/zswap kernel config and dirty gate (merged) | |
 | sec, speed, reliab, platform | the reviews and fixes merged earlier | |
 | wp | WordPress workload, bench and perf results | page cache hit 6.5 ms; PHP JIT loses under emulation |
