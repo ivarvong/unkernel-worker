@@ -848,11 +848,16 @@ export class VM extends DurableObject {
 		const meta = new Map(sql.exec("SELECT k, v FROM meta WHERE k IN ('redissnap_gen', 'redissnap_bytes')").toArray().map((r) => [r.k as string, r.v as string]));
 		return { rows, gen: meta.get("redissnap_gen") ?? null, bytes: Number(meta.get("redissnap_bytes") ?? 0) };
 	}
+	#snapSkip: string | null = null;
+	#webBootInfo: Record<string, unknown> = {};
+	#lastStopMode: string | null = null;
 	#loadRedisSnap(): KernelSnapshot | undefined {
+		this.#snapSkip = null;
 		const meta = this.#redisSnapMeta();
-		if (!meta.rows) return undefined;
+		if (!meta.rows) { this.#snapSkip = "none"; return undefined; }
 		const want = storedGen(this.ctx.storage.sql);
 		if (meta.gen !== null && want !== undefined && meta.gen !== String(want)) {
+			this.#snapSkip = `gen-mismatch snap=${meta.gen} disk=${want}`;
 			console.log(`[web] redis snapshot gen ${meta.gen} != disk ${want}; ignoring`);
 			return undefined;
 		}
@@ -919,24 +924,31 @@ export class VM extends DurableObject {
 
 	async #webBoot(): Promise<KernelInstance> {
 		const log = (m: string) => console.log(`[web] ${m.slice(0, 300)}`);
-		const t0 = Date.now();
+		const t0 = performance.now();
+		const mark = (k: string) => { this.#webBootInfo[k] = Math.round(performance.now() - t0); };
+		this.#webBootInfo = { path: "cold" };
 		log(`boot begin`);
 		this.#webLast = Date.now(); // not "idle since 1970" while it boots (isolate.ts eviction)
 		this.#webFromSnap = false;
 		await this.#settleRun();
-		log(`settleRun ${Date.now() - t0}ms`);
+		mark("settleRunMs");
+		log(`settleRun ${this.#webBootInfo.settleRunMs}ms`);
 		const alpine = await this.#alpineImage(log);
+		mark("imageMs");
 		const disk = new BaseDisk(new BytesBase(alpine, "web"));
-		log(`erofs ${Date.now() - t0}ms bytes=${alpine.byteLength}`);
+		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength}`);
 		// A save failing with the platform's reset: stop this kernel (no EIO for the guest); the next request boots again.
 		let vmRef: KernelInstance | undefined;
 		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
-		log(`dataDisk ${Date.now() - t0}ms`);
+		mark("dataDiskMs");
+		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
-		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${Date.now() - t0}ms`);
+		mark("admitMs");
+		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
 		const telem = kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {};
 		const snap = this.#loadRedisSnap();
+		if (this.#snapSkip) this.#webBootInfo.snapSkip = this.#snapSkip;
 		let vm: KernelInstance;
 		if (snap) {
 			try {
@@ -948,13 +960,17 @@ export class VM extends DurableObject {
 					...telem,
 				}) as KernelInstance;
 				this.#webFromSnap = true;
-				log(`restored RAM snapshot in ${Date.now() - t0}ms`);
+				this.#webBootInfo.path = "snapshot";
+				mark("restoreMs");
+				log(`restored RAM snapshot in ${this.#webBootInfo.restoreMs}ms`);
 			} catch (e) {
-				log(`restore failed (${String((e as Error)?.message ?? e).slice(0, 200)}); cold boot + start.sh`);
+				this.#webBootInfo.restoreError = String((e as Error)?.message ?? e).slice(0, 200);
+				log(`restore failed (${this.#webBootInfo.restoreError}); cold boot + start.sh`);
 				this.#dropRedisSnap();
 			}
 		}
 		if (!vmRef) {
+			this.#webBootInfo.path = this.#snapSkip === "none" || !this.#snapSkip ? "cold" : "cold-after-skip";
 			vm = vmRef = await createKernelOn(platform, {
 				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
 				consoleSize: { cols: 80, rows: 24 },
@@ -962,9 +978,11 @@ export class VM extends DurableObject {
 				log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
 				...telem,
 			}) as KernelInstance;
+			mark("kernelBootMs");
 			trackFree(vm);
 			const sw = await within(enableSwap(vm, swapMiB(undefined, this.env)), 60000);
 			if (!sw?.ok) log(`swap not enabled: ${sw?.out ?? "timed out"}`);
+			mark("swapMs");
 			try {
 				const env = this.env as Env;
 				const boot = await bootstrapRedis(vm, {
@@ -972,20 +990,25 @@ export class VM extends DurableObject {
 					maxmemory: env.REDIS_MAXMEMORY ?? DEFAULT_MAXMEMORY,
 					log,
 				});
+				this.#webBootInfo.bootstrap = boot.detail;
 				log(`bootstrap ${boot.detail}`);
 			} catch (e) {
 				log(`bootstrap error: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
 			}
+			mark("bootstrapMs");
 			const st = await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 180000);
-			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${Date.now() - t0}ms`);
+			mark("startShMs");
+			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		} else {
 			trackFree(vm!);
-			// start.sh is skipped on RAM-snapshot resume (Redis is already in memory). Still
-			// apply /data/redis/appendfsync.mode so a snap taken under appendfsync always
-			// cannot pin SET at ~44 ms / ~23 req/s after resume.
+			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
+			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
 			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
-			log(`start.sh (resume): ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-200)}` : "timed out"} t=${Date.now() - t0}ms`);
+			mark("startShMs");
+			log(`start.sh (resume): ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-200)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		}
+		mark("totalMs");
+		log(`boot done path=${this.#webBootInfo.path} ${JSON.stringify(this.#webBootInfo)}`);
 		const me = this.#web;
 		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
 		this.#pulseOn();
@@ -1005,25 +1028,26 @@ export class VM extends DurableObject {
 	/** RPC: stop the web kernel for another kernel in this isolate (isolate.ts), unless it is serving a request. */
 	async webEvict(): Promise<boolean> { return this.#webStop("stopped for another kernel in this isolate (memory)"); }
 
-	/** Stop the web kernel. On idle, take a RAM snapshot first so the next connect can restore without AOF replay. */
+	/** Stop the web kernel. Always take a RAM snapshot first so the next boot can restore without AOF replay. */
 	async #webStop(why: string): Promise<boolean> {
 		return this.#withWebGate(async () => {
 			const p = this.#web;
 			if (!p) return true;
 			if (this.#webInflight > 0) return false;
 			this.#webStopping = true;
+			this.#lastStopMode = null;
 			try {
 				const vm = await p;
 				let snapped = false;
-				if (why === "idle") {
-					try {
-						await this.#redisCheckpoint(vm, "stop");
-						snapped = true;
-					} catch (e) {
-						console.log(`[web] idle snapshot failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
-					}
+				try {
+					await this.#redisCheckpoint(vm, "stop");
+					snapped = true;
+					this.#lastStopMode = "snapshot";
+				} catch (e) {
+					console.log(`[web] snapshot before stop (${why}) failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
 				}
 				if (!snapped) {
+					this.#lastStopMode = "stop.sh+sync";
 					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
 					await within(vm.sync(), 60000);
 				}
@@ -1032,7 +1056,7 @@ export class VM extends DurableObject {
 				vm.dispose({ code: 0, reason: why });
 			} catch { this.#web = undefined; this.#pulseOff(); }
 			finally { this.#webStopping = false; }
-			console.log(`[web] stopped: ${why}`);
+			console.log(`[web] stopped: ${why} mode=${this.#lastStopMode}`);
 			return true;
 		});
 	}
@@ -1043,7 +1067,12 @@ export class VM extends DurableObject {
 			web: !!this.#web, fromSnapshot: this.#webFromSnap, inflight: this.#webInflight,
 			idleMs: this.#webLast ? Date.now() - this.#webLast : null,
 			stopping: this.#webStopping, snapshot: snap,
+			boot: this.#webBootInfo, lastStopMode: this.#lastStopMode,
 		};
+	}
+	async redisStop(): Promise<Record<string, unknown>> {
+		const ok = await this.#webStop("stop");
+		return { ok, stopped: ok, mode: this.#lastStopMode ?? "already-stopped", snapshot: this.#redisSnapMeta() };
 	}
 	async redisSnapshot(hold: "stop" | "continue" = "continue"): Promise<Record<string, unknown>> {
 		const vm = await this.#ensureWeb();
@@ -1134,9 +1163,9 @@ export class VM extends DurableObject {
 			const tCmd = Date.now();
 			await writer.write(encodeResp(args));
 			const reply = await readOne();
-			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs, cmdMs: Date.now() - tCmd };
+			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs, cmdMs: Date.now() - tCmd, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
 		} catch (e) {
-			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
+			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
 		} finally {
 			try { await writer.close(); } catch { /* ignore */ }
 			try { reader.releaseLock(); } catch { /* ignore */ }
@@ -1699,8 +1728,7 @@ export default {
 				let drop = false;
 				try { const b = await req.json() as { dropSnapshot?: boolean }; drop = !!b.dropSnapshot; } catch { /* empty */ }
 				if (drop) await stub.redisDropSnap();
-				const ok = await stub.webEvict();
-				return Response.json({ ok, stopped: ok, mode: "stop.sh+sync", droppedSnapshot: drop });
+				return Response.json({ ...(await stub.redisStop()), droppedSnapshot: drop });
 			}
 			if (rds[2] === "load" && req.method === "POST") {
 				let b: { n?: unknown; prefix?: unknown };

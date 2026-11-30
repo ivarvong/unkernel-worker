@@ -2,9 +2,32 @@
 
 Labeled **production**. Worker `unkernel-redis-poc` at `https://unkernel-redis-poc.ivar.workers.dev`. Guest Redis 8.8.0 in a 96 MiB unkernel, `maxmemory 64mb`, Durable Object `run-redis96`. Times are America/New_York (EST). No secret values.
 
-Current Worker version: `60174e0c-7397-4494-9cba-d3772b1c3b3a` (`appendfsync no` default + apply-on-resume + `redisPump` stream RPC). RAM snapshot gen 31 holds `appendfsync no`. After this pass SSH was restored: banner **`SSH-2.0-sshw_0.1`** on **172.65.116.160:22** at **12:01:14 AM EST** (box stub DNS is wrong for names).
+Current Worker version: `90b2fa0a-31b1-4879-827d-0e275d6cfa6e` (RAM snapshot on every graceful stop + boot stage timings). SSH was not swapped this pass; banner **`SSH-2.0-sshw_0.1`** on **172.65.116.160:22** rechecked **08:51:08 AM EST**.
 
-## Compact table (hop-fix + full TCP matrix, 11:38 PM–12:01 AM EST)
+## Compact table (cold start, 8:42–8:51 AM EST)
+
+| Test | Result |
+|---|---|
+| Before: first TCP PING after `/stop` (`stop.sh+sync`, no snapshot) + evict (12:00 AM EST, version `60174e0c`) | **24,744 ms** |
+| Before: first HTTP `/cmd` PING after the same class of evict (11:56 PM EST) | `connectMs` **18,817 ms** |
+| Split of that 24 s path (production `[web]` logs + this morning's staged clocks) | Image fetch (`alpine.erofs` 3.9 MB from R2): **~80–500 ms** (typically 100–200). Not the long pole. When a valid RAM snapshot is used, restore + start.sh is **~1 ms** on top of the image. The 24 s is **Linux boot + start.sh + AOF** after a stale/missing snapshot |
+| Why the snapshot was skipped | `#webStop` only checkpointed when `why === "idle"`. Explicit `/stop` ran `stop.sh+sync`, disk gen advanced, next boot logged `redis snapshot gen N != disk M; ignoring` and cold-booted |
+| After: deploy `90b2fa0a` onto an already-evicted isolate, first HTTP `/cmd` PING | **`fromSnapshot: true`**, boot **186 ms** (image 185, restore+start.sh +1), `connectMs` 186, client wall **1,258 ms**. DBSIZE **102,052** |
+| After: `/stop` now | `mode=snapshot`, gen **36**, wall 1,536 ms |
+| After: first HTTP `/cmd` PING after `/stop` + 180 s evict | **`fromSnapshot: true`**, boot **92 ms** (image 91, restore+start.sh +1), `connectMs` 92, client wall **685 ms**. Warm PING wall **186 ms**. DBSIZE **102,053**. Marker key survived (`GET` = `1`) |
+| Public TCP / Spectrum | **Skipped** — HTTP proved snapshot resume |
+
+## Changes (evidence → change → before/after → kept)
+
+| Evidence | Change | Before → after | Kept? |
+|---|---|---|---|
+| First PING 24.7 s after `/stop`+evict. Logs: image ~0.1–0.2 s; snapshot restore ~0.1 s when gen matches; `gen N != disk M` then start.sh 11–15+ s | Snapshot on **every** graceful stop (idle, `/stop`, `webEvict`), not only idle. Newest valid snap is already preferred; AOF/`start.sh` only if none or restore fails. Deleted the `why === "idle"` special case | First HTTP PING after deploy/evict **18,817–24,744 ms → 92–186 ms** in-isolate (client wall 685–1,258 ms including workers.dev). `/stop` reports `mode=snapshot` | **Kept** |
+| Need a breakdown on the next boot | `boot` stages on `/cmd` and status (`imageMs`, `restoreMs`, `startShMs`, `path`) | First post-deploy boot: image 185 / restore 185 / start.sh 186 / total 186, path `snapshot` | **Kept** |
+
+Data: DBSIZE 102,052 after the post-deploy snapshot resume; 102,053 after a marker SET; 102,053 and marker intact after `/stop` + evict + snapshot resume.
+
+
+## Previous pass: hop-fix + full TCP matrix (11:38 PM–12:01 AM EST)
 
 | Test | Result |
 |---|---|
@@ -66,4 +89,4 @@ softref.com (Pro) still has only one Worker-origin Spectrum TCP slot (11034). Ea
 
 ## Artifacts (no secrets)
 
-`out/prod/12-in-do-bench-after-no.json`, `16-hop-bench.json`, `17-hop-pipeline.json`, `18-local-harness.json`, `19-hop-redispump.json`, `20-tcp-spectrum.json`, `docs/redis-prod/20-tcp-spectrum-summary.json`, this file.
+`out/prod/12-in-do-bench-after-no.json`, `16-hop-bench.json`, `17-hop-pipeline.json`, `18-local-harness.json`, `19-hop-redispump.json`, `20-tcp-spectrum.json`, `docs/redis-prod/20-tcp-spectrum-summary.json`, this file, `docs/redis-prod/21-cold-start-summary.json`.
