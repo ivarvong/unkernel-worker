@@ -1,0 +1,361 @@
+{
+  "label": "local-miniflare",
+  "notProduction": true,
+  "atZone": "America/New_York",
+  "measuredAt": "2026-11-30 15:47\u201315:56 America/New_York",
+  "port": "127.0.0.1:8793",
+  "inspector": "127.0.0.1:9241",
+  "note": "All numbers are local miniflare on this box, not production Cloudflare. Same-tree A/B is unkernel e160849 built twice (KWEMU_JIT=1 vs 0) with the same toolchain. The published pin worker-kernel-b32c4f42 is a JIT=1 bundle of essentially the same kernel sources (uts stamp #c5852efa5d48 matches our JIT=1), built on Ubuntu rather than Debian (13-byte size difference). CPU figures are p50 of 3 suite repeats or 5 micro repeats. A first memcpy/copy_words sample on JIT=1 was an outlier (246/135 ms); a second sample after a workerd restart overlaps JIT=0. targz on the first JIT=0 suite failed three times with a transient alpine.erofs fetch (BootError: distro selftest is neither erofs nor ext4); retried successfully. tcc benches failed on both kernels (Alpine tcc missing libtcc1.a) and are omitted.",
+  "toolchain": {
+    "zig": "/workspace/toolchains/zig-x86_64-linux-0.16.0 (0.16.0, sha256 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00)",
+    "clang": "Debian clang 22.1.8 (1~deb13u5) via /workspace/toolchains/llvm22-bin -> /usr/bin/clang-22",
+    "wasm-ld": "patched LLD 22.1.8 at /workspace/unkernel-jit0/unkernel/vendor/build/lld22/bin/lld (symlinked as vendor/toolchain/bin/wasm-ld); llvmorg-22.1.8 ca7933e47 plus kernel/patches/llvm (HEAD fdc873a54)",
+    "binaryen": "vendor/toolchain/binaryen wasm-opt version_133",
+    "node": "/home/box/.local/node24/bin/node v24.22.1",
+    "recipe": "KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel; then datadisk; then base (build.sh takes one target per invocation)",
+    "unkernelRev": "e1608495aac4be1b71830f0cc135db298d083fa6",
+    "workerRev": "be78cd0",
+    "jit0Stamp": "#21670fe1125a",
+    "jit1Stamp": "#c5852efa5d48"
+  },
+  "wasm": {
+    "pin_b32c4f42": {
+      "sizeBytes": 10974795,
+      "sha256": "b32c4f426b8bed2e2e62ce06f1c95352bfb744219dad0b3bf3fcfcf4f04aef80",
+      "imports": 85,
+      "jitImports": [
+        "unkernel.kw_host_jit_caps",
+        "unkernel.kw_host_jit_free",
+        "unkernel.kw_host_jit_compile"
+      ],
+      "label": "published worker-kernel-b32c4f42 (JIT compiled in)"
+    },
+    "same_tree_jit1": {
+      "sizeBytes": 10974808,
+      "sha256": "24f63e5f45711d42a8b8b71a69c7e9358965f82460318996d9fa5665af0a5aac",
+      "imports": 85,
+      "jitImports": [
+        "unkernel.kw_host_jit_caps",
+        "unkernel.kw_host_jit_free",
+        "unkernel.kw_host_jit_compile"
+      ],
+      "uts": "#c5852efa5d48",
+      "label": "e160849 KWEMU_JIT=1, this box"
+    },
+    "same_tree_jit0": {
+      "sizeBytes": 10588414,
+      "sha256": "a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54",
+      "imports": 82,
+      "jitImports": [],
+      "uts": "#21670fe1125a",
+      "label": "e160849 KWEMU_JIT=0, this box"
+    },
+    "jit0_minus_jit1_bytes": -386394,
+    "jit0_minus_jit1_pct": -3.52,
+    "nodeCompileMs": {
+      "note": "WebAssembly.compile in Node 24 on this box; noisy and not a Worker isolate instantiate. Instantiation was not measured here (needs a 175-page memory import).",
+      "pin": {
+        "first": 23.273,
+        "p50": 18.98
+      },
+      "jit1": {
+        "first": 20.631,
+        "p50": 16.514
+      },
+      "jit0": {
+        "first": 21.075,
+        "p50": 15.801
+      }
+    }
+  },
+  "coldBootMs_after_workerd_restart": {
+    "note": "POST /run uname after a fresh cf dev start (local). First value is the first request on a new isolate (includes wasm compile/instantiate plus kernel boot); later values are warm-isolate /run boots.",
+    "jit1": [
+      147,
+      81,
+      77
+    ],
+    "jit0": [
+      142,
+      80,
+      72
+    ]
+  },
+  "memory": {
+    "note": "isolate.wasmMiB is guest RAM (96), not the wasm module size. workerd RSS is the local process, not a production isolate.",
+    "isolateWasmMiB": 96,
+    "workerdRssKiB": {
+      "jit1_before_suite": 101964,
+      "jit1_after_suite_and_micros": 106020,
+      "jit0_before_suite": 101272,
+      "jit0_after_suite_and_micros": 106056
+    }
+  },
+  "identities": {
+    "hello_gcc": "hello-hillclimb",
+    "multifile_gcc": "-931534592",
+    "jq_filter_1kb": "22",
+    "micro_checksums_match_native": true
+  },
+  "suite_p50_cmdMs": {
+    "hello_gcc": {
+      "jit1_a": 1225,
+      "jit1_b": 1264,
+      "jit0_a": 1138,
+      "bootMs_jit1_a": 73,
+      "bootMs_jit0_a": 74,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 47.4,
+      "slowdownVsNative_jit0": 44
+    },
+    "multifile_gcc": {
+      "jit1_a": 8921,
+      "jit1_b": 9320,
+      "jit0_a": 9000,
+      "bootMs_jit1_a": 123,
+      "bootMs_jit0_a": 128,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 58.3,
+      "slowdownVsNative_jit0": 58.8
+    },
+    "targz": {
+      "jit1_a": 4214,
+      "jit1_b": 4503,
+      "jit0_a": null,
+      "jit0_targz_retry": 4720,
+      "bootMs_jit1_a": 73,
+      "bootMs_jit0_a": null,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 30.5,
+      "slowdownVsNative_jit0": 34.2
+    },
+    "shell_awk_sed": {
+      "jit1_a": 10413,
+      "jit1_b": null,
+      "jit0_a": 10909,
+      "bootMs_jit1_a": 155,
+      "bootMs_jit0_a": 120,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 451.2,
+      "slowdownVsNative_jit0": 472.7
+    },
+    "shell_gawk_sed": {
+      "jit1_a": 10909,
+      "jit1_b": null,
+      "jit0_a": 10720,
+      "bootMs_jit1_a": 130,
+      "bootMs_jit0_a": 136,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 472.7,
+      "slowdownVsNative_jit0": 464.5
+    },
+    "jq_ident_1kb": {
+      "jit1_a": 287,
+      "jit1_b": null,
+      "jit0_a": 275,
+      "bootMs_jit1_a": 72,
+      "bootMs_jit0_a": 77,
+      "identity_match": false,
+      "slowdownVsNative_jit1_a": 72.2,
+      "slowdownVsNative_jit0": 69.2
+    },
+    "jq_filter_1kb": {
+      "jit1_a": 283,
+      "jit1_b": null,
+      "jit0_a": 282,
+      "bootMs_jit1_a": 67,
+      "bootMs_jit0_a": 78,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 78.9,
+      "slowdownVsNative_jit0": 78.6
+    },
+    "jq_ident_100kb": {
+      "jit1_a": 621,
+      "jit1_b": null,
+      "jit0_a": 591,
+      "bootMs_jit1_a": 79,
+      "bootMs_jit0_a": 72,
+      "identity_match": false,
+      "slowdownVsNative_jit1_a": 72.5,
+      "slowdownVsNative_jit0": 69
+    },
+    "jq_filter_100kb": {
+      "jit1_a": 557,
+      "jit1_b": null,
+      "jit0_a": 544,
+      "bootMs_jit1_a": 75,
+      "bootMs_jit0_a": 66,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 84.2,
+      "slowdownVsNative_jit0": 82.2
+    },
+    "jq_ident_1mb": {
+      "jit1_a": 3492,
+      "jit1_b": 3787,
+      "jit0_a": 3343,
+      "bootMs_jit1_a": 71,
+      "bootMs_jit0_a": 73,
+      "identity_match": false,
+      "slowdownVsNative_jit1_a": 65.7,
+      "slowdownVsNative_jit0": 62.9
+    },
+    "jq_filter_1mb": {
+      "jit1_a": 2869,
+      "jit1_b": null,
+      "jit0_a": 2849,
+      "bootMs_jit1_a": 69,
+      "bootMs_jit0_a": 82,
+      "identity_match": true,
+      "slowdownVsNative_jit1_a": 66.2,
+      "slowdownVsNative_jit0": 65.8
+    }
+  },
+  "micro_p50_guestMs": {
+    "int": {
+      "jit1_a": {
+        "p50Ms": 1502.501,
+        "slowdown": 17.75,
+        "matchNative": true
+      },
+      "jit1_b": {
+        "p50Ms": 1526.5,
+        "slowdown": 18.04,
+        "matchNative": true
+      },
+      "jit0_a": {
+        "p50Ms": 1405,
+        "slowdown": 16.6,
+        "matchNative": true
+      },
+      "jit0_b": {
+        "p50Ms": 1464.999,
+        "slowdown": 17.31,
+        "matchNative": true
+      },
+      "native_p50Ms": 84.64
+    },
+    "memcpy": {
+      "jit1_a": {
+        "p50Ms": 246.599,
+        "slowdown": 12.46,
+        "matchNative": true
+      },
+      "jit1_b": {
+        "p50Ms": 183.05,
+        "slowdown": 9.25,
+        "matchNative": true
+      },
+      "jit0_a": {
+        "p50Ms": 169.198,
+        "slowdown": 8.55,
+        "matchNative": true
+      },
+      "jit0_b": {
+        "p50Ms": 178.949,
+        "slowdown": 9.04,
+        "matchNative": true
+      },
+      "native_p50Ms": 19.795
+    },
+    "copy_words": {
+      "jit1_a": {
+        "p50Ms": 134.9,
+        "slowdown": 11.7,
+        "matchNative": true
+      },
+      "jit1_b": {
+        "p50Ms": 100.198,
+        "slowdown": 8.69,
+        "matchNative": true
+      },
+      "jit0_a": {
+        "p50Ms": 98.749,
+        "slowdown": 8.57,
+        "matchNative": true
+      },
+      "jit0_b": {
+        "p50Ms": 98.8,
+        "slowdown": 8.57,
+        "matchNative": true
+      },
+      "native_p50Ms": 11.527
+    },
+    "chase": {
+      "jit1_a": {
+        "p50Ms": 333.499,
+        "slowdown": 2.45,
+        "matchNative": true
+      },
+      "jit1_b": {
+        "p50Ms": 347.398,
+        "slowdown": 2.55,
+        "matchNative": true
+      },
+      "jit0_a": {
+        "p50Ms": 307,
+        "slowdown": 2.26,
+        "matchNative": true
+      },
+      "jit0_b": {
+        "p50Ms": 310.699,
+        "slowdown": 2.28,
+        "matchNative": true
+      },
+      "native_p50Ms": 136.125
+    },
+    "fp": {
+      "jit1_a": {
+        "p50Ms": 3200.649,
+        "slowdown": 33.41,
+        "matchNative": true
+      },
+      "jit1_b": {
+        "p50Ms": 3434.499,
+        "slowdown": 35.85,
+        "matchNative": true
+      },
+      "jit0_a": {
+        "p50Ms": 3182.899,
+        "slowdown": 33.22,
+        "matchNative": true
+      },
+      "jit0_b": {
+        "p50Ms": 3261.999,
+        "slowdown": 34.05,
+        "matchNative": true
+      },
+      "native_p50Ms": 95.804
+    },
+    "syscall": {
+      "jit1_a": {
+        "p50Ms": 111.459,
+        "slowdown": 7.32,
+        "matchNative": true
+      },
+      "jit1_b": {
+        "p50Ms": 111.359,
+        "slowdown": 7.31,
+        "matchNative": true
+      },
+      "jit0_a": {
+        "p50Ms": 111.609,
+        "slowdown": 7.33,
+        "matchNative": true
+      },
+      "jit0_b": {
+        "p50Ms": 111.559,
+        "slowdown": 7.32,
+        "matchNative": true
+      },
+      "native_p50Ms": 15.234
+    }
+  },
+  "verdict": {
+    "size": "win: -386,394 B (-3.52%) vs same-tree JIT=1; JIT host imports removed (85\u219282).",
+    "cpu": "no reliable speedup or regression once a second sample is included. First JIT=1 memcpy/copy_words look like a cold/outlier sample; later JIT=1 memcpy 183.1 ms vs JIT=0 169.2 / 178.9 ms. gcc/jq/tar/awk sit within a few percent and sometimes trade places across samples.",
+    "coldStart": "wash. First /run bootMs after workerd restart: JIT=1 147/81/77, JIT=0 142/80/72.",
+    "memory": "wash. workerd RSS ~99\u2013104 MiB on both; isolate wasmMiB 96 (guest RAM).",
+    "ship": true,
+    "why": "The Worker cannot use the JIT (workerd cannot compile wasm from bytes; jit:false, caps=0). Compiling it out shrinks the bundle 3.5% with no measured CPU, boot, or memory regression. Guest identities and micro checksums match."
+  }
+}

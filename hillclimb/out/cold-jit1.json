@@ -1,0 +1,23 @@
+[
+  {
+    "i": 0,
+    "bootMs": 147,
+    "elapsedMs": 582,
+    "ok": true,
+    "out": "7.3.4+\nHAS_WORKLOADS"
+  },
+  {
+    "i": 1,
+    "bootMs": 81,
+    "elapsedMs": 454,
+    "ok": true,
+    "out": "7.3.4+\nHAS_WORKLOADS"
+  },
+  {
+    "i": 2,
+    "bootMs": 77,
+    "elapsedMs": 426,
+    "ok": true,
+    "out": "7.3.4+\nHAS_WORKLOADS"
+  }
+]

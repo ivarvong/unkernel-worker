@@ -142,9 +142,55 @@ Other micros look like the compile, not like fp: `int` `kw_run` **84.3%** self (
 
 Harness baseline on this box (no-JIT wasm64, first 5-rep median, before the patch): sieve+fib **334.5** MIPS, mem 340.2, fib 374.9, fp 138.6, sha 365.3, interp 337.4. These are local and faster than the 2026-11-17 published table on an i7-10700K (sieve 274, fp 96.6). Run-to-run noise is a few percent; the fib/sha drop after fusion showed up in more than one measurement.
 
+### KWEMU_JIT=0 Worker bundle (30 Nov 2026)
+
+Local miniflare on **127.0.0.1:8793** (inspector 9241), America/New_York, afternoon of 30 Nov 2026. **Not** production Cloudflare. Ports 8787–8792, 16379 and 16380 were left alone.
+
+Same-tree A/B from unkernel `e160849`: `KW_SMP=0 kernel/build.sh kernel` then `datadisk` then `base`, once with `KWEMU_JIT=1` and once with `KWEMU_JIT=0`. Toolchain on this box: Zig 0.16.0 at `/workspace/toolchains/zig-x86_64-linux-0.16.0`; Debian clang 22.1.8 via `/workspace/toolchains/llvm22-bin`; patched `wasm-ld` (LLD 22.1.8, `llvmorg-22.1.8` `ca7933e47` + `kernel/patches/llvm`) at `unkernel/vendor/toolchain/bin/wasm-ld`; Binaryen `wasm-opt` version_133.
+
+The published pin `worker-kernel-b32c4f42` (10,974,795 B) is a JIT=1 bundle of the same kernel sources (uts stamp `#c5852efa5d48` matches our JIT=1 build) from Ubuntu rather than Debian (13-byte size difference). It is not a fair JIT on/off control; the same-tree pair is.
+
+| | JIT=1 (same tree) | JIT=0 (same tree) | delta |
+|---|---:|---:|---:|
+| wasm size | 10,974,808 B | 10,588,414 B | **−386,394 B (−3.52%)** |
+| sha256 | `24f63e5f…af0a5aac` | `a039a644…49c1ed54` | |
+| wasm imports | 85 (includes `kw_host_jit_{caps,free,compile}`) | 82 (those three gone) | −3 |
+| uts stamp | `#c5852efa5d48` | `#21670fe1125a` | |
+| first `/run` bootMs after workerd restart | 147, 81, 77 | 142, 80, 72 | wash |
+| workerd RSS (local), before → after suite+micros | 101,964 → 106,020 KiB | 101,272 → 106,056 KiB | wash |
+| isolate `wasmMiB` | 96 (guest RAM) | 96 | — |
+
+CI suite p50 command time, 3 repeats, identities unchanged (`hello-hillclimb`, multifile `-931534592`, jq filter 1 KB `22`). Second sample (`-b`) is after a workerd restart. JIT=0 `targz` first suite failed on a transient `alpine.erofs` fetch (not a kernel bug) and was retried.
+
+| bench | JIT=1 a | JIT=1 b | JIT=0 | notes |
+|---|---:|---:|---:|---|
+| hello gcc | 1225 ms | 1264 ms | 1138 ms | |
+| multifile gcc | 8921 ms | 9320 ms | 9000 ms | |
+| tar+gzip | 4214 ms | 4503 ms | 4720 ms (retry) | |
+| awk+sed | 10413 ms | — | 10909 ms | |
+| gawk+sed | 10909 ms | — | 10720 ms | |
+| jq ident 1 KB | 287 ms | — | 275 ms | |
+| jq filter 1 KB | 283 ms | — | 282 ms | |
+| jq ident 100 KB | 621 ms | — | 591 ms | |
+| jq filter 100 KB | 557 ms | — | 544 ms | |
+| jq ident 1 MB | 3492 ms | 3787 ms | 3343 ms | |
+| jq filter 1 MB | 2869 ms | — | 2849 ms | |
+
+Micros, 5 repeats, checksums identical to native. The first JIT=1 memcpy/copy_words sample looks like an outlier; the second sample overlaps JIT=0.
+
+| micro | JIT=1 a | JIT=1 b | JIT=0 a | JIT=0 b | native |
+|---|---:|---:|---:|---:|---:|
+| int | 1502.5 | 1526.5 | 1405.0 | 1465.0 | 84.64 |
+| memcpy | 246.6 | 183.1 | 169.2 | 178.9 | 19.795 |
+| copy_words | 134.9 | 100.2 | 98.7 | 98.8 | 11.527 |
+| chase | 333.5 | 347.4 | 307.0 | 310.7 | 136.125 |
+| fp | 3200.6 | 3434.5 | 3182.9 | 3262.0 | 95.804 |
+| syscall | 111.5 | 111.4 | 111.6 | 111.6 | 15.234 |
+
+**Verdict:** size is a real win; CPU, cold start and memory are a wash (no reliable speedup or regression). The Worker still cannot use the JIT (workerd cannot compile wasm from bytes; `jit: false`, caps=0), so compiling those hooks out is the right Worker default. JSON: `hillclimb/out/jit0-comparison.json`.
+
 ### What remains
 
-- **`KWEMU_JIT=0` Worker bundle**, measured on the same `:8792` gcc/jq/micros. The published wasm is built *with* the JIT, even though caps=0, so `kw_run` still contains comptime-on JIT branches and is a bigger function than the harness we used. This needs clang ≥21 with wasm64 and the patched wasm-ld (not installed here). Zig 0.16.0 is now at `/workspace/toolchains/zig-x86_64-linux-0.16.0`.
 - More decoded-op kinds only where a host profile shows `execGeneric` (scalar FP, and maybe rare integer encodings — 0.54% on cc1).
 - Workerd still cannot grow a runtime JIT. A real JIT win is a workerd change, or running under Node, not a Worker-side AOT of guest code.
 - The 16–57× integer/CI gap after that is the remaining cost of an interpreted `br_table` plus memory/MMU, which unkernel already spent a lot of effort on.
