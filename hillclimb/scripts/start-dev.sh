@@ -4,7 +4,7 @@
 # Does not touch 8787/8788/8789/16379/16380.
 set -euo pipefail
 export PATH="/home/box/.local/node24/bin:$PATH"
-ROOT=/workspace/unkernel-hillclimb
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PORT=8792
 IPORT=9240
 if [ "${START_FRESH:-0}" != 1 ] && ss -tlnp | rg -q "127.0.0.1:${PORT}\b"; then

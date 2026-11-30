@@ -1,7 +1,7 @@
 #!/bin/bash
 # Stop only the hillclimb cf dev on 8792/9240. Never touch 8787/8788/8789/16379/16380.
 set -euo pipefail
-ROOT=/workspace/unkernel-hillclimb
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PIDFILE="$ROOT/hillclimb/logs/cf-dev.pid"
 SELF=$$
 PARENT=$PPID

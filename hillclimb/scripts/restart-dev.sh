@@ -2,7 +2,7 @@
 # Restart only the hillclimb cf dev, optionally rewriting .dev.vars knobs.
 # Usage: restart-dev.sh [KEY=VAL ...]
 set -euo pipefail
-ROOT=/workspace/unkernel-hillclimb
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 VARS="$ROOT/dev-local/.dev.vars"
 # apply KEY=VAL overrides (do not print values that look like tokens)
 for kv in "$@"; do

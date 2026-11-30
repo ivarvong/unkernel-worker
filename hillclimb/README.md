@@ -4,7 +4,7 @@ Local miniflare only. All numbers in this document were measured on this box und
 
 The brief asked for port 8790. That port was already bound by `sand-host` (uid 999) on this machine, so this worktree uses **8792** (inspector 9240). Ports 8787, 8788, 8789, 16379 and 16380 were left alone.
 
-Worktree: `/workspace/unkernel-hillclimb`, branch `hillclimb`, off `unkernel-worker` `@ bd6faac`. Persist and wrangler registry are private to this worktree.
+Branch `hillclimb`, off `unkernel-worker` `@ bd6faac`. Persist and wrangler registry are private to this worktree.
 
 ## Limits, ranked
 
