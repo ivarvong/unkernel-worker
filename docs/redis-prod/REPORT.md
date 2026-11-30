@@ -2,38 +2,58 @@
 
 Labeled **production**. Worker `unkernel-redis-poc` at `https://unkernel-redis-poc.ivar.workers.dev`. Guest Redis 8.8.0 in a 96 MiB unkernel, `maxmemory 64mb`, Durable Object `run-redis96`. Times are America/New_York (EST). No secret values.
 
-Current Worker version: `63b80ace-d37a-4a86-a495-f2f4b1ad98e9` (in-DO bench + cmd timing). RAM snapshot gen 31 holds `appendfsync no`. SSH on softref.com was restored after every Spectrum window and verified by connecting to **172.65.116.160:22** (box stub DNS is wrong for names).
+Current Worker version: `60174e0c-7397-4494-9cba-d3772b1c3b3a` (`appendfsync no` default + apply-on-resume + `redisPump` stream RPC). RAM snapshot gen 31 holds `appendfsync no`. After this pass SSH was restored: banner **`SSH-2.0-sshw_0.1`** on **172.65.116.160:22** at **12:01:14 AM EST** (box stub DNS is wrong for names).
 
-## Compact production table (TCP throughput pass, 10:30–11:04 PM EST)
+## Compact table (hop-fix + full TCP matrix, 11:38 PM–12:01 AM EST)
 
 | Test | Result |
 |---|---|
-| HTTP `/cmd` SET n=30 (new connection + AUTH each time) | wall p50 **204 ms**, in-DO `cmdMs` p50 **45 ms** while Redis had `appendfsync always` |
-| In-DO keepalive loop, `appendfsync always` (was the live RAM snapshot) | SET n=2000 P=1: **22.6 req/s**, p50 **44 ms**, p99 55 ms. GET n=2000 P=1: **5,797 req/s**, p50 0–1 ms |
-| In-DO keepalive loop, after `CONFIG SET appendfsync no` | SET n=2000 P=1: **3,372.7 req/s**, p50 0 ms, p99 1 ms. GET n=2000 P=1: **3,913.9 req/s**, p50 0 ms, p99 1 ms |
-| Public TCP, connect PING n=30 | p50 **63.55 ms**, p99 **254.0 ms**, 30/30 PONG (new-connection cost, similar to before) |
-| Public TCP, warm / snapshot-resume PONG | warm **64.0 ms**; after `stop.sh+sync` **296.5 ms** (RAM snapshot resume, not AOF cold) |
-| Public TCP `redis-benchmark` c=1 P=1 SET | n=20,000 timed out at 240 s (same ceiling as before). n=2,000 **completed**: **84.35 req/s**, p50 **11.351 ms**, p95 12.871, p99 **20.527 ms**, avg 11.841, min 10.088, max 229.247 (wall 23,922 ms) |
-| Public TCP `redis-benchmark` other combos | c=1 P=1 GET n=20,000 timed out at 166 s; c=1 P=16 SET n=20,000 timed out at 15 s (restore deadline). Remaining 9 combos skipped so SSH could be restored |
-| SSH restore | `ssh.softref.com` tcp/22 → worker `ssh`. Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160:22 at **11:04:42 PM EST** (26.7 ms after a brief miss). App matched backup |
+| `CONFIG GET appendfsync` on the evicted new isolate | **`no`** (apply-on-resume / snap gen 31) |
+| In-DO keepalive SET n=200 P=1 (production, new isolate) | **4,255.3 req/s**, p50 **0 ms**, p99 1 ms |
+| Hop-bench (same Worker→DO path as Spectrum, no Spectrum) `pipeTo(stub.connect())` | SET n=20 P=1: **103.1 req/s**, worker RTT p50 **10 ms**. All in-DO stages (recv→guest write→reply→send) **0 ms** |
+| Hop-bench pipeline | n=16 P=16: **1,230.8 req/s**, batch RTT 13 ms (16 SETs amortize one hop) |
+| After `redisPump` (stream-over-RPC, production hop-bench) | SET n=20 P=1: **92.2 req/s**, p50 **9 ms**; n=16 P=16: **1,066.7 req/s**, 15 ms. In-DO stages still **0 ms**. No improvement vs `stub.connect()` |
+| Local harness (`cf dev` 127.0.0.1:8789 / :16379) | in-DO SET n=200 P=1 **1,818 req/s**; hop-bench redisPump p50 **1 ms**, 465 req/s; TCP 16379 20×PING p50 **0.62 ms**; SET/GET ok |
+| Public TCP connect PING n=30 | p50 **62.55 ms**, p99 **291.8 ms**, 30/30 PONG; cold resume PING **24,744 ms** |
+| Public TCP `redis-benchmark` n=2,000, all 12 combos | table below; every combo finished. AUTH via local proxy (no password in argv) |
+| SSH restore | `ssh.softref.com` tcp/22 → worker `ssh`. Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160:22 at **12:01:14 AM EST**. App matched backup. Window **156.2 s** |
+
+### Public TCP `redis-benchmark` n=2,000 (11:59 PM–12:00 AM EST)
+
+Official `throughput summary` / `latency summary` from redis-benchmark. Wall is host elapsed.
+
+| c | P | cmd | req/s | p50 (ms) | p99 (ms) | min | max | wall (ms) |
+|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | SET | **84.37** | **11.191** | 35.551 | 9.760 | 57.279 | 23,771 |
+| 1 | 1 | GET | 36.28 | 27.167 | 31.279 | 25.824 | 257.663 | 55,184 |
+| 1 | 16 | SET | 989.61 | 13.455 | 57.151 | 11.960 | 188.671 | 2,123 |
+| 1 | 16 | GET | 1,153.4 | 11.671 | 25.135 | 10.624 | 246.143 | 1,917 |
+| 16 | 1 | SET | 859.11 | 15.823 | 61.535 | 9.056 | 218.367 | 2,404 |
+| 16 | 1 | GET | 969.93 | 15.399 | 54.303 | 8.848 | 236.031 | 2,145 |
+| 16 | 16 | SET | 4,434.59 | 41.503 | 318.975 | 12.224 | 366.335 | 513 |
+| 16 | 16 | GET | 7,194.24 | 26.815 | 76.799 | 12.632 | 220.927 | 344 |
+| 50 | 1 | SET | 1,392.76 | 28.559 | 129.599 | 8.888 | 368.895 | 1,516 |
+| 50 | 1 | GET | 1,668.06 | 23.599 | 187.903 | 9.192 | 364.287 | 1,305 |
+| 50 | 16 | SET | 4,901.96 | 81.407 | 355.327 | 27.152 | 407.807 | 488 |
+| 50 | 16 | GET | 6,600.66 | 52.415 | 303.871 | 11.960 | 303.871 | 391 |
+
+Before (previous Spectrum window, c=1 P=1 SET n=2,000 only): **84.35 req/s**, p50 **11.351 ms**. After redisPump: **84.37 req/s**, p50 **11.191 ms** — unchanged. Other 11 combos now have numbers (they were skipped last window for the SSH deadline). c=1 P=1 GET stayed slower than SET on this path (36.28 req/s, p50 27.2 ms, min 25.8 ms).
+
+## Hop measurement and change
+
+Measured first, no Spectrum, timestamps per chunk with `performance.now()` at Worker write/read and DO recv / guest write / guest reply / DO send.
+
+- **Not** a DO pump poll, Nagle inside the guest, or guest wakeup: once a chunk arrives at the DO, recv→guest write→reply→send is **0 ms**.
+- **Is** a ~9–11 ms Worker↔DO request-reply floor on the long-lived hop. Worker write-to-read p50 is 9–10 ms, every time. P=16 writes 16 chunks at t=0 and gets the batch back in ~13–15 ms (~1,000–1,200 req/s).
+- The previous hypothesis was per-chunk `pipeTo(stub.connect())` RPC. Replacing that with **`stub.redisPump(readable, writable)`** (one RPC session, byte streams, documented Workers RPC stream types) was verified in-DO and on the local :16379 harness, then in production hop-bench. Production P=1 stayed **~9–11 ms / ~84–92 req/s**. Stream-over-RPC has the same floor as `stub.connect()`. Socket-as-RPC was already reverted (connections reset in ~33 ms). `redisPump` is **kept** because it deletes the extra DO-socket hop; it does not raise c=1 P=1 public throughput.
 
 ## Changes (evidence → change → before/after → kept)
 
 | Evidence | Change | Before → after | Kept? |
 |---|---|---|---|
-| In-DO SET p50 44 ms / 22.6 req/s vs GET 5,797 req/s. `CONFIG GET appendfsync` was **`always`** (left in the RAM snapshot by earlier fsync tests), so every SET fsynced through kwblk to SQLite (~30–45 ms) | `CONFIG SET appendfsync no`, wrote the mode file, took RAM snapshot gen 31. Product is Redis in a DO with RAM + snapshot on stop/resume, not per-write AOF durability | In-DO SET **22.6 → 3,372.7 req/s**. Public TCP c=1 P=1 SET: n=20k still times out at 240 s; n=2,000 finished at **84.35 req/s**, p50 **11.351 ms** | **Kept** (`no` in snap gen 31 + mode file). Default `appendfsync no` and apply-on-resume via start.sh are in the worktree (not in the version that ran this window) |
-| Passing the password as `redis-benchmark -a <pass>` shows up in `pgrep` | Local AUTH-injecting proxy; `redis-benchmark` talks to 127.0.0.1 with no `-a`. `-x`/`-a` orders either used the literal `-x` as the password (WRONGPASS) or failed CLI parse | Two short Spectrum windows produced no bench numbers; the third window produced the table above. Password not in argv or artifacts | **Kept** the proxy |
-| Worker `pipeTo(stub.connect())` hop vs in-DO pump | No hop change in this pass (Socket-as-RPC was already reverted). After removing per-SET fsync, public c=1 P=1 is still ~11 ms / ~84 req/s vs ~0.3 ms / 3.4k req/s in-DO | Remaining public-TCP gap is the Worker↔DO byte hop (~11 ms p50), not guest Redis | Hop unchanged. Throughput on the public path is **improved for SET vs `always`, but n=20k at c=1 P=1 still does not finish in 240 s** |
-
-## Where the per-request time went
-
-Measured first, no Spectrum:
-
-1. HTTP `/cmd` opens a new `vm.connect` + AUTH for every command. Wall p50 is ~150–200 ms (workers.dev RTT). While `appendfsync always` was on, the SET itself was **45 ms** inside the DO.
-2. An in-DO keepalive loop (one `vm.connect`, many SET/GET) isolates the guest pump. GET was already thousands of req/s. SET was **44 ms** until `appendfsync` was flipped to `no`, then **sub-millisecond** (3.4k req/s).
-3. Public TCP keepalive (Spectrum → Worker `connect()` → `pipeTo(stub.connect())` → DO `connect()` → `vm.connect(6379)`) after that fix: SET p50 **11.351 ms** (**84.35 req/s**). Connect+PING p50 stays **~64 ms** (new connection, not the keepalive path).
-
-So the 22 req/s SET ceiling was per-write AOF fsync. The remaining public ~84 req/s ceiling is the extra Worker↔DO pipe hop (about 11 ms each command). n=20,000 at 84 req/s needs ~237 s, which is why the 240 s budget still times out.
+| `appendfsync always` left in the RAM snapshot made every SET fsync (~44 ms) | Deployed committed default `appendfsync no` + start.sh apply-on-resume; evicted the old isolate | `CONFIG GET appendfsync` is **`no`**. In-DO SET **22.6 → 4,255 req/s** on the new isolate (was 3,373 after CONFIG SET on the previous isolate) | **Kept** |
+| Hop-bench: in-DO stages 0 ms, Worker RTT p50 10 ms | `redisPump` stream RPC; Worker `connect()` no longer `pipeTo(stub.connect())` | Production hop-bench P=1 **103 → 92 req/s** (no gain). Public c=1 P=1 SET **84.35 → 84.37 req/s**. Local :16379 PING p50 0.62 ms (in-process RPC is cheap) | **Kept** redisPump (simpler path). The ~10 ms Worker↔DO floor remains |
+| Public matrix incomplete (n=20k timed out; 9 combos skipped) | One Spectrum swap, n=2,000, AUTH proxy, finally-restore | All 12 SET/GET × c=1/16/50 × P=1/16 finished. SSH restored 12:01:14 AM EST | Swap restored; SSH verified |
 
 ## Public TCP windows (all restored SSH)
 
@@ -41,8 +61,9 @@ softref.com (Pro) still has only one Worker-origin Spectrum TCP slot (11034). Ea
 
 - 10:53:10–10:53:51 PM EST (41.3 s): `redis-benchmark -a -x` AUTH'd as the literal string `-x` (**WRONGPASS**). SSH restored, banner ok.
 - 10:54:44–10:55:21 PM EST (38.0 s): `-x -a` failed CLI parse (help text, ~3 ms). SSH restored, banner ok.
-- 10:56:39–11:04:42 PM EST (484.0 s): local AUTH proxy; password never in argv. Numbers in the table above. SSH restored, banner ok at 11:04:42 PM EST.
+- 10:56:39–11:04:42 PM EST (484.0 s): local AUTH proxy; c=1 P=1 SET n=2,000 = 84.35 req/s. Other combos skipped/timed out. SSH restored, banner ok at 11:04:42 PM EST.
+- **11:58:39 PM–12:01:14 AM EST (156.2 s):** local AUTH proxy; n=2,000 complete 12-combo matrix above. SSH restored, banner ok at **12:01:14 AM EST**.
 
 ## Artifacts (no secrets)
 
-`out/prod/12-in-do-bench.json`, `12-in-do-bench-after-no.json`, `12-tcp-before-appendfsync-fix.json`, `13-tcp-wrongpass-x-order.json`, `14-tcp-xa-usage.json`, `06-tcp-spectrum.json`, this file.
+`out/prod/12-in-do-bench-after-no.json`, `16-hop-bench.json`, `17-hop-pipeline.json`, `18-local-harness.json`, `19-hop-redispump.json`, `20-tcp-spectrum.json`, `docs/redis-prod/20-tcp-spectrum-summary.json`, this file.

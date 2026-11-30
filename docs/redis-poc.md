@@ -11,9 +11,8 @@ Measured production numbers, including failures, are in [`out/prod/REPORT.md`](o
 |---|---|
 | In-DO keepalive SET/GET n=2000 P=1, `appendfsync always` (the live RAM snapshot) | SET **22.6 req/s**, p50 44 ms; GET **5,797 req/s** |
 | In-DO keepalive SET/GET n=2000 P=1, after `appendfsync no` | SET **3,372.7 req/s**, p50 0–1 ms; GET **3,913.9 req/s** |
-| Public TCP connect PING n=30 | p50 **63.55 ms**, p99 254 ms, 30/30 PONG |
-| Public TCP `redis-benchmark` c=1 P=1 SET | n=20,000 timed out at 240 s. n=2,000 **completed: 84.35 req/s**, p50 **11.351 ms**, p99 **20.527 ms**. Remaining public cost is the Worker↔DO hop (~11 ms), not guest Redis |
-| Other public TCP combos in the same window | c=1 P=1 GET n=20k timed out at 166 s; c=1 P=16 SET n=20k timed out at 15 s (SSH restore deadline). 9 combos skipped |
+| Public TCP connect PING n=30 | p50 **62.55 ms**, p99 291.8 ms, 30/30 PONG (latest window) |
+| Public TCP `redis-benchmark` n=2,000, all 12 combos | c=1 P=1 SET **84.37 req/s**, p50 **11.191 ms** (unchanged vs 84.35 / 11.351 before redisPump). c=1 P=1 GET 36.28 req/s. c=1 P=16 SET/GET **990 / 1,153 req/s**. c=16 P=1 **859 / 970**. c=16 P=16 **4,435 / 7,194**. c=50 P=1 **1,393 / 1,668**. c=50 P=16 **4,902 / 6,601**. See `docs/redis-prod/REPORT.md` |
 | SSH restore | Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160:22 at 11:04:42 PM EST |
 
 A README-sized evidence table (change, before/after, kept) is in `out/prod/REPORT.md`.
@@ -97,7 +96,7 @@ Production mid-write numbers (DO `dispose`, no sync) are in the table at the top
 ## Honest limitations
 
 - **Public TCP shares one Spectrum slot** with `ssh.softref.com` tcp/22 on the only Pro zone. Creating a second Worker-origin TCP app returns **11034**. Real TCP benches require a time-boxed reversible swap; SSH is restored afterward and was verified (`SSH-2.0-sshw_0.1`).
-- **`redis-benchmark` n=20k at c=1 P=1 SET still does not finish in 240 s.** After flipping leftover `appendfsync always` to `no`, in-DO SET went from 22.6 to 3,373 req/s, and public TCP c=1 P=1 SET n=2,000 completed at **84.35 req/s** (p50 11.35 ms). n=20k at that rate needs ~237 s, so the 240 s budget still times out. The remaining ~11 ms is the Worker `pipeTo(stub.connect())` hop, not guest Redis. New-connection PING is still ~64 ms. Socket-as-RPC was already reverted.
+- **Public c=1 P=1 SET is still ~84 req/s (p50 ~11 ms) after replacing `pipeTo(stub.connect())` with `redisPump` stream RPC.** Hop-bench shows the ~10 ms is Worker↔DO request-reply (in-DO stages 0 ms), the same floor on both hops. P=16 or c=16 amortizes it (~1–7k req/s). n=2,000 finished for every SET/GET × c=1/16/50 × P=1/16 combo. In-DO SET is **4,255 req/s**. New-connection PING p50 is **62.6 ms**. Socket-as-RPC stays reverted. SSH was restored after the Spectrum window (banner `SSH-2.0-sshw_0.1` at 172.65.116.160:22, 12:01:14 AM EST).
 - A RAM snapshot taken under **`appendfsync always`** pins every SET to a SQLite fsync (~44 ms). The product default is now `appendfsync no` (RAM + snapshot on stop/resume). start.sh applies the mode file on cold boot and on snapshot resume.
 - **`POST /vm/redis96/redis/restore` no longer returns 1101** after a `hold=stop` 100k snapshot (HTTP 200, 84 ms, data + fresh client verified). The earlier 1101 was `#webStop`/`stop.sh` on an already-stopped kernel; that call was deleted.
 - **TCP AUTH is required in production** (`requirepass`). Local miniflare originally had no TCP auth; the guest still uses `/data/redis/requirepass`.

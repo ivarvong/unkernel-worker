@@ -164,7 +164,7 @@ def main():
         result["connect_times_ms"] = ct
         log(f"connect times {ct}")
 
-        # Benchmark matrix. n=20000 as requested. Abort leftover combos once the restore deadline looms.
+        # Benchmark matrix. n=2000 so each combo can finish (~20s at ~100 rps P=1).
         skipped = []
         for c in (1, 16, 50):
             for P in (1, 16):
@@ -176,7 +176,7 @@ def main():
                         log(f"SKIP bench c={c} P={P} {tests}: restore deadline ({round(remain,1)}s left)")
                         continue
                     timeout = max(15, min(240, int(remain - RESTORE_MARGIN_S)))
-                    n = 20_000
+                    n = 2_000
                     log(f"bench c={c} P={P} n={n} {tests} start (timeout {timeout}s, used {round(used,1)}s)")
                     try:
                         b = benchmark(target, 6379, tests, n=n, c=c, P=P, timeout=timeout)

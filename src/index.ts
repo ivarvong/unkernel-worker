@@ -138,6 +138,37 @@ function countRows(sql: SqlStorage, acct: { rows: number; statements: number }):
 	}) as typeof sql.exec;
 }
 
+
+type HopMark = { loc: string; n: number; t: number; seq: number };
+
+function hopMark(arr: HopMark[], loc: string, n: number): void {
+	arr.push({ loc, n, t: performance.now(), seq: arr.length });
+	if (arr.length > 4096) arr.splice(0, arr.length - 4096);
+}
+
+function hopTap(stream: ReadableStream<Uint8Array>, arr: HopMark[], loc: string): ReadableStream<Uint8Array> {
+	return stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+		transform(c, ctl) { hopMark(arr, loc, c.byteLength); ctl.enqueue(c); },
+	}));
+}
+
+function hopSink(dest: WritableStream<Uint8Array>, arr: HopMark[], loc: string): WritableStream<Uint8Array> {
+	const w = dest.getWriter();
+	return new WritableStream<Uint8Array>({
+		write(c) { hopMark(arr, loc, c.byteLength); return w.write(c); },
+		close() { return w.close(); },
+		abort(r) { return w.abort(r); },
+	});
+}
+
+function hopPct(xs: number[], p: number): number | null {
+	if (!xs.length) return null;
+	const s = [...xs].sort((a, b) => a - b);
+	const k = (p / 100) * (s.length - 1);
+	const lo = Math.floor(k), hi = Math.min(lo + 1, s.length - 1), f = k - lo;
+	return Math.round((s[lo]! * (1 - f) + s[hi]! * f) * 1000) / 1000;
+}
+
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
@@ -608,6 +639,7 @@ export class VM extends DurableObject {
 	#webStopping = false;
 	#webGate: Promise<void> = Promise.resolve();
 	#webFromSnap = false;
+	#hopMarks: HopMark[] = [];
 
 	#pulseOn(): void {
 		if (!this.#webUnpulse) this.#webUnpulse = ioPulse(this.ctx.storage);
@@ -1265,29 +1297,31 @@ export class VM extends DurableObject {
 	/**
 	 * Inbound TCP (Workers connect() handler, public beta): raw bytes to a
 	 * TCP port on the guest's loopback, through kwtty CONNECT (vm.connect()).
-	 * The Worker forwards here with stub.connect("vm:port", {allowHalfOpen, secureTransport:"off"}).
+	 * The Worker forwards here with stub.redisPump(readable, writable).
 	 * Local listen ports 16379/16380 map to guest 6379 on the per-tenant VM.
 	 * Production TCP uses guest requirepass.
 	 */
-	async connect(socket: Socket): Promise<void> {
-		const info = await socket.opened.catch(() => ({ localAddress: "", remoteAddress: "" }) as SocketInfo);
-		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
-		const portMatch = /:(\d+)$/.exec(addr.replace(/\]$/, ""));
-		let port = portMatch ? Number(portMatch[1]) : 6379;
-		// A local/Spectrum listen port is not the guest Redis port.
-		if (port < 1 || port > 65535 || port === 16379 || port === 16380 || port === 8789 || port === 8787 || port === 8788) port = 6379;
+	tcpHopReset(): void { this.#hopMarks.length = 0; }
+	tcpHopStats(): { marks: HopMark[] } { return { marks: this.#hopMarks.slice() }; }
+
+	/**
+	 * Pump Redis bytes between Worker streams and guest :6379.
+	 * One RPC session: ReadableStream/WritableStream stay open for the
+	 * connection lifetime (Workers RPC streams, type: "bytes"). This
+	 * replaces pipeTo(stub.connect()), which cost ~10 ms Worker↔DO RTT
+	 * per request-reply (hop-bench: in-DO stages 0 ms, worker_rtt p50 10 ms).
+	 */
+	async redisPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+		return this.#pumpGuest(6379, readable, writable);
+	}
+
+	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
 		if (this.#running || this.#jobs.running()) {
-			try { await socket.close(); } catch { /* ignore */ }
 			throw new Error("busy: a run or job is using this vm");
 		}
 		const tConnect = Date.now();
-		console.log(`[tcp] VM.connect begin port=${port} web=${!!this.#web} inflight=${this.#webInflight} lastIdleMs=${this.#webLast ? Date.now() - this.#webLast : -1} fromSnap=${this.#webFromSnap}`);
-		let vm: KernelInstance;
-		try { vm = await this.#ensureWeb(); } catch (e) {
-			try { await socket.close(); } catch { /* ignore */ }
-			console.log(`[tcp] VM.connect boot failed after ${Date.now() - tConnect}ms: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
-			throw e;
-		}
+		console.log(`[tcp] pump begin port=${port} web=${!!this.#web} inflight=${this.#webInflight} lastIdleMs=${this.#webLast ? Date.now() - this.#webLast : -1} fromSnap=${this.#webFromSnap}`);
+		const vm = await this.#ensureWeb();
 		this.#webLast = Date.now();
 		this.#pulseOn();
 		this.#armKeep();
@@ -1295,20 +1329,34 @@ export class VM extends DurableObject {
 		let guest: Awaited<ReturnType<KernelInstance["connect"]>> | undefined;
 		try {
 			guest = await vm.connect(port, { timeout: 30_000 });
-			console.log(`[tcp] VM.connect guest :${port} opened in ${Date.now() - tConnect}ms inflight=${this.#webInflight} fromSnap=${this.#webFromSnap}`);
+			console.log(`[tcp] pump guest :${port} opened in ${Date.now() - tConnect}ms inflight=${this.#webInflight} fromSnap=${this.#webFromSnap}`);
+			this.#hopMarks = [];
 			await Promise.all([
-				socket.readable.pipeTo(guest.writable),
-				guest.readable.pipeTo(socket.writable),
+				hopTap(readable, this.#hopMarks, "d_from_w").pipeTo(hopSink(guest.writable, this.#hopMarks, "d_to_g")),
+				hopTap(guest.readable, this.#hopMarks, "g_from_g").pipeTo(hopSink(writable, this.#hopMarks, "d_to_w")),
 			]);
-			console.log(`[tcp] VM.connect pipes done in ${Date.now() - tConnect}ms`);
+			console.log(`[tcp] pump pipes done in ${Date.now() - tConnect}ms`);
 		} catch (e) {
-			console.log(`[tcp] VM.connect error after ${Date.now() - tConnect}ms: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+			console.log(`[tcp] pump error after ${Date.now() - tConnect}ms: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
 			throw e;
 		} finally {
 			this.#webLast = Date.now();
 			this.#webInflight--;
 			this.#armKeep();
-			await Promise.allSettled([guest?.close() ?? Promise.resolve(), socket.close()]);
+			await Promise.allSettled([guest?.close() ?? Promise.resolve()]);
+		}
+	}
+
+	async connect(socket: Socket): Promise<void> {
+		const info = await socket.opened.catch(() => ({ localAddress: "", remoteAddress: "" }) as SocketInfo);
+		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
+		const portMatch = /:(\d+)$/.exec(addr.replace(/\]$/, ""));
+		let port = portMatch ? Number(portMatch[1]) : 6379;
+		if (port < 1 || port > 65535 || port === 16379 || port === 16380 || port === 8789 || port === 8787 || port === 8788) port = 6379;
+		try {
+			await this.#pumpGuest(port, socket.readable, socket.writable);
+		} finally {
+			await Promise.allSettled([socket.close()]);
 		}
 	}
 
@@ -1629,7 +1677,7 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
-		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench))?$/.exec(url.pathname);
+		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench))?$/.exec(url.pathname);
 		if (rds) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
@@ -1667,6 +1715,117 @@ export default {
 				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 				if (b.mode !== "always" && b.mode !== "everysec" && b.mode !== "no") return new Response("mode: always|everysec|no\n", { status: 400 });
 				return Response.json(await stub.redisFsync(b.mode));
+			}
+			if (rds[2] === "hop-bench" && req.method === "POST") {
+				let n = 50, pipeline = 1;
+				try { const b = await req.json() as { n?: number; pipeline?: number }; if (typeof b.n === "number") n = b.n; if (typeof b.pipeline === "number") pipeline = b.pipeline; } catch { /* defaults */ }
+				n = Math.max(1, Math.min(2000, Math.floor(n)));
+				pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
+				const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
+				await stub.tcpHopReset();
+				const toDo = new IdentityTransformStream();
+				const fromDo = new IdentityTransformStream();
+				const marks: HopMark[] = [];
+				const tOpen = performance.now();
+				const pumpP = stub.redisPump(toDo.readable, fromDo.writable);
+				const writer = hopSink(toDo.writable, marks, "w_to_do").getWriter();
+				const reader = hopTap(fromDo.readable, marks, "w_from_do").getReader();
+				const openMs = performance.now() - tOpen;
+				let hold = new Uint8Array(0);
+				const readOne = async (): Promise<unknown> => {
+					const deadline = performance.now() + 15_000;
+					for (;;) {
+						const parsed = parseResp(hold);
+						if (parsed) { hold = parsed[1]; return parsed[0]; }
+						if (performance.now() >= deadline) throw new Error("hop-bench reply timeout");
+						const got = await reader.read();
+						if (got.done) throw new Error("hop-bench closed");
+						if (got.value) {
+							const nb = new Uint8Array(hold.length + got.value.length);
+							nb.set(hold); nb.set(got.value, hold.length); hold = nb;
+						}
+					}
+				};
+				const pass = env.REDIS_REQUIREPASS;
+				if (pass) {
+					await writer.write(encodeResp(["AUTH", pass]));
+					const auth = await readOne();
+					if (auth !== "OK") throw new Error("hop-bench AUTH failed");
+					// Keep the same #hopMarks array the connect() pipes close over.
+					// Worker marks are cleared in place; DO marks stay so AUTH is included
+					// and identifiable as the first d_from_w. In-place tcpHopReset is used
+					// only before connect().
+					marks.length = 0;
+				}
+				const rtts: number[] = [];
+				const tLoop = performance.now();
+				let i = 0;
+				while (i < n) {
+					const batch = Math.min(pipeline, n - i);
+					const t = performance.now();
+					for (let k = 0; k < batch; k++) await writer.write(encodeResp(["SET", `h:${i + k}`, "1"]));
+					for (let k = 0; k < batch; k++) await readOne();
+					rtts.push(performance.now() - t);
+					i += batch;
+				}
+				const loopMs = performance.now() - tLoop;
+				try { await writer.close(); } catch { /* ignore */ }
+				try { await reader.cancel(); } catch { /* ignore */ }
+				try { await Promise.race([pumpP, new Promise((r) => setTimeout(r, 2000))]); } catch { /* pump ends with the streams */ }
+				const doStats = await stub.tcpHopStats();
+				const doMarks = doStats.marks ?? [];
+				// Pair d_from_w -> d_to_g -> g_from_g -> d_to_w in order
+				const dFrom: number[] = [], dToG: number[] = [], gFrom: number[] = [], dToW: number[] = [];
+				for (const m of doMarks) {
+					if (m.loc === "d_from_w") dFrom.push(m.t);
+					else if (m.loc === "d_to_g") dToG.push(m.t);
+					else if (m.loc === "g_from_g") gFrom.push(m.t);
+					else if (m.loc === "d_to_w") dToW.push(m.t);
+				}
+				const pair = (a: number[], b: number[]) => {
+					const n = Math.min(a.length, b.length);
+					const xs: number[] = [];
+					for (let i = 0; i < n; i++) xs.push(b[i]! - a[i]!);
+					return xs;
+				};
+				const wTo: number[] = [], wFrom: number[] = [];
+				for (const m of marks) {
+					if (m.loc === "w_to_do") wTo.push(m.t);
+					else if (m.loc === "w_from_do") wFrom.push(m.t);
+				}
+				return Response.json({
+					ok: true, n, pipeline, openMs,
+					loopMs: Math.round(loopMs * 1000) / 1000,
+					rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+					worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
+					worker_write_to_read_p50: hopPct(pair(wTo, wFrom), 50),
+					do_recv_to_guest_write_p50: hopPct(pair(dFrom, dToG), 50),
+					guest_write_to_reply_p50: hopPct(pair(dToG, gFrom), 50),
+					guest_reply_to_do_send_p50: hopPct(pair(gFrom, dToW), 50),
+					do_recv_to_send_p50: hopPct(pair(dFrom, dToW), 50),
+					counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
+					do_dt_p50: {
+						d_from_w_to_d_to_g: hopPct(pair(dFrom, dToG), 50),
+						d_to_g_to_g_from_g: hopPct(pair(dToG, gFrom), 50),
+						g_from_g_to_d_to_w: hopPct(pair(gFrom, dToW), 50),
+					},
+					chunk_bytes: {
+						wTo: marks.filter((m) => m.loc === "w_to_do").map((m) => m.n),
+						wFrom: marks.filter((m) => m.loc === "w_from_do").map((m) => m.n),
+						dFrom: doMarks.filter((m) => m.loc === "d_from_w").map((m) => m.n),
+						dToG: doMarks.filter((m) => m.loc === "d_to_g").map((m) => m.n),
+						gFrom: doMarks.filter((m) => m.loc === "g_from_g").map((m) => m.n),
+						dToW: doMarks.filter((m) => m.loc === "d_to_w").map((m) => m.n),
+					},
+					do_marks_rel: (() => {
+						const t0 = doMarks[0]?.t ?? 0;
+						return doMarks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
+					})(),
+					worker_marks_rel: (() => {
+						const t0 = marks[0]?.t ?? 0;
+						return marks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
+					})(),
+				});
 			}
 			if (rds[2] === "bench" && req.method === "POST") {
 				let b: { n?: unknown; pipeline?: unknown; reuse?: unknown; cmd?: unknown } = {};
@@ -1743,10 +1902,10 @@ export default {
 		return ns.get(ns.idFromName(obj)).fetch(new Request(req, { headers: fwd }));
 	},
 	/**
-	 * Inbound TCP (public beta). Local: triggers.connect listens on 127.0.0.1:16379
-	 * and delivers the socket here. Forwards to the VM Durable Object's connect()
-	 * handler (stub.connect), which pumps bytes to guest redis via vm.connect(6379).
-	 * Spectrum is not exercised in this local PoC.
+	 * Inbound TCP (public beta). Local: triggers.connect on 127.0.0.1:16379.
+	 * Spectrum delivers here in production. Bytes go to the DO via redisPump
+	 * (one RPC with streamed Readable/Writable), then vm.connect(6379).
+	 * Do not pass the inbound Socket over RPC — that reset connections in ~33 ms.
 	 */
 	async connect(socket: Socket, env: Env, ctx: ExecutionContext): Promise<void> {
 		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
@@ -1756,20 +1915,13 @@ export default {
 		const listen = Number(/:(\d+)$/.exec(addr.replace(/\]$/, ""))?.[1] ?? 0) || undefined;
 		const vmId = redisVmId(env, listen);
 		const stub = ns.get(ns.idFromName(`run-${vmId}`));
-		// Passing the inbound Socket over DO RPC reset Spectrum connections in ~33ms.
-		// Keep the Worker pipeTo(stub.connect()) hop, the known-working inbound path.
-		const up = stub.connect(`${vmId}:6379`, { allowHalfOpen: true, secureTransport: "off" });
 		const t0 = Date.now();
 		try {
-			await up.opened;
-			console.log(`[tcp] worker hop opened vm=${vmId} ${Date.now() - t0}ms`);
-			await Promise.all([
-				socket.readable.pipeTo(up.writable),
-				up.readable.pipeTo(socket.writable),
-			]);
-			console.log(`[tcp] worker hop pipes done vm=${vmId} ${Date.now() - t0}ms`);
+			console.log(`[tcp] worker redisPump begin vm=${vmId}`);
+			await stub.redisPump(socket.readable, socket.writable);
+			console.log(`[tcp] worker redisPump done vm=${vmId} ${Date.now() - t0}ms`);
 		} finally {
-			await Promise.allSettled([socket.close(), up.close()]);
+			await Promise.allSettled([socket.close()]);
 		}
 	},
 };
