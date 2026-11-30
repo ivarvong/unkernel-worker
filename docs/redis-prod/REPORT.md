@@ -1,50 +1,58 @@
 # Production report — unkernel-redis-poc
 
-Labeled **production**. Worker `unkernel-redis-poc` at `https://unkernel-redis-poc.ivar.workers.dev`. Guest Redis 8.8.0 in a 96 MiB unkernel, `maxmemory 64mb`, Durable Object `run-redis96`. Version during these runs: `66cba65b-e9a1-4f04-a7df-549bfb43ad54`. Times are America/New_York (EST). No secret values.
+Labeled **production**. Worker `unkernel-redis-poc` at `https://unkernel-redis-poc.ivar.workers.dev`. Guest Redis 8.8.0 in a 96 MiB unkernel, `maxmemory 64mb`, Durable Object `run-redis96`. Times are America/New_York (EST). No secret values.
 
-Measurements: 29 Nov 2026, 8:25 PM–9:29 PM EST. No leftover console kernel was holding the 110 MiB isolate budget before the snapshot, durability, or TCP tests (`#vm` running=false).
+Versions: durability and restore fix `09e39658-711d-40cf-ad1b-c81669b25a63` (deployed ~9:41 PM EST); inbound TCP hop reverted to `pipeTo(stub.connect())` as `bb991d0d-bf96-419d-8482-bde61d9f0ea0` (deployed ~9:56 PM EST) after Socket-over-RPC reset connections. Earlier measurements in this file (HTTP warm latency, 10k snapshot vs AOF, first TCP window) were taken on `66cba65b-e9a1-4f04-a7df-549bfb43ad54`.
 
-## Compact production table
+## Compact production table (after the fix pass, 9:42–10:05 PM EST)
 
 | Test | Result |
 |---|---|
-| HTTP warm SET (n=100, keepalive) | p50 **68.8 ms**, p99 **151.0 ms**, **15.28** SET/s |
-| HTTP warm GET (n=100, keepalive) | p50 **68.3 ms**, p99 **134.0 ms** |
-| First-boot cold PING (HTTP, earlier) | **20,586 ms** HTTP / **18,800 ms** start.sh (R2 image 508 ms, apk Redis 8.8.0) |
-| Evict then recover (HTTP, AOF) | GET **1,339 ms** HTTP / **604 ms** start.sh, `fromSnapshot` false |
-| **10k keys — RAM snapshot resume** | Snap **692 ms** (34.5 MB). `POST /restore` **237 ms**, `restored: true`. DBSIZE 10000, first/mid/last keys + fresh-client PING/GET **ok**. used_memory 1.57M |
-| **10k keys — AOF replay** | `stop.sh+sync`, drop snap, boot PING **2,356 ms**, `fromSnapshot` false. All 10k keys + fresh client **ok** |
-| **100k keys — RAM snapshot** | Snap **870 ms** (45.9 MB, gen 10). **`POST /restore` failed HTTP 1101** (577 ms). A later fresh `POST /cmd` verified DBSIZE 100000 and first/mid/last keys (used_memory 6.99M). Do not treat the restore RPC as successful |
-| **100k keys — AOF replay** | `stop.sh+sync`, drop snap, boot PING **9,748 ms**, `fromSnapshot` false. All 100k keys + fresh client **ok** |
-| **1M keys** | **Not run.** 100k used_memory 7,328,862 B; linear 10× projection 73.3 MB exceeds the 64 MB cap |
-| Mid-write crash, `appendfsync always`, n=20k issued | acked **404**, surviving **1,957**, lost-among-acked n/a (surviving > acked: 80 ms drain under-counted `+OK`). Early keys present (`calw:0`, `calw:1`); late keys missing. Fresh client PONG after **10,121 ms** AOF boot |
-| Mid-write crash, `appendfsync everysec`, n=20k issued | acked **15,109**, surviving **0** (all acked writes lost). Boot **10,040 ms**, fresh PONG |
-| Mid-write crash, `appendfsync no`, n=20k issued | acked **14,600**, surviving **0** (all acked writes lost). Boot **9,775 ms**, fresh PONG |
-| Public TCP, non-disruptive Spectrum option | **None.** `cf spectrum apps create` for `redis.softref.com` tcp/6379 → APIError **[11034]** Zone cannot create more applications for requested protocol. Existing ssh app untouched |
-| Public TCP (time-boxed swap, window **483.2 s**) | Warm PONG **68.5 ms**. Unauthenticated PING: `NOAUTH Authentication required.` Cold PING after `stop.sh+sync`: **10,198.7 ms** PONG. New-connection PING n=30: p50 **68.25 ms**, p99 **257.06 ms**, min 57.4, max 258.1, 30/30 PONG |
-| `redis-benchmark` n=20,000, c=1/16/50 × P=1/16 × SET/GET | **No completed run.** c=1 P=1 SET timed out at **240 s** (implies **< 83 req/s**); c=1 P=1 GET timed out at **179 s**; c=1 P=16 SET timed out at **15 s** (deadline). Remaining 9 combos skipped so SSH could be restored inside 10 minutes |
-| SSH restore | Spectrum app restored to `ssh.softref.com` tcp/22 → worker `ssh`. Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160 in 24.6 ms at 9:29:47 PM EST (brief miss during DNS/edge propagation, then ok). App matched backup |
+| Mid-write crash, `appendfsync always`, n=20k issued, exact drain | acked **3000**, surviving **3000**, lost **0**, invariant surviving ≥ acked **holds**. writeMs 365, 11 flushes, lastFlushMs 30, dirty 14 / saving true at dispose (25 ms idle ended mid-flush). Boot **12,212 ms**, fresh PONG. First key present; last of the 20k not among the 3000 acked |
+| Mid-write crash, `appendfsync everysec`, n=20k issued | acked **20000**, surviving **15000**, lost **5000**. writeMs 2425 (~2.4 s, with 120 ms yields so the guest cron can run). Loss window ≈ **0.6 s** of writes, **≤ ~1 s**. Boot **12,377 ms**, fresh PONG |
+| Mid-write crash, `appendfsync no`, n=20k issued | acked **19000**. Redis **did not start** after dispose: AOF incr file `appendonly.aof.4.incr.aof` bad at offset **1,545,941** (corrupt tail **2,347** bytes). start.sh **145,267 ms** then “redis failed”; HTTP `/cmd` **1101**. After `redis-check-aof --fix` truncated that tail: surviving **7000** (`fno:0`…`fno:6999`). Honest: `no` is not durable and can refuse boot until `--fix` |
+| **100k RAM-snapshot resume** | Load 100k in **35,975 ms** (0 errors). Snap **1,201 ms** (45,026,786 B, 43 rows, gen 26). `POST /restore` **HTTP 200**, `restored: true`, **84 ms**. DBSIZE 100000, first/last keys + fresh-client PONG **ok**. No 1101 |
+| 100k AOF replay (earlier tonight, still valid) | Boot+PING **9,748 ms**, `fromSnapshot` false; all 100k + fresh client ok |
+| Public TCP, non-disruptive Spectrum option | **None.** Second Worker-origin TCP app still **11034** |
+| Public TCP — Socket-over-RPC hop (9:55:04–9:55:14 PM EST) | `stub.redisTcp(socket)` **failed**: `Connection reset by peer` in **33 ms**, no PONG. SSH restored in the same window (**11.8 s**), banner `SSH-2.0-sshw_0.1`. **Reverted** |
+| Public TCP — `pipeTo(stub.connect())` (window **483.8 s**, 9:56:53–10:04:56 PM EST) | Warm PONG **187.1 ms**. Unauthenticated PING: `NOAUTH Authentication required.` After `stop.sh+sync`, PONG **494.4 ms** (RAM-snapshot resume, **not** a full AOF cold boot; earlier AOF cold PONG was **10,198.7 ms**). New-connection PING n=30: p50 **64.2 ms**, p99 **312.2 ms**, min 59.2, max 319.9, 30/30 PONG |
+| `redis-benchmark` n=20,000, c=1/16/50 × P=1/16 × SET/GET | **No completed run.** Keepalive works (one guest pipe stayed open **188 s**). c=1 P=1 SET timed out at **240 s** (implies **< 83 req/s**); c=1 P=1 GET timed out at **189 s**; c=1 P=16 SET timed out at **15 s** (deadline). Remaining 9 combos skipped so SSH could be restored |
+| SSH restore | Spectrum app restored to `ssh.softref.com` tcp/22 → worker `ssh`. Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160 in 33.1 ms at **10:04:56 PM EST** (brief misses, including apex IPs, then ok). App matched backup |
 
-## Snapshot vs AOF (detail)
+Earlier 10k snapshot vs AOF and HTTP warm latency numbers are unchanged and remain in the prior table in git (`out/prod` artifacts `03-warm-latency.json`, `08-snap-aof-*.json`).
 
-Load was in-guest `redis-cli --pipe`. Values equal the key names. After each resume, a **new HTTP `/cmd` request** was the fresh client (PING + GET last key).
+## Changes (evidence → change → before/after → kept or reverted)
 
-RAM-snapshot resume at 10k was about **10× faster** than AOF boot (237 ms vs 2,356 ms). At 100k the AOF path is the one with a clean official timing (9,748 ms); the snapshot path’s restore RPC threw, so there is no comparable official resume time.
+| Evidence | Change | Before → after | Kept? |
+|---|---|---|---|
+| `always` surviving (1,957) > acked (404): 80 ms drain under-counted in-flight `+OK`. Existing guest fsync → `OP_FLUSH` → `SqlStore.save` → `storage.sync` already waits; write-through would destroy throughput | Deleted the 80 ms drain and close-before-crash. Exact ack drain (idle after last byte, single-flight reader). Crash (`dispose`) before closing the socket. Flush/dirty counters only | `always` 404/1,957 → **3000/3000, lost 0**. Drain stopped at 3000 because 25 ms idle < lastFlushMs 30 | **Kept**. No write-through layer added |
+| `everysec`/`no` lost every acked write in a ~1.1 s flood with no yields (guest cron never ran; acked data sat in page cache / dirty blocks) | 120 ms yield after each 1000-key chunk for `everysec` and `no` (~2.4 s flood) | `everysec` 15,109/0 → **20,000/15,000**, loss ≈ 0.6 s ≤ ~1 s. `no` 14,600/0 → **19,000 acked**; Redis refused to start until AOF `--fix`, then **7,000** survived | **Kept** the yields. `no` loss + corrupt tail reported honestly; no auto-`--fix` added to start.sh |
+| 100k `POST /restore` HTTP 1101: `redisRestore` called `#webStop("restore")` / `stop.sh` on a kernel already stopped by `hold=stop` | Deleted that stop.sh on restore. If `#webInflight>0` return busy; else clear `#web`, dispose, `#ensureWeb`. Errors return JSON instead of a raw 1101 | 100k snap then **HTTP 1101** → snap 1,201 ms, restore **HTTP 200 / 84 ms**, all 100k keys + fresh PONG | **Kept** |
+| TCP c=1 P=1 < 83 req/s while connect+PING is ~68 ms. Hypothesis: Worker `pipeTo(stub.connect())` is an extra per-chunk hop | Replaced with `stub.redisTcp(socket)` (pass the inbound Socket over DO RPC) | Spectrum probe: **Connection reset by peer, 33 ms**, no Redis PONG | **Reverted**. Socket-as-RPC is not a working inbound path |
+| After revert, same Spectrum window on the known pipe hop | No further TCP path change | Warm PONG 187 ms; connect p50 **64.2 ms**; keepalive confirmed; **redis-benchmark n=20k still does not finish** (< 83 req/s on a live pipe). SSH restored | Pipe hop **kept** as the working path. Throughput on that path is **unfixed** |
 
-The 100k `1101` happened after a successful `hold=stop` snapshot. Status right after still showed the snap rows (44 / 45.9 MB) and `web: false`. Subsequent `/cmd` served the data. Cause not fully diagnosed (possible isolate exception during `#ensureWeb` on the `/restore` request).
+Keepalive / idle snapshot / AOF / web-console machinery was **not** deleted. Durability and snapshot tests still depend on the web-kernel lifecycle; the TCP tests did not prove those layers unnecessary.
 
 ## Mid-write durability (detail)
 
-Strongest crash used: `dispose` of the web kernel with **no `stop.sh`, no `sync`, no RAM snapshot**. Snapshots were dropped first so resume could only be AOF. `acked` is how many `+OK` replies were read in an 80 ms drain after the pipeline, not how many writes Redis had finished. That is why `always` has surviving (1,957) > acked (404): later `+OK`s were still in flight. Issued count is 20,000 in every mode; most in-flight writes never landed.
+Strongest crash used: `dispose` of the web kernel with **no `stop.sh`, no `sync`, no RAM snapshot**. Snapshots were dropped first so resume could only be AOF. `acked` is now the number of complete `+OK` replies read until the socket went idle (25 ms after the last byte). For `always`, that idle is shorter than a ~30 ms SQLite flush, so only 3,000 of 20,000 issued writes had been acknowledged when we crashed; every one of those 3,000 survived.
 
-`everysec` and `no` both lost every acked write in this crash window (~1.1–1.2 s of pipelined SETs, then immediate dispose). FLUSHDB happened before the flood; post-crash DBSIZE was 0.
+`everysec` needed yields so the guest clock could advance and the Redis cron could fsync. Of 20,000 acked writes in 2,425 ms, 15,000 survived (last ~5,000 / ~0.6 s lost).
+
+`no` flushed only when the block layer happened to (3 flushes, maxDirty 96). 19,000 writes were acked. The incremental AOF tail was truncated mid-record. Redis 8.8.0 refused to load it (`Bad file format` at offset 1,545,941). After `sudo redis-check-aof --fix` on the manifest, the tail shrank by 2,347 bytes and DBSIZE was 7,000. That is what was already durable on disk, not a repair of lost acks.
+
+## 100k snapshot restore (detail)
+
+Load was in-guest `redis-cli --pipe` (100,000 replies, 0 errors). Values equal the key names. `POST /snapshot {"hold":"stop"}` then `POST /restore`. A **new HTTP `/cmd`** after restore was the fresh client (DBSIZE, GET first/last, PING). Resume from the RAM snapshot was **84 ms** versus **9,748 ms** AOF boot at the same size (the AOF figure is from the earlier pass tonight).
 
 ## Public TCP (detail)
 
-softref.com (Pro) already uses its one Worker-origin Spectrum TCP slot for SSH. A second app is not allowed (11034, reconfirmed 9:21 PM EST). The reversible swap used backup `secrets/ssh-spectrum-backup.json` (not committed). Restore is in a `finally` with an 8-minute deadline.
+softref.com (Pro) already uses its one Worker-origin Spectrum TCP slot for SSH. A second app is not allowed (11034). Each swap used backup `secrets/ssh-spectrum-backup.json` (not committed). Restore runs in a `finally` with an 8-minute deadline and was verified after both windows.
 
-Pass 1 earlier the same evening already had working AUTH and connect times; `redis-benchmark` failed then because `--no-auth-warning` is not a benchmark flag. This pass used `-a` (redacted in artifacts). Benchmarks still did not finish 20k requests inside the SSH window.
+The Socket-over-RPC attempt was deployed only on this Worker, failed immediately, and was reverted before the second window. The working path remains Worker `connect()` → `pipeTo(stub.connect())` → DO `connect()` → `vm.connect(6379)`. Observability during the 240 s SET / 189 s GET timeouts showed a single guest pipe staying open for the life of the client (`[tcp] VM.connect pipes done in 188453ms` when the GET client timed out), so the < 83 req/s figure is per-command time on a keepalive connection, not connect/AUTH per request. Connect+PING p50 ~64 ms is still a new-connection cost.
+
+DoH must be used from this box (stub DNS is not the public Internet). `redis-benchmark` needs `-a`; argv is never recorded.
 
 ## Artifacts (no secrets)
 
-`out/prod/08-snapshot-vs-aof.json`, `08-snap-aof-10000.json`, `08-snap-aof-100000.json`, `09-durability.json`, `06-tcp-spectrum.json`, this file.
+`out/prod/10-durability-always.json`, `10-durability-everysec.json`, `10-durability-no.json`, `10-durability-no-after-fix.json`, `10-no-boot-logs.json`, `10-no-aof-fix.json`, `10-restore-100k.json`, `10-fix-verify.json`, `11-tcp-socket-rpc-fail.json`, `06-tcp-spectrum.json`, this file. Earlier `08-*` / `09-*` / warm-latency artifacts are unchanged.

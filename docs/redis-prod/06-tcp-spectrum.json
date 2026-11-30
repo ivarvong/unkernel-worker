@@ -1,6 +1,6 @@
 {
   "label": "production",
-  "started": "2026-11-29T21:21:44.560258-05:00",
+  "started": "2026-11-29T21:56:52.479629-05:00",
   "swap": {
     "update": {
       "ok": true,
@@ -10,7 +10,7 @@
     "after": {
       "id": "905665e8ad27446a9442fb8aba317684",
       "created_on": "2026-11-23T23:13:29.711036Z",
-      "modified_on": "2026-11-30T02:21:45.686667Z",
+      "modified_on": "2026-11-30T02:56:53.490127Z",
       "origin_worker_name": "unkernel-redis-poc",
       "origin_worker_status": "available",
       "protocol": "tcp/6379",
@@ -29,13 +29,13 @@
       "addrs": [
         "172.65.116.160"
       ],
-      "at": "2026-11-29T21:21:50.876871-05:00"
+      "at": "2026-11-29T21:56:58.569677-05:00"
     },
     "probes": [
       {
         "ip": "172.65.116.160",
         "ok": true,
-        "ms": 68.5,
+        "ms": 187.1,
         "stdout": "PONG",
         "stderr": "",
         "rc": 0
@@ -46,12 +46,12 @@
       "ok": true,
       "stdout": "NOAUTH Authentication required.",
       "stderr": "",
-      "ms": 51.5
+      "ms": 166.6
     },
     "stop_for_cold": {
       "ok": true,
       "status": 200,
-      "ms": 321.7,
+      "ms": 168.5,
       "body": {
         "ok": true,
         "stopped": true,
@@ -64,83 +64,98 @@
         "c": 1,
         "P": 16,
         "tests": "get",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 16,
         "P": 1,
         "tests": "set",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 16,
         "P": 1,
         "tests": "get",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 16,
         "P": 16,
         "tests": "set",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 16,
         "P": 16,
         "tests": "get",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 50,
         "P": 1,
         "tests": "set",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 50,
         "P": 1,
         "tests": "get",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 50,
         "P": 16,
         "tests": "set",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       },
       {
         "c": 50,
         "P": 16,
         "tests": "get",
-        "reason": "deadline; 25.7s left"
+        "reason": "deadline; 25.2s left"
       }
     ],
-    "window_s_before_restore": 454.3
+    "window_s_before_restore": 454.8
   },
   "benches": [
     {
       "ok": false,
+      "wall_ms": 240006.2,
       "c": 1,
       "P": 1,
       "n": 20000,
       "tests": "set",
-      "error": "TimeoutExpired: Command '['redis-benchmark', '-h', '172.65.116.160', '-p', '6379', '-a', '[redacted]', '-t', 'set', '-n', '20000', '-c', '1', '-P', '1']' timed out after 240 seconds"
+      "rc": "timeout",
+      "error": "TimeoutExpired after 240s",
+      "rps": null,
+      "p50_ms": null,
+      "p99_ms": null
     },
     {
       "ok": false,
+      "wall_ms": 189003.4,
       "c": 1,
       "P": 1,
       "n": 20000,
       "tests": "get",
-      "error": "TimeoutExpired: Command '['redis-benchmark', '-h', '172.65.116.160', '-p', '6379', '-a', '[redacted]', '-t', 'get', '-n', '20000', '-c', '1', '-P', '1']' timed out after 179 seconds"
+      "rc": "timeout",
+      "error": "TimeoutExpired after 189s",
+      "rps": null,
+      "p50_ms": null,
+      "p99_ms": null
     },
     {
       "ok": false,
+      "wall_ms": 15002.7,
       "c": 1,
       "P": 16,
       "n": 20000,
       "tests": "set",
-      "error": "TimeoutExpired: Command '['redis-benchmark', '-h', '172.65.116.160', '-p', '6379', '-a', '[redacted]', '-t', 'set', '-n', '20000', '-c', '1', '-P', '16']' timed out after 15 seconds"
+      "rc": "timeout",
+      "error": "TimeoutExpired after 15s",
+      "rps": null,
+      "p50_ms": null,
+      "p99_ms": null
     }
   ],
   "restore": {
@@ -152,7 +167,7 @@
     "app": {
       "id": "905665e8ad27446a9442fb8aba317684",
       "created_on": "2026-11-23T23:13:29.711036Z",
-      "modified_on": "2026-11-30T02:29:19.619982Z",
+      "modified_on": "2026-11-30T03:04:28.012659Z",
       "origin_worker_name": "ssh",
       "origin_worker_status": "available",
       "protocol": "tcp/22",
@@ -170,46 +185,46 @@
         "ip": "172.65.116.160",
         "port": 22,
         "banner": "",
-        "ms": 7.2,
+        "ms": 5.3,
         "status": "recv ConnectionResetError: [Errno 104] Connection reset by peer",
         "ok": false,
-        "at": "2026-11-29T21:29:20.610955-05:00"
-      },
-      {
-        "ip": "172.67.69.42",
-        "port": 22,
-        "banner": "",
-        "ms": 8006.7,
-        "status": "connect TimeoutError: timed out",
-        "ok": false,
-        "at": "2026-11-29T21:29:28.617841-05:00"
+        "at": "2026-11-29T22:04:29.136185-05:00"
       },
       {
         "ip": "104.26.7.91",
         "port": 22,
         "banner": "",
-        "ms": 8008.1,
+        "ms": 8009.8,
         "status": "connect TimeoutError: timed out",
         "ok": false,
-        "at": "2026-11-29T21:29:36.626245-05:00"
+        "at": "2026-11-29T22:04:37.146292-05:00"
+      },
+      {
+        "ip": "172.67.69.42",
+        "port": 22,
+        "banner": "",
+        "ms": 8008.2,
+        "status": "connect TimeoutError: timed out",
+        "ok": false,
+        "at": "2026-11-29T22:04:45.154808-05:00"
       },
       {
         "ip": "104.26.6.91",
         "port": 22,
         "banner": "",
-        "ms": 8007.1,
+        "ms": 8006.5,
         "status": "connect TimeoutError: timed out",
         "ok": false,
-        "at": "2026-11-29T21:29:44.633665-05:00"
+        "at": "2026-11-29T22:04:53.161659-05:00"
       },
       {
         "ip": "172.65.116.160",
         "port": 22,
         "banner": "SSH-2.0-sshw_0.1\r\n",
-        "ms": 24.6,
+        "ms": 33.1,
         "status": "ok",
         "ok": true,
-        "at": "2026-11-29T21:29:47.796390-05:00"
+        "at": "2026-11-29T22:04:56.240835-05:00"
       }
     ],
     "banner_ok": true,
@@ -228,7 +243,7 @@
   },
   "cold_ping": {
     "ok": true,
-    "ms": 10198.7,
+    "ms": 494.4,
     "stdout": "PONG",
     "stderr": "",
     "rc": 0
@@ -236,13 +251,13 @@
   "connect_times_ms": {
     "n": 30,
     "pongs": 30,
-    "p50": 68.25,
-    "p90": 230.33,
-    "p99": 257.056,
-    "min": 57.4,
-    "max": 258.1,
-    "mean": 112.403
+    "p50": 64.2,
+    "p90": 251.68,
+    "p99": 312.215,
+    "min": 59.2,
+    "max": 319.9,
+    "mean": 123.767
   },
-  "window_s": 483.2,
-  "finished": "2026-11-29T21:29:47.796584-05:00"
+  "window_s": 483.8,
+  "finished": "2026-11-29T22:04:56.241046-05:00"
 }

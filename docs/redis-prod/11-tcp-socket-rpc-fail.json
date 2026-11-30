@@ -1,0 +1,126 @@
+{
+  "label": "production",
+  "started": "2026-11-29T21:55:02.401715-05:00",
+  "swap": {
+    "update": {
+      "ok": true,
+      "rc": 0
+    },
+    "update_err": "",
+    "after": {
+      "id": "905665e8ad27446a9442fb8aba317684",
+      "created_on": "2026-11-23T23:13:29.711036Z",
+      "modified_on": "2026-11-30T02:55:05.327386Z",
+      "origin_worker_name": "unkernel-redis-poc",
+      "origin_worker_status": "available",
+      "protocol": "tcp/6379",
+      "dns": {
+        "type": "CNAME",
+        "name": "redis.softref.com"
+      },
+      "traffic_type": "worker",
+      "origin_worker_id": "846dd316bcae4ac1ba64fa85c99aa552"
+    },
+    "dns": {
+      "cname": [
+        "05d9d9761b8f4b63890973560561cebf.pacloudflare.com.",
+        "05d9d9761b8f4b63890973560561cebf.pacloudflare.com."
+      ],
+      "addrs": [
+        "172.65.116.160"
+      ],
+      "at": "2026-11-29T21:55:09.019766-05:00"
+    },
+    "probes": [
+      {
+        "ip": "172.65.116.160",
+        "ok": false,
+        "ms": 33.2,
+        "stdout": "",
+        "stderr": "I/O error\n\nI/O error\nError: Connection reset by peer",
+        "rc": 1
+      },
+      {
+        "ip": "172.65.116.160",
+        "after_stop": true,
+        "ok": false,
+        "ms": 14.6,
+        "stdout": "",
+        "stderr": "I/O error\n\nI/O error\nError: Connection reset by peer",
+        "rc": 1
+      }
+    ],
+    "prestop": {
+      "ok": true,
+      "status": 200,
+      "ms": 287.3,
+      "body": {
+        "ok": true,
+        "stopped": true,
+        "mode": "stop.sh+sync",
+        "droppedSnapshot": false
+      }
+    },
+    "target_ip": null
+  },
+  "benches": [],
+  "restore": {
+    "update": {
+      "ok": true,
+      "rc": 0
+    },
+    "update_err": "",
+    "app": {
+      "id": "905665e8ad27446a9442fb8aba317684",
+      "created_on": "2026-11-23T23:13:29.711036Z",
+      "modified_on": "2026-11-30T02:55:09.899182Z",
+      "origin_worker_name": "ssh",
+      "origin_worker_status": "available",
+      "protocol": "tcp/22",
+      "dns": {
+        "type": "CNAME",
+        "name": "ssh.softref.com"
+      },
+      "traffic_type": "worker",
+      "origin_worker_id": "4d55bed42c7f46a1bc9e51bf870ec278"
+    }
+  },
+  "verify": {
+    "banners": [
+      {
+        "ip": "172.65.116.160",
+        "port": 22,
+        "banner": "",
+        "ms": 6.2,
+        "status": "recv ConnectionResetError: [Errno 104] Connection reset by peer",
+        "ok": false,
+        "at": "2026-11-29T21:55:11.031724-05:00"
+      },
+      {
+        "ip": "172.65.116.160",
+        "port": 22,
+        "banner": "SSH-2.0-sshw_0.1\r\n",
+        "ms": 24.9,
+        "status": "ok",
+        "ok": true,
+        "at": "2026-11-29T21:55:14.180209-05:00"
+      }
+    ],
+    "banner_ok": true,
+    "app_matches_backup": true
+  },
+  "before": {
+    "id": "905665e8ad27446a9442fb8aba317684",
+    "protocol": "tcp/22",
+    "dns": {
+      "type": "CNAME",
+      "name": "ssh.softref.com"
+    },
+    "traffic_type": "worker",
+    "origin_worker_id": "4d55bed42c7f46a1bc9e51bf870ec278",
+    "origin_worker_name": "ssh"
+  },
+  "error": "RuntimeError: no Redis PONG on any Spectrum IP:6379",
+  "window_s": 11.8,
+  "finished": "2026-11-29T21:55:14.180412-05:00"
+}

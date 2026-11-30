@@ -183,15 +183,27 @@ export class VM extends DurableObject {
 				await write(off, views);
 			})();
 		};
+		const flush = disk.flush.bind(disk);
+		disk.flush = () => {
+			this.#diskStats.flushes++;
+			const t = Date.now();
+			const r = flush();
+			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
+			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
+			done();
+			return r;
+		};
 		this.#diskStore = store;
 		this.#diskStats.dirtyMax = cap;
 		this.#diskStats.saveChunk = store.chunkSize;
 		this.#diskStats.cowRa = ra;
+		this.#cowDisk = disk;
 		return disk;
 	}
 
 	#diskStore: SqlStore | undefined;
-	#diskStats = { forcedFlushes: 0, maxDirty: 0, dirtyMax: DIRTY_MAX_DEFAULT, saveChunk: 1024, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 } };
+	#cowDisk: CowDisk | undefined;
+	#diskStats = { forcedFlushes: 0, maxDirty: 0, dirtyMax: DIRTY_MAX_DEFAULT, saveChunk: 1024, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 }, flushes: 0, lastFlushMs: 0, flushMsTotal: 0 };
 
 	#vm: Promise<KernelInstance> | undefined;
 	#sockets = new Set<WebSocket>();
@@ -723,26 +735,40 @@ export class VM extends DurableObject {
 		const enc = new TextEncoder();
 		const dec = new TextDecoder();
 		let buf = new Uint8Array(0);
-		const readMore = async (waitMs: number) => {
-			const got = await Promise.race([
-				reader.read(),
-				new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), waitMs)),
-			]);
-			if (got.value) {
-				const nbuf = new Uint8Array(buf.length + got.value.length);
-				nbuf.set(buf); nbuf.set(got.value, buf.length); buf = nbuf;
+		let acked = 0;
+		const countOk = () => (dec.decode(buf).match(/\+OK\r\n/g) || []).length;
+		const consume = (chunk: Uint8Array) => {
+			const nbuf = new Uint8Array(buf.length + chunk.length);
+			nbuf.set(buf); nbuf.set(chunk, buf.length); buf = nbuf;
+			acked = countOk();
+		};
+		/** Read until a complete predicate, or until no byte arrives for idleMs (no wall-clock undercount of already-sent replies). */
+		let inflight: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
+		const readUntilIdle = async (idleMs: number, pred?: () => boolean) => {
+			for (;;) {
+				if (pred?.()) return;
+				inflight ??= reader.read();
+				const got = await Promise.race([
+					inflight.then((v) => ({ v })),
+					new Promise<{ timeout: true }>((r) => setTimeout(() => r({ timeout: true }), idleMs)),
+				]);
+				if ("timeout" in got) return;
+				inflight = undefined;
+				if (got.v.done) return;
+				if (got.v.value) consume(got.v.value);
 			}
 		};
-		const countOk = () => (dec.decode(buf).match(/\+OK\r\n/g) || []).length;
-		let acked = 0;
+		const flushes0 = this.#diskStats.flushes;
 		try {
 			const pass = (this.env as Env).REDIS_REQUIREPASS;
 			if (pass) {
 				await writer.write(encodeResp(["AUTH", pass]));
-				await readMore(5_000);
+				await readUntilIdle(5_000, () => dec.decode(buf).includes("+OK"));
 				if (!dec.decode(buf).includes("+OK")) return { ok: false, error: "AUTH failed", mode, ms: Date.now() - t0 };
 				buf = new Uint8Array(0);
+				acked = 0;
 			}
+			const tWrite = Date.now();
 			const chunk = 1000;
 			for (let i = 0; i < n; i += chunk) {
 				const parts: string[] = [];
@@ -752,17 +778,28 @@ export class VM extends DurableObject {
 					parts.push(`*3\r\n$3\r\nSET\r\n$${k.length}\r\n${k}\r\n$${k.length}\r\n${k}\r\n`);
 				}
 				await writer.write(enc.encode(parts.join("")));
+				// everysec's cron needs the guest clock to move; a tight pipeline never lets it fire.
+				if (mode !== "always") await new Promise((r) => setTimeout(r, 120));
 			}
-			const drainUntil = Date.now() + 80;
-			while (Date.now() < drainUntil) await readMore(20);
-			acked = countOk();
+			await readUntilIdle(25);
+			const writeMs = Date.now() - tWrite;
+			const disk = {
+				dirty: this.#cowDisk?.mem.size ?? null,
+				saving: !!this.#cowDisk?.saving,
+				flushes: this.#diskStats.flushes - flushes0,
+				forcedFlushes: this.#diskStats.forcedFlushes,
+				maxDirty: this.#diskStats.maxDirty,
+				lastFlushMs: this.#diskStats.lastFlushMs,
+				flushMsTotal: this.#diskStats.flushMsTotal,
+			};
+			console.log(`[web] flood-crash pre-dispose mode=${mode} acked=${acked} n=${n} writeMs=${writeMs} disk=${JSON.stringify(disk)}`);
+			const crashed = await this.redisCrash();
+			return { ok: true, mode, n, prefix, acked, crashed: crashed.crashed, ms: Date.now() - t0, writeMs, disk };
 		} finally {
-			try { await writer.close(); } catch { /* ignore */ }
+			try { writer.releaseLock(); } catch { /* ignore */ }
 			try { reader.releaseLock(); } catch { /* ignore */ }
 			try { await sock.close(); } catch { /* ignore */ }
 		}
-		const crashed = await this.redisCrash();
-		return { ok: true, mode, n, prefix, acked, crashed: crashed.crashed, ms: Date.now() - t0 };
 	}
 
 
@@ -978,13 +1015,27 @@ export class VM extends DurableObject {
 	async redisRestore(): Promise<Record<string, unknown>> {
 		const snap = this.#redisSnapMeta();
 		if (!snap.rows) return { ok: false, error: "no snapshot" };
+		if (this.#webInflight > 0) return { ok: false, error: "busy" };
 		if (this.#web) {
-			const stopped = await this.#webStop("restore");
-			if (!stopped) return { ok: false, error: "busy" };
+			const p = this.#web;
+			this.#web = undefined;
+			this.#pulseOff();
+			try {
+				const vm = await p;
+				vm.dispose({ reason: "restore" });
+			} catch (e) {
+				console.log(`[web] restore dispose: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+			}
 		}
 		const t0 = Date.now();
-		await this.#ensureWeb();
-		return { ok: true, restored: this.#webFromSnap, ms: Date.now() - t0, snapshot: this.#redisSnapMeta() };
+		try {
+			await this.#ensureWeb();
+			return { ok: true, restored: this.#webFromSnap, ms: Date.now() - t0, snapshot: this.#redisSnapMeta() };
+		} catch (e) {
+			const msg = String((e as Error)?.stack ?? e).slice(0, 800);
+			console.log(`[web] restore failed: ${msg}`);
+			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
+		}
 	}
 
 	async #alpineImage(log: (m: string) => void): Promise<Uint8Array> {
@@ -1111,7 +1162,7 @@ export class VM extends DurableObject {
 	 * TCP port on the guest's loopback, through kwtty CONNECT (vm.connect()).
 	 * The Worker forwards here with stub.connect("vm:port", {allowHalfOpen, secureTransport:"off"}).
 	 * Local listen ports 16379/16380 map to guest 6379 on the per-tenant VM.
-	 * No TCP auth in this PoC (HTTP still uses RUN_TOKEN).
+	 * Production TCP uses guest requirepass.
 	 */
 	async connect(socket: Socket): Promise<void> {
 		const info = await socket.opened.catch(() => ({ localAddress: "", remoteAddress: "" }) as SocketInfo);
@@ -1590,13 +1641,18 @@ export default {
 		const listen = Number(/:(\d+)$/.exec(addr.replace(/\]$/, ""))?.[1] ?? 0) || undefined;
 		const vmId = redisVmId(env, listen);
 		const stub = ns.get(ns.idFromName(`run-${vmId}`));
+		// Passing the inbound Socket over DO RPC reset Spectrum connections in ~33ms.
+		// Keep the Worker pipeTo(stub.connect()) hop, the known-working inbound path.
 		const up = stub.connect(`${vmId}:6379`, { allowHalfOpen: true, secureTransport: "off" });
+		const t0 = Date.now();
 		try {
 			await up.opened;
+			console.log(`[tcp] worker hop opened vm=${vmId} ${Date.now() - t0}ms`);
 			await Promise.all([
 				socket.readable.pipeTo(up.writable),
 				up.readable.pipeTo(socket.writable),
 			]);
+			console.log(`[tcp] worker hop pipes done vm=${vmId} ${Date.now() - t0}ms`);
 		} finally {
 			await Promise.allSettled([socket.close(), up.close()]);
 		}

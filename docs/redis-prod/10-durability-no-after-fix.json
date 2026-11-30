@@ -1,0 +1,23 @@
+{
+  "mode": "no",
+  "n": 20000,
+  "acked": 19000,
+  "boot_without_fix": {
+    "redis_started": false,
+    "start_sh_ms": 145267,
+    "http": "1101 after start.sh 'redis failed'",
+    "reason": "Bad file format reading appendonlydir/appendonly.aof.4.incr.aof at offset 1545941; aof-load-corrupt-tail-max-size suggested 2347"
+  },
+  "after_redis_check_aof_fix": {
+    "truncated_bytes": 2347,
+    "file": "appendonly.aof.4.incr.aof",
+    "size_before": 1548288,
+    "size_after": 1545941,
+    "surviving": 7000,
+    "first": "fno:0",
+    "last_present": "fno:6999",
+    "dbsize": 7000
+  },
+  "lost_among_acked_after_fix": 12000,
+  "note": "Measurement of what was already on disk after truncating the corrupt tail. Redis would not start until --fix. appendfsync no is not a durable mode."
+}
