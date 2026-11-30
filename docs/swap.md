@@ -9,14 +9,14 @@ Every boot (`/run/`, the job API, CI shards, the `/vm/` terminal) turns on guest
 
 Local npm / matplotlib / job numbers: [docs/results.md](results.md#swap-local-2026-11-28).
 
-## git repack of cloudflare/workerd (local, 2026-11-30)
+## git repack of cloudflare/workerd (2026-11-30)
 
-96 MiB guest + 1 GiB swapfile, local miniflare. Times are America/New_York. `pack.threads=1`, `pack.windowMemory=16m`, `pack.deltaCacheSize=8m`. The clone is `--filter=blob:none` (full 14,291-commit history, no blobs; labeled; a full blobful clone was cancelled at ~15 min wall).
+96 MiB guest + 1 GiB swapfile. Times are America/New_York. `pack.threads=1`, `pack.windowMemory=16m`, `pack.deltaCacheSize=8m`. The clone is `--filter=blob:none` (14,291-commit history, no blobs). A full blobful clone was cancelled locally at ~15 min wall and is not the matching baseline.
 
-| step | guest wall | SwapUsed peak | notes |
-| --- | ---: | ---: | --- |
-| `git clone --filter=blob:none` | 135 s | 2.2 MiB (2,256 KiB) | 116,282 in-pack objects, 32.16 MiB pack, 2 packs; MemAvailable ~48 MiB of 84 MiB MemTotal at end |
-| `git repack -a -d` | 29 s (rc 0) | 3.7 MiB (3,832 KiB) | 116,282 objects, 32.15 MiB, 1 pack |
-| `git repack -a -d -f --depth=50 --window=250` | *running; see [docs/repack/](repack/)* | *TBD* | same pack knobs |
+| step | local guest | prod guest (`unkernel-redis-poc`) | native | SwapUsed peak (local / prod) | notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `git clone --filter=blob:none` | 135 s | **166 s** (guest wall, hops 2–3) | 6 s | 2.2 MiB / 2.1 MiB (success path) | local 116,282 objs · 32.16 MiB; prod 115,681 · 32.08 MiB; shallow=false |
+| `git repack -a -d` | 29 s, rc 0 | **34 s**, rc 0 | 1 s | 3.7 MiB / 2.3 MiB (success path) | 1 pack after; prod also saw 7.0 MiB on a hop that died mid-pack and was rolled back |
+| `git repack -a -d -f --depth=50 --window=250` | **aborted** (hops 4, cancelled 12:23:07 PM EST) | not run | — | last sample 2.1 MiB | dropped from the plan; pack still 32.15 MiB |
 
-Peak SwapUsed on this workload stayed under 4 MiB — well inside the 1 GiB swapfile and the 10% zswap pool (~8 MiB of 84 MiB MemTotal). The guest did not OOM.
+Production job `j-mx3jl4fw-29ef7a` on Worker `unkernel-redis-poc` only (VM `repack`, not the Redis guest). Hop 0 was a free platform reset of a fresh object; hop 1 died at the 300 s isolate `cpuMs` limit during standard pack (disk rolled back); hop 2 checkpointed mid-clone (`snapBytes` 76.1 MiB, 98,553 rows); hop 3 finished, rc 0. Success-path `pswpin`/`pswpout` stayed 0 (SwapUsed was zswap, not swapfile I/O). `pgpgin` +106,544 pages, `pgpgout` +152,132 pages (4 KiB). Peak SwapUsed stayed well inside the 1 GiB swapfile and the 10% zswap pool. The guest did not OOM. Details: [docs/repack/](repack/).

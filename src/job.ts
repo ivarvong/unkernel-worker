@@ -79,7 +79,7 @@ export interface JobDeps {
 	rowsWritten?(): number;
 	/** A job with `notify` ended: hand its status to the CI run (an outgoing call; it never holds an incoming event open on this VM). */
 	notify?(to: { run: string; idx: number }, status: Record<string, unknown>): Promise<void>;
-	/** LOCAL kprof: store this hop's telemetry log in GOLDEN (index.ts #storeTelemetry). */
+	/** Store this hop's telemetry log in GOLDEN (index.ts #storeTelemetry). */
 	storeTelemetry?(vm: KernelInstance, key: string): Promise<Record<string, unknown>>;
 }
 
@@ -93,7 +93,7 @@ export interface JobSpec {
 	swap?: number;
 	/** Test only: in hop `crashHop`, at this CPU estimate, exhaust memory once (a reset, as a real memory limit is). */
 	crashAtMs?: number; crashHop?: number;
-	/** LOCAL kprof only (KPROF_LOCAL=1): sample period (user instructions) and GOLDEN object key. */
+	/** kprof: sample period (user instructions) and GOLDEN object key. Honored on job start without KPROF_LOCAL; GET /kprof stays local-only. */
 	telemetry?: { period?: number; key?: string };
 }
 
@@ -122,7 +122,7 @@ interface Job {
 	/** Hops that died of a deploy or a platform reset (not counted in retries; MAX_FREE_RESETS). */
 	freeResets?: number;
 	crash?: { atMs: number; hop: number; done?: boolean };
-	/** LOCAL kprof: period and GOLDEN key, persisted so every hop arms the same log prefix. */
+	/** kprof: period and GOLDEN key, persisted so every hop arms the same log prefix. */
 	telemetry?: { period: number; key: string };
 }
 
