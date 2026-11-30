@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Guest swap, on by default at every boot (/run/, the job API, CI shards, the /vm/ terminal): a swapfile on the
-// persistent data disk, fallocate'd (no rows are written until a slot is used), with zswap (lz4, 35% of RAM) in
+// persistent data disk, fallocate'd (no rows are written until a slot is used), with zswap (lz4, 10% of RAM) in
 // front. Swap I/O is ordinary data-disk blocks, so a job's checkpoint seals it with the disk and a restored kernel
 // already has it on (the script is not run again there; it is idempotent anyway).
 

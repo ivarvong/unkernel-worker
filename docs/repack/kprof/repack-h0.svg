@@ -1,0 +1,674 @@
+<?xml version="1.0" standalone="no"?>
+<svg version="1.1" width="1200" height="1020" viewBox="0 0 1200 1020" xmlns="http://www.w3.org/2000/svg" font-family="Verdana,sans-serif" font-size="11">
+<style>.f:hover rect{stroke:#000;stroke-width:0.5} text{pointer-events:none}</style>
+<rect x="0" y="0" width="1200" height="1020" fill="#fdfdf6"/>
+<text x="600" y="20" text-anchor="middle" font-size="15">repack-h0</text>
+<text x="600" y="36" text-anchor="middle" fill="#555">169284 samples, 1 per 250,000 user instructions</text>
+<g class="f"><title>all (169284 samples, 100.00%)</title><rect x="10.00" y="974" width="1180.00" height="15" fill="#c8c8c8" rx="2"/>
+<text x="13.00" y="986">all</text>
+</g>
+<g class="f"><title>awk (202 samples, 0.12%)</title><rect x="10.00" y="958" width="1.41" height="15" fill="rgb(218,158,1)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (201 samples, 0.12%)</title><rect x="10.01" y="942" width="1.40" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>__dls3 (62 samples, 0.04%)</title><rect x="10.01" y="926" width="0.43" height="15" fill="rgb(249,-48,-45)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (60 samples, 0.04%)</title><rect x="10.01" y="910" width="0.42" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (56 samples, 0.03%)</title><rect x="10.01" y="894" width="0.39" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (134 samples, 0.08%)</title><rect x="10.44" y="926" width="0.93" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (129 samples, 0.08%)</title><rect x="10.44" y="910" width="0.90" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (129 samples, 0.08%)</title><rect x="10.44" y="894" width="0.90" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (128 samples, 0.08%)</title><rect x="10.44" y="878" width="0.89" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (127 samples, 0.08%)</title><rect x="10.44" y="862" width="0.89" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (113 samples, 0.07%)</title><rect x="10.44" y="846" width="0.79" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (109 samples, 0.06%)</title><rect x="10.44" y="830" width="0.76" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (44 samples, 0.03%)</title><rect x="10.44" y="814" width="0.31" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>regexec (47 samples, 0.03%)</title><rect x="10.80" y="814" width="0.33" height="15" fill="rgb(240,103,16)" rx="2"/>
+</g>
+<g class="f"><title>cat (50 samples, 0.03%)</title><rect x="11.45" y="958" width="0.35" height="15" fill="rgb(217,163,1)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (50 samples, 0.03%)</title><rect x="11.45" y="942" width="0.35" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>cut (51 samples, 0.03%)</title><rect x="11.80" y="958" width="0.36" height="15" fill="rgb(237,166,1)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (51 samples, 0.03%)</title><rect x="11.80" y="942" width="0.36" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>du (1473 samples, 0.87%)</title><rect x="12.32" y="958" width="10.27" height="15" fill="rgb(222,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (1472 samples, 0.87%)</title><rect x="12.33" y="942" width="10.26" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1446 samples, 0.85%)</title><rect x="12.50" y="926" width="10.08" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1446 samples, 0.85%)</title><rect x="12.50" y="910" width="10.08" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1446 samples, 0.85%)</title><rect x="12.50" y="894" width="10.08" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1446 samples, 0.85%)</title><rect x="12.50" y="878" width="10.08" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1446 samples, 0.85%)</title><rect x="12.50" y="862" width="10.08" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1445 samples, 0.85%)</title><rect x="12.50" y="846" width="10.07" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1425 samples, 0.84%)</title><rect x="12.50" y="830" width="9.93" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1368 samples, 0.81%)</title><rect x="12.50" y="814" width="9.54" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (1164 samples, 0.69%)</title><rect x="12.51" y="798" width="8.11" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (759 samples, 0.45%)</title><rect x="12.51" y="782" width="5.29" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (237 samples, 0.14%)</title><rect x="12.52" y="766" width="1.65" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>vasprintf (158 samples, 0.09%)</title><rect x="12.84" y="750" width="1.10" height="15" fill="rgb(206,92,19)" rx="2"/>
+</g>
+<g class="f"><title>vsnprintf (129 samples, 0.08%)</title><rect x="13.05" y="734" width="0.90" height="15" fill="rgb(205,-65,-27)" rx="2"/>
+</g>
+<g class="f"><title>vfprintf (127 samples, 0.08%)</title><rect x="13.05" y="718" width="0.89" height="15" fill="rgb(242,-78,-36)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (121 samples, 0.07%)</title><rect x="13.05" y="702" width="0.84" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>vasprintf (452 samples, 0.27%)</title><rect x="14.38" y="766" width="3.15" height="15" fill="rgb(206,92,19)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (45 samples, 0.03%)</title><rect x="14.38" y="750" width="0.31" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>vsnprintf (400 samples, 0.24%)</title><rect x="14.70" y="750" width="2.79" height="15" fill="rgb(205,-65,-27)" rx="2"/>
+</g>
+<g class="f"><title>vfprintf (389 samples, 0.23%)</title><rect x="14.70" y="734" width="2.71" height="15" fill="rgb(242,-78,-36)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (377 samples, 0.22%)</title><rect x="14.70" y="718" width="2.63" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (81 samples, 0.05%)</title><rect x="14.70" y="702" width="0.56" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>strnlen (59 samples, 0.03%)</title><rect x="15.26" y="702" width="0.41" height="15" fill="rgb(215,12,-2)" rx="2"/>
+</g>
+<g class="f"><title>memchr (50 samples, 0.03%)</title><rect x="15.26" y="686" width="0.35" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>vasprintf (346 samples, 0.20%)</title><rect x="18.07" y="782" width="2.41" height="15" fill="rgb(206,92,19)" rx="2"/>
+</g>
+<g class="f"><title>vsnprintf (320 samples, 0.19%)</title><rect x="18.24" y="766" width="2.23" height="15" fill="rgb(205,-65,-27)" rx="2"/>
+</g>
+<g class="f"><title>vfprintf (307 samples, 0.18%)</title><rect x="18.24" y="750" width="2.14" height="15" fill="rgb(242,-78,-36)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (298 samples, 0.18%)</title><rect x="18.24" y="734" width="2.08" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (57 samples, 0.03%)</title><rect x="18.24" y="718" width="0.40" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>strnlen (59 samples, 0.03%)</title><rect x="18.64" y="718" width="0.41" height="15" fill="rgb(215,12,-2)" rx="2"/>
+</g>
+<g class="f"><title>memchr (53 samples, 0.03%)</title><rect x="18.64" y="702" width="0.37" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>vasprintf (159 samples, 0.09%)</title><rect x="20.85" y="798" width="1.11" height="15" fill="rgb(206,92,19)" rx="2"/>
+</g>
+<g class="f"><title>vsnprintf (145 samples, 0.09%)</title><rect x="20.93" y="782" width="1.01" height="15" fill="rgb(205,-65,-27)" rx="2"/>
+</g>
+<g class="f"><title>vfprintf (141 samples, 0.08%)</title><rect x="20.93" y="766" width="0.98" height="15" fill="rgb(242,-78,-36)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (138 samples, 0.08%)</title><rect x="20.93" y="750" width="0.96" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>git (166958 samples, 98.63%)</title><rect x="22.60" y="958" width="1163.79" height="15" fill="rgb(209,179,1)" rx="2"/>
+<text x="25.60" y="970">git</text>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (166957 samples, 98.63%)</title><rect x="22.61" y="942" width="1163.78" height="15" fill="rgb(236,72,0)" rx="2"/>
+<text x="25.61" y="954">ld-musl-aarch64.so.1+0x18200</text>
+</g>
+<g class="f"><title>git+0x5540 (166936 samples, 98.61%)</title><rect x="22.76" y="926" width="1163.63" height="15" fill="rgb(230,119,5)" rx="2"/>
+<text x="25.76" y="938">git+0x5540</text>
+</g>
+<g class="f"><title>git+0xb3fc (166934 samples, 98.61%)</title><rect x="22.76" y="910" width="1163.62" height="15" fill="rgb(254,174,26)" rx="2"/>
+<text x="25.76" y="922">git+0xb3fc</text>
+</g>
+<g class="f"><title>git+0x825e8 (165699 samples, 97.88%)</title><rect x="23.07" y="894" width="1155.01" height="15" fill="rgb(228,188,15)" rx="2"/>
+<text x="26.07" y="906">git+0x825e8</text>
+</g>
+<g class="f"><title>fgets_unlocked (179 samples, 0.11%)</title><rect x="23.08" y="878" width="1.25" height="15" fill="rgb(254,154,0)" rx="2"/>
+</g>
+<g class="f"><title>memchr (119 samples, 0.07%)</title><rect x="23.08" y="862" width="0.83" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x13524c (387 samples, 0.23%)</title><rect x="24.42" y="878" width="2.70" height="15" fill="rgb(252,137,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x13514c (380 samples, 0.22%)</title><rect x="24.42" y="862" width="2.65" height="15" fill="rgb(241,133,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x132e44 (157 samples, 0.09%)</title><rect x="24.44" y="846" width="1.09" height="15" fill="rgb(243,119,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x159310 (1959 samples, 1.16%)</title><rect x="27.26" y="878" width="13.66" height="15" fill="rgb(225,120,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15d5a0 (1899 samples, 1.12%)</title><rect x="27.39" y="862" width="13.24" height="15" fill="rgb(248,98,21)" rx="2"/>
+</g>
+<g class="f"><title>git+0x170920 (1894 samples, 1.12%)</title><rect x="27.39" y="846" width="13.20" height="15" fill="rgb(245,151,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16fb18 (1613 samples, 0.95%)</title><rect x="27.39" y="830" width="11.24" height="15" fill="rgb(216,181,37)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16ed54 (1094 samples, 0.65%)</title><rect x="27.40" y="814" width="7.63" height="15" fill="rgb(217,73,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x12ec28 (295 samples, 0.17%)</title><rect x="27.40" y="798" width="2.06" height="15" fill="rgb(233,198,35)" rx="2"/>
+</g>
+<g class="f"><title>inflateInit2_ (274 samples, 0.16%)</title><rect x="27.50" y="782" width="1.91" height="15" fill="rgb(245,60,49)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (75 samples, 0.04%)</title><rect x="27.73" y="766" width="0.52" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>memset (147 samples, 0.09%)</title><rect x="28.29" y="766" width="1.02" height="15" fill="rgb(216,26,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x12ec98 (180 samples, 0.11%)</title><rect x="29.45" y="798" width="1.25" height="15" fill="rgb(250,199,35)" rx="2"/>
+</g>
+<g class="f"><title>inflateEnd (159 samples, 0.09%)</title><rect x="29.55" y="782" width="1.11" height="15" fill="rgb(213,69,16)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (144 samples, 0.09%)</title><rect x="29.55" y="766" width="1.00" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (98 samples, 0.06%)</title><rect x="29.57" y="750" width="0.68" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>git+0x12ed04 (535 samples, 0.32%)</title><rect x="30.71" y="798" width="3.73" height="15" fill="rgb(228,62,35)" rx="2"/>
+</g>
+<g class="f"><title>inflate (516 samples, 0.30%)</title><rect x="30.80" y="782" width="3.60" height="15" fill="rgb(242,70,38)" rx="2"/>
+</g>
+<g class="f"><title>adler32_z (59 samples, 0.03%)</title><rect x="30.82" y="766" width="0.41" height="15" fill="rgb(233,46,-11)" rx="2"/>
+</g>
+<g class="f"><title>libz.so.1.3.2+0x8440 (135 samples, 0.08%)</title><rect x="31.27" y="766" width="0.94" height="15" fill="rgb(251,-46,-4)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (116 samples, 0.07%)</title><rect x="31.27" y="750" width="0.81" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (49 samples, 0.03%)</title><rect x="31.27" y="734" width="0.34" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>libz.so.1.3.2+0xad60 (51 samples, 0.03%)</title><rect x="32.21" y="766" width="0.36" height="15" fill="rgb(222,6,-39)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16ee98 (49 samples, 0.03%)</title><rect x="35.02" y="814" width="0.34" height="15" fill="rgb(206,77,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16f15c (396 samples, 0.23%)</title><rect x="35.53" y="814" width="2.76" height="15" fill="rgb(244,138,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16ee98 (189 samples, 0.11%)</title><rect x="35.53" y="798" width="1.32" height="15" fill="rgb(206,77,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16a228 (58 samples, 0.03%)</title><rect x="35.53" y="782" width="0.40" height="15" fill="rgb(214,119,34)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16f04c (128 samples, 0.08%)</title><rect x="36.84" y="798" width="0.89" height="15" fill="rgb(252,134,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16e9d4 (71 samples, 0.04%)</title><rect x="36.84" y="782" width="0.49" height="15" fill="rgb(251,197,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1707e4 (260 samples, 0.15%)</title><rect x="38.63" y="830" width="1.81" height="15" fill="rgb(208,149,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16e964 (219 samples, 0.13%)</title><rect x="38.87" y="814" width="1.53" height="15" fill="rgb(225,191,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d7f8 (191 samples, 0.11%)</title><rect x="38.96" y="798" width="1.33" height="15" fill="rgb(254,73,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x131abc (174 samples, 0.10%)</title><rect x="38.96" y="782" width="1.21" height="15" fill="rgb(231,133,25)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (108 samples, 0.06%)</title><rect x="39.00" y="766" width="0.75" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15f200 (123 samples, 0.07%)</title><rect x="40.91" y="878" width="0.86" height="15" fill="rgb(228,173,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15de68 (111 samples, 0.07%)</title><rect x="40.91" y="862" width="0.77" height="15" fill="rgb(251,133,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0xcb7c (87 samples, 0.05%)</title><rect x="40.96" y="846" width="0.61" height="15" fill="rgb(205,181,27)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (84 samples, 0.05%)</title><rect x="40.98" y="830" width="0.59" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x164604 (534 samples, 0.32%)</title><rect x="41.82" y="878" width="3.72" height="15" fill="rgb(247,77,13)" rx="2"/>
+</g>
+<g class="f"><title>git+0x162bf4 (197 samples, 0.12%)</title><rect x="41.82" y="862" width="1.37" height="15" fill="rgb(223,156,13)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d704 (249 samples, 0.15%)</title><rect x="43.22" y="862" width="1.74" height="15" fill="rgb(226,67,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x95d0 (89 samples, 0.05%)</title><rect x="43.51" y="846" width="0.62" height="15" fill="rgb(232,170,7)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16ce8c (2166 samples, 1.28%)</title><rect x="45.85" y="878" width="15.10" height="15" fill="rgb(236,124,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x168d18 (1646 samples, 0.97%)</title><rect x="45.85" y="862" width="11.47" height="15" fill="rgb(252,155,16)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1670c0 (52 samples, 0.03%)</title><rect x="45.85" y="846" width="0.36" height="15" fill="rgb(231,130,15)" rx="2"/>
+</g>
+<g class="f"><title>git+0xe1610 (148 samples, 0.09%)</title><rect x="46.21" y="846" width="1.03" height="15" fill="rgb(223,146,44)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff350 (133 samples, 0.08%)</title><rect x="46.21" y="830" width="0.93" height="15" fill="rgb(208,111,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff178 (110 samples, 0.06%)</title><rect x="46.28" y="814" width="0.77" height="15" fill="rgb(206,104,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0x211c38 (110 samples, 0.06%)</title><rect x="46.28" y="798" width="0.77" height="15" fill="rgb(212,172,49)" rx="2"/>
+</g>
+<g class="f"><title>git+0x20f6ec (110 samples, 0.06%)</title><rect x="46.28" y="782" width="0.77" height="15" fill="rgb(212,190,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff350 (297 samples, 0.18%)</title><rect x="47.33" y="846" width="2.07" height="15" fill="rgb(208,111,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff178 (269 samples, 0.16%)</title><rect x="47.34" y="830" width="1.88" height="15" fill="rgb(206,104,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0x211c38 (269 samples, 0.16%)</title><rect x="47.34" y="814" width="1.88" height="15" fill="rgb(212,172,49)" rx="2"/>
+</g>
+<g class="f"><title>git+0x20f6ec (269 samples, 0.16%)</title><rect x="47.34" y="798" width="1.88" height="15" fill="rgb(212,190,3)" rx="2"/>
+</g>
+<g class="f"><title>qsort_r (1122 samples, 0.66%)</title><rect x="49.41" y="846" width="7.82" height="15" fill="rgb(209,125,23)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (1068 samples, 0.63%)</title><rect x="49.41" y="830" width="7.44" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>_init (77 samples, 0.05%)</title><rect x="49.41" y="814" width="0.54" height="15" fill="rgb(236,97,13)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1680d0 (61 samples, 0.04%)</title><rect x="49.95" y="814" width="0.43" height="15" fill="rgb(253,106,15)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (295 samples, 0.17%)</title><rect x="50.65" y="814" width="2.06" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (104 samples, 0.06%)</title><rect x="50.65" y="798" width="0.72" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (242 samples, 0.14%)</title><rect x="52.70" y="814" width="1.69" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16cdb0 (520 samples, 0.31%)</title><rect x="57.32" y="862" width="3.62" height="15" fill="rgb(226,125,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16908c (92 samples, 0.05%)</title><rect x="57.32" y="846" width="0.64" height="15" fill="rgb(231,78,16)" rx="2"/>
+</g>
+<g class="f"><title>git+0xe1610 (83 samples, 0.05%)</title><rect x="57.32" y="830" width="0.58" height="15" fill="rgb(223,146,44)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff350 (83 samples, 0.05%)</title><rect x="57.32" y="814" width="0.58" height="15" fill="rgb(208,111,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff178 (46 samples, 0.03%)</title><rect x="57.33" y="798" width="0.32" height="15" fill="rgb(206,104,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0x211c38 (46 samples, 0.03%)</title><rect x="57.33" y="782" width="0.32" height="15" fill="rgb(212,172,49)" rx="2"/>
+</g>
+<g class="f"><title>git+0x20f6ec (46 samples, 0.03%)</title><rect x="57.33" y="766" width="0.32" height="15" fill="rgb(212,190,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x21fb68 (426 samples, 0.25%)</title><rect x="57.96" y="846" width="2.97" height="15" fill="rgb(217,177,18)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (426 samples, 0.25%)</title><rect x="57.96" y="830" width="2.97" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (401 samples, 0.24%)</title><rect x="58.01" y="814" width="2.80" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (376 samples, 0.22%)</title><rect x="58.03" y="798" width="2.62" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (351 samples, 0.21%)</title><rect x="58.05" y="782" width="2.45" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (326 samples, 0.19%)</title><rect x="58.08" y="766" width="2.27" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (299 samples, 0.18%)</title><rect x="58.10" y="750" width="2.08" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (277 samples, 0.16%)</title><rect x="58.14" y="734" width="1.93" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (252 samples, 0.15%)</title><rect x="58.17" y="718" width="1.76" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (234 samples, 0.14%)</title><rect x="58.20" y="702" width="1.63" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (209 samples, 0.12%)</title><rect x="58.22" y="686" width="1.46" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (187 samples, 0.11%)</title><rect x="58.25" y="670" width="1.30" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (157 samples, 0.09%)</title><rect x="58.26" y="654" width="1.09" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (131 samples, 0.08%)</title><rect x="58.30" y="638" width="0.91" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (102 samples, 0.06%)</title><rect x="58.31" y="622" width="0.71" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (75 samples, 0.04%)</title><rect x="58.35" y="606" width="0.52" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2165fc (46 samples, 0.03%)</title><rect x="58.38" y="590" width="0.32" height="15" fill="rgb(235,168,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16e9d4 (88 samples, 0.05%)</title><rect x="61.25" y="878" width="0.61" height="15" fill="rgb(251,197,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x77114 (6191 samples, 3.66%)</title><rect x="62.18" y="878" width="43.15" height="15" fill="rgb(252,81,3)" rx="2"/>
+<text x="65.18" y="890">git+..</text>
+</g>
+<g class="f"><title>git+0x15f0fc (729 samples, 0.43%)</title><rect x="62.18" y="862" width="5.08" height="15" fill="rgb(231,172,22)" rx="2"/>
+</g>
+<g class="f"><title>crc32_z (691 samples, 0.41%)</title><rect x="62.22" y="846" width="4.82" height="15" fill="rgb(209,194,24)" rx="2"/>
+</g>
+<g class="f"><title>git+0x164604 (761 samples, 0.45%)</title><rect x="67.43" y="862" width="5.30" height="15" fill="rgb(247,77,13)" rx="2"/>
+</g>
+<g class="f"><title>git+0x162bf4 (235 samples, 0.14%)</title><rect x="67.43" y="846" width="1.64" height="15" fill="rgb(223,156,13)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d704 (402 samples, 0.24%)</title><rect x="69.10" y="846" width="2.80" height="15" fill="rgb(226,67,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1f460 (62 samples, 0.04%)</title><rect x="69.10" y="830" width="0.43" height="15" fill="rgb(237,157,50)" rx="2"/>
+</g>
+<g class="f"><title>git+0x95d0 (151 samples, 0.09%)</title><rect x="69.53" y="830" width="1.05" height="15" fill="rgb(232,170,7)" rx="2"/>
+</g>
+<g class="f"><title>git+0x74ec4 (4214 samples, 2.49%)</title><rect x="73.03" y="862" width="29.37" height="15" fill="rgb(251,73,3)" rx="2"/>
+<text x="76.03" y="874">g..</text>
+</g>
+<g class="f"><title>git+0xff350 (4179 samples, 2.47%)</title><rect x="73.17" y="846" width="29.13" height="15" fill="rgb(208,111,27)" rx="2"/>
+<text x="76.17" y="858">g..</text>
+</g>
+<g class="f"><title>crc32_z (625 samples, 0.37%)</title><rect x="73.19" y="830" width="4.36" height="15" fill="rgb(209,194,24)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff178 (3498 samples, 2.07%)</title><rect x="77.55" y="830" width="24.38" height="15" fill="rgb(206,104,27)" rx="2"/>
+<text x="80.55" y="842">g..</text>
+</g>
+<g class="f"><title>git+0x211c38 (3498 samples, 2.07%)</title><rect x="77.55" y="814" width="24.38" height="15" fill="rgb(212,172,49)" rx="2"/>
+<text x="80.55" y="826">g..</text>
+</g>
+<g class="f"><title>git+0x20f6ec (3497 samples, 2.07%)</title><rect x="77.55" y="798" width="24.38" height="15" fill="rgb(212,190,3)" rx="2"/>
+<text x="80.55" y="810">g..</text>
+</g>
+<g class="f"><title>git+0x20c9fc (66 samples, 0.04%)</title><rect x="77.55" y="782" width="0.46" height="15" fill="rgb(253,132,2)" rx="2"/>
+</g>
+<g class="f"><title>git+0x77114 (96 samples, 0.06%)</title><rect x="102.54" y="862" width="0.67" height="15" fill="rgb(252,81,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x77114 (46 samples, 0.03%)</title><rect x="102.83" y="846" width="0.32" height="15" fill="rgb(252,81,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff350 (180 samples, 0.11%)</title><rect x="103.21" y="862" width="1.25" height="15" fill="rgb(208,111,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0xff178 (91 samples, 0.05%)</title><rect x="103.55" y="846" width="0.63" height="15" fill="rgb(206,104,27)" rx="2"/>
+</g>
+<g class="f"><title>git+0x211c38 (91 samples, 0.05%)</title><rect x="103.55" y="830" width="0.63" height="15" fill="rgb(212,172,49)" rx="2"/>
+</g>
+<g class="f"><title>git+0x20f6ec (91 samples, 0.05%)</title><rect x="103.55" y="814" width="0.63" height="15" fill="rgb(212,190,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x778c8 (1096 samples, 0.65%)</title><rect x="105.47" y="878" width="7.64" height="15" fill="rgb(233,113,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x161718 (1044 samples, 0.62%)</title><rect x="105.47" y="862" width="7.28" height="15" fill="rgb(220,152,12)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15de68 (952 samples, 0.56%)</title><rect x="105.47" y="846" width="6.64" height="15" fill="rgb(251,133,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0xcb7c (502 samples, 0.30%)</title><rect x="105.70" y="830" width="3.50" height="15" fill="rgb(205,181,27)" rx="2"/>
+</g>
+<g class="f"><title>_init (113 samples, 0.07%)</title><rect x="105.70" y="814" width="0.79" height="15" fill="rgb(236,97,13)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (283 samples, 0.17%)</title><rect x="106.49" y="814" width="1.97" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x77980 (2772 samples, 1.64%)</title><rect x="113.11" y="878" width="19.32" height="15" fill="rgb(253,112,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x7516c (922 samples, 0.54%)</title><rect x="113.12" y="862" width="6.43" height="15" fill="rgb(222,129,2)" rx="2"/>
+</g>
+<g class="f"><title>git+0xd9748 (906 samples, 0.54%)</title><rect x="113.12" y="846" width="6.32" height="15" fill="rgb(242,134,33)" rx="2"/>
+</g>
+<g class="f"><title>git+0xd90d8 (800 samples, 0.47%)</title><rect x="113.18" y="830" width="5.58" height="15" fill="rgb(253,114,33)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1198f0 (50 samples, 0.03%)</title><rect x="113.23" y="814" width="0.35" height="15" fill="rgb(239,135,0)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1d8cd8 (142 samples, 0.08%)</title><rect x="113.69" y="814" width="0.99" height="15" fill="rgb(238,63,4)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (95 samples, 0.06%)</title><rect x="113.70" y="798" width="0.66" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (57 samples, 0.03%)</title><rect x="113.70" y="782" width="0.40" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1d8db0 (245 samples, 0.14%)</title><rect x="114.68" y="814" width="1.71" height="15" fill="rgb(229,66,4)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1d8b7c (171 samples, 0.10%)</title><rect x="114.71" y="798" width="1.19" height="15" fill="rgb(225,194,4)" rx="2"/>
+</g>
+<g class="f"><title>git+0x201d50 (163 samples, 0.10%)</title><rect x="114.71" y="782" width="1.14" height="15" fill="rgb(206,69,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2009f4 (46 samples, 0.03%)</title><rect x="114.71" y="766" width="0.32" height="15" fill="rgb(215,77,34)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (109 samples, 0.06%)</title><rect x="115.03" y="766" width="0.76" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>pthread_mutex_unlock (46 samples, 0.03%)</title><rect x="116.68" y="814" width="0.32" height="15" fill="rgb(246,-49,-15)" rx="2"/>
+</g>
+<g class="f"><title>git+0x751e8 (963 samples, 0.57%)</title><rect x="119.55" y="862" width="6.71" height="15" fill="rgb(236,134,2)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15f200 (949 samples, 0.56%)</title><rect x="119.55" y="846" width="6.62" height="15" fill="rgb(228,173,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15de68 (910 samples, 0.54%)</title><rect x="119.55" y="830" width="6.34" height="15" fill="rgb(251,133,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0xcb7c (501 samples, 0.30%)</title><rect x="119.71" y="814" width="3.49" height="15" fill="rgb(205,181,27)" rx="2"/>
+</g>
+<g class="f"><title>_init (83 samples, 0.05%)</title><rect x="119.71" y="798" width="0.58" height="15" fill="rgb(236,97,13)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (301 samples, 0.18%)</title><rect x="120.29" y="798" width="2.10" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x75dc0 (811 samples, 0.48%)</title><rect x="126.26" y="862" width="5.65" height="15" fill="rgb(227,185,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x169a10 (76 samples, 0.04%)</title><rect x="126.61" y="846" width="0.53" height="15" fill="rgb(252,120,16)" rx="2"/>
+</g>
+<g class="f"><title>git+0x166f28 (66 samples, 0.04%)</title><rect x="126.61" y="830" width="0.46" height="15" fill="rgb(223,70,15)" rx="2"/>
+</g>
+<g class="f"><title>git+0x75d08 (550 samples, 0.32%)</title><rect x="127.45" y="846" width="3.83" height="15" fill="rgb(254,179,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d7f8 (491 samples, 0.29%)</title><rect x="127.63" y="830" width="3.42" height="15" fill="rgb(254,73,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x131abc (426 samples, 0.25%)</title><rect x="127.63" y="814" width="2.97" height="15" fill="rgb(231,133,25)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (259 samples, 0.15%)</title><rect x="127.80" y="798" width="1.81" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x785f4 (143515 samples, 84.78%)</title><rect x="132.49" y="878" width="1000.38" height="15" fill="rgb(230,79,4)" rx="2"/>
+<text x="135.49" y="890">git+0x785f4</text>
+</g>
+<g class="f"><title>git+0x1011e4 (141478 samples, 83.57%)</title><rect x="132.54" y="862" width="986.18" height="15" fill="rgb(236,191,37)" rx="2"/>
+<text x="135.54" y="874">git+0x1011e4</text>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (817 samples, 0.48%)</title><rect x="132.54" y="846" width="5.69" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (138 samples, 0.08%)</title><rect x="132.54" y="830" width="0.96" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (46 samples, 0.03%)</title><rect x="132.54" y="814" width="0.32" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (627 samples, 0.37%)</title><rect x="133.50" y="830" width="4.37" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x10519c (822 samples, 0.49%)</title><rect x="1118.71" y="862" width="5.73" height="15" fill="rgb(233,91,39)" rx="2"/>
+</g>
+<g class="f"><title>git+0x159fe4 (1076 samples, 0.64%)</title><rect x="1124.44" y="862" width="7.50" height="15" fill="rgb(252,178,2)" rx="2"/>
+</g>
+<g class="f"><title>git+0x159310 (1076 samples, 0.64%)</title><rect x="1124.44" y="846" width="7.50" height="15" fill="rgb(225,120,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15d5a0 (1075 samples, 0.64%)</title><rect x="1124.44" y="830" width="7.49" height="15" fill="rgb(248,98,21)" rx="2"/>
+</g>
+<g class="f"><title>git+0x170920 (1075 samples, 0.64%)</title><rect x="1124.44" y="814" width="7.49" height="15" fill="rgb(245,151,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16fb18 (1074 samples, 0.63%)</title><rect x="1124.44" y="798" width="7.49" height="15" fill="rgb(216,181,37)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16f4cc (1073 samples, 0.63%)</title><rect x="1124.44" y="782" width="7.48" height="15" fill="rgb(253,154,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15f0fc (82 samples, 0.05%)</title><rect x="1124.44" y="766" width="0.57" height="15" fill="rgb(231,172,22)" rx="2"/>
+</g>
+<g class="f"><title>crc32_z (82 samples, 0.05%)</title><rect x="1124.44" y="750" width="0.57" height="15" fill="rgb(209,194,24)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16f368 (984 samples, 0.58%)</title><rect x="1125.04" y="766" width="6.86" height="15" fill="rgb(254,145,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x12ed04 (983 samples, 0.58%)</title><rect x="1125.05" y="750" width="6.85" height="15" fill="rgb(228,62,35)" rx="2"/>
+</g>
+<g class="f"><title>inflate (983 samples, 0.58%)</title><rect x="1125.05" y="734" width="6.85" height="15" fill="rgb(242,70,38)" rx="2"/>
+</g>
+<g class="f"><title>adler32_z (239 samples, 0.14%)</title><rect x="1125.05" y="718" width="1.67" height="15" fill="rgb(233,46,-11)" rx="2"/>
+</g>
+<g class="f"><title>libz.so.1.3.2+0x7f20 (717 samples, 0.42%)</title><rect x="1126.71" y="718" width="5.00" height="15" fill="rgb(248,25,-3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x78ee0 (64 samples, 0.04%)</title><rect x="1132.86" y="878" width="0.45" height="15" fill="rgb(223,119,4)" rx="2"/>
+</g>
+<g class="f"><title>git+0x79938 (58 samples, 0.03%)</title><rect x="1133.31" y="878" width="0.40" height="15" fill="rgb(238,64,4)" rx="2"/>
+</g>
+<g class="f"><title>git+0x7c8e4 (752 samples, 0.44%)</title><rect x="1133.71" y="878" width="5.24" height="15" fill="rgb(245,194,23)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1bf714 (70 samples, 0.04%)</title><rect x="1133.91" y="862" width="0.49" height="15" fill="rgb(213,130,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1bebac (70 samples, 0.04%)</title><rect x="1133.91" y="846" width="0.49" height="15" fill="rgb(230,181,51)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1bcad0 (70 samples, 0.04%)</title><rect x="1133.91" y="830" width="0.49" height="15" fill="rgb(229,84,50)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1c0808 (654 samples, 0.39%)</title><rect x="1134.40" y="862" width="4.56" height="15" fill="rgb(254,117,41)" rx="2"/>
+</g>
+<g class="f"><title>git+0x157ca8 (638 samples, 0.38%)</title><rect x="1134.47" y="846" width="4.45" height="15" fill="rgb(217,74,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x157c20 (638 samples, 0.38%)</title><rect x="1134.47" y="830" width="4.45" height="15" fill="rgb(252,68,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1709ec (638 samples, 0.38%)</title><rect x="1134.47" y="814" width="4.45" height="15" fill="rgb(227,157,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d5ec (638 samples, 0.38%)</title><rect x="1134.47" y="798" width="4.45" height="15" fill="rgb(244,66,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d46c (56 samples, 0.03%)</title><rect x="1134.47" y="782" width="0.39" height="15" fill="rgb(226,196,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x3bf18 (51 samples, 0.03%)</title><rect x="1134.47" y="766" width="0.36" height="15" fill="rgb(218,94,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16fec8 (523 samples, 0.31%)</title><rect x="1134.86" y="782" width="3.65" height="15" fill="rgb(249,198,37)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1bc0b4 (496 samples, 0.29%)</title><rect x="1134.86" y="766" width="3.46" height="15" fill="rgb(232,180,50)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1584a8 (91 samples, 0.05%)</title><rect x="1134.86" y="750" width="0.63" height="15" fill="rgb(241,153,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x153e28 (65 samples, 0.04%)</title><rect x="1134.86" y="734" width="0.45" height="15" fill="rgb(218,170,54)" rx="2"/>
+</g>
+<g class="f"><title>git+0x158588 (395 samples, 0.23%)</title><rect x="1135.49" y="750" width="2.75" height="15" fill="rgb(231,152,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x156b14 (362 samples, 0.21%)</title><rect x="1135.49" y="734" width="2.52" height="15" fill="rgb(223,88,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0xcb7c (218 samples, 0.13%)</title><rect x="1135.66" y="718" width="1.52" height="15" fill="rgb(205,181,27)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (193 samples, 0.11%)</title><rect x="1135.72" y="702" width="1.35" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>qsort_r (5401 samples, 3.19%)</title><rect x="1139.00" y="878" width="37.65" height="15" fill="rgb(209,125,23)" rx="2"/>
+<text x="1142.00" y="890">qso..</text>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (5190 samples, 3.07%)</title><rect x="1139.00" y="862" width="36.18" height="15" fill="rgb(236,72,0)" rx="2"/>
+<text x="1142.00" y="874">ld..</text>
+</g>
+<g class="f"><title>git+0x76648 (1391 samples, 0.82%)</title><rect x="1139.00" y="846" width="9.70" height="15" fill="rgb(213,123,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x76964 (1688 samples, 1.00%)</title><rect x="1148.70" y="846" width="11.77" height="15" fill="rgb(254,135,3)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (888 samples, 0.52%)</title><rect x="1160.47" y="846" width="6.19" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (326 samples, 0.19%)</title><rect x="1160.47" y="830" width="2.27" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x9d2fc (1190 samples, 0.70%)</title><rect x="1178.08" y="894" width="8.29" height="15" fill="rgb(240,83,52)" rx="2"/>
+</g>
+<g class="f"><title>git+0x157ca8 (631 samples, 0.37%)</title><rect x="1178.08" y="878" width="4.40" height="15" fill="rgb(217,74,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x157c20 (631 samples, 0.37%)</title><rect x="1178.08" y="862" width="4.40" height="15" fill="rgb(252,68,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1709ec (631 samples, 0.37%)</title><rect x="1178.08" y="846" width="4.40" height="15" fill="rgb(227,157,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d5ec (631 samples, 0.37%)</title><rect x="1178.08" y="830" width="4.40" height="15" fill="rgb(244,66,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16d46c (78 samples, 0.05%)</title><rect x="1178.08" y="814" width="0.54" height="15" fill="rgb(226,196,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x3bf18 (73 samples, 0.04%)</title><rect x="1178.08" y="798" width="0.51" height="15" fill="rgb(218,94,22)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16fec8 (489 samples, 0.29%)</title><rect x="1178.62" y="814" width="3.41" height="15" fill="rgb(249,198,37)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1b3340 (472 samples, 0.28%)</title><rect x="1178.62" y="798" width="3.29" height="15" fill="rgb(217,60,28)" rx="2"/>
+</g>
+<g class="f"><title>git+0x132e74 (216 samples, 0.13%)</title><rect x="1178.62" y="782" width="1.51" height="15" fill="rgb(236,119,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x2027c8 (216 samples, 0.13%)</title><rect x="1180.32" y="782" width="1.51" height="15" fill="rgb(236,162,35)" rx="2"/>
+</g>
+<g class="f"><title>git+0x202638 (122 samples, 0.07%)</title><rect x="1180.32" y="766" width="0.85" height="15" fill="rgb(237,152,35)" rx="2"/>
+</g>
+<g class="f"><title>write (100 samples, 0.06%)</title><rect x="1180.35" y="750" width="0.70" height="15" fill="rgb(230,67,25)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (73 samples, 0.04%)</title><rect x="1180.35" y="734" width="0.51" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1d41fc (556 samples, 0.33%)</title><rect x="1182.49" y="878" width="3.88" height="15" fill="rgb(229,110,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1cce9c (556 samples, 0.33%)</title><rect x="1182.49" y="862" width="3.88" height="15" fill="rgb(212,62,10)" rx="2"/>
+</g>
+<g class="f"><title>git+0x194830 (555 samples, 0.33%)</title><rect x="1182.50" y="846" width="3.87" height="15" fill="rgb(221,127,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1944a4 (555 samples, 0.33%)</title><rect x="1182.50" y="830" width="3.87" height="15" fill="rgb(207,118,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1a2cec (555 samples, 0.33%)</title><rect x="1182.50" y="814" width="3.87" height="15" fill="rgb(253,163,14)" rx="2"/>
+</g>
+<g class="f"><title>git+0x1cd05c (539 samples, 0.32%)</title><rect x="1182.61" y="798" width="3.76" height="15" fill="rgb(246,119,9)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15a064 (525 samples, 0.31%)</title><rect x="1182.63" y="782" width="3.66" height="15" fill="rgb(241,144,20)" rx="2"/>
+</g>
+<g class="f"><title>git+0x156544 (194 samples, 0.11%)</title><rect x="1182.92" y="766" width="1.35" height="15" fill="rgb(221,199,0)" rx="2"/>
+</g>
+<g class="f"><title>git+0x154554 (188 samples, 0.11%)</title><rect x="1182.92" y="750" width="1.31" height="15" fill="rgb(220,106,54)" rx="2"/>
+</g>
+<g class="f"><title>git+0x154484 (188 samples, 0.11%)</title><rect x="1182.92" y="734" width="1.31" height="15" fill="rgb(252,103,54)" rx="2"/>
+</g>
+<g class="f"><title>git+0x211c38 (161 samples, 0.10%)</title><rect x="1183.10" y="718" width="1.12" height="15" fill="rgb(212,172,49)" rx="2"/>
+</g>
+<g class="f"><title>git+0x20f6ec (160 samples, 0.09%)</title><rect x="1183.10" y="702" width="1.12" height="15" fill="rgb(212,190,3)" rx="2"/>
+</g>
+<g class="f"><title>git+0x159fe4 (279 samples, 0.16%)</title><rect x="1184.34" y="766" width="1.94" height="15" fill="rgb(252,178,2)" rx="2"/>
+</g>
+<g class="f"><title>git+0x159310 (279 samples, 0.16%)</title><rect x="1184.34" y="750" width="1.94" height="15" fill="rgb(225,120,1)" rx="2"/>
+</g>
+<g class="f"><title>git+0x15d5a0 (274 samples, 0.16%)</title><rect x="1184.34" y="734" width="1.91" height="15" fill="rgb(248,98,21)" rx="2"/>
+</g>
+<g class="f"><title>git+0x170920 (274 samples, 0.16%)</title><rect x="1184.34" y="718" width="1.91" height="15" fill="rgb(245,151,26)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16fb18 (269 samples, 0.16%)</title><rect x="1184.34" y="702" width="1.88" height="15" fill="rgb(216,181,37)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16f4cc (269 samples, 0.16%)</title><rect x="1184.34" y="686" width="1.88" height="15" fill="rgb(253,154,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x16f368 (265 samples, 0.16%)</title><rect x="1184.35" y="670" width="1.85" height="15" fill="rgb(254,145,36)" rx="2"/>
+</g>
+<g class="f"><title>git+0x12ed04 (248 samples, 0.15%)</title><rect x="1184.44" y="654" width="1.73" height="15" fill="rgb(228,62,35)" rx="2"/>
+</g>
+<g class="f"><title>inflate (248 samples, 0.15%)</title><rect x="1184.44" y="638" width="1.73" height="15" fill="rgb(242,70,38)" rx="2"/>
+</g>
+<g class="f"><title>libz.so.1.3.2+0xad60 (83 samples, 0.05%)</title><rect x="1184.82" y="622" width="0.58" height="15" fill="rgb(222,6,-39)" rx="2"/>
+</g>
+<g class="f"><title>grep (55 samples, 0.03%)</title><rect x="1186.39" y="958" width="0.38" height="15" fill="rgb(225,166,48)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (54 samples, 0.03%)</title><rect x="1186.40" y="942" width="0.38" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ps (48 samples, 0.03%)</title><rect x="1187.12" y="958" width="0.33" height="15" fill="rgb(242,74,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (48 samples, 0.03%)</title><rect x="1187.12" y="942" width="0.33" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>sh (109 samples, 0.06%)</title><rect x="1187.50" y="958" width="0.76" height="15" fill="rgb(224,74,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (108 samples, 0.06%)</title><rect x="1187.50" y="942" width="0.75" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (102 samples, 0.06%)</title><rect x="1187.55" y="926" width="0.71" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (102 samples, 0.06%)</title><rect x="1187.55" y="910" width="0.71" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (102 samples, 0.06%)</title><rect x="1187.55" y="894" width="0.71" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (102 samples, 0.06%)</title><rect x="1187.55" y="878" width="0.71" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (102 samples, 0.06%)</title><rect x="1187.55" y="862" width="0.71" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (102 samples, 0.06%)</title><rect x="1187.55" y="846" width="0.71" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (101 samples, 0.06%)</title><rect x="1187.55" y="830" width="0.70" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (100 samples, 0.06%)</title><rect x="1187.55" y="814" width="0.70" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (100 samples, 0.06%)</title><rect x="1187.55" y="798" width="0.70" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (99 samples, 0.06%)</title><rect x="1187.55" y="782" width="0.69" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (96 samples, 0.06%)</title><rect x="1187.55" y="766" width="0.67" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (72 samples, 0.04%)</title><rect x="1187.55" y="750" width="0.50" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (68 samples, 0.04%)</title><rect x="1187.55" y="734" width="0.47" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (68 samples, 0.04%)</title><rect x="1187.55" y="718" width="0.47" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (65 samples, 0.04%)</title><rect x="1187.55" y="702" width="0.45" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (62 samples, 0.04%)</title><rect x="1187.55" y="686" width="0.43" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (61 samples, 0.04%)</title><rect x="1187.55" y="670" width="0.43" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (58 samples, 0.03%)</title><rect x="1187.55" y="654" width="0.40" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (56 samples, 0.03%)</title><rect x="1187.55" y="638" width="0.39" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (56 samples, 0.03%)</title><rect x="1187.55" y="622" width="0.39" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (52 samples, 0.03%)</title><rect x="1187.55" y="606" width="0.36" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (51 samples, 0.03%)</title><rect x="1187.55" y="590" width="0.36" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (51 samples, 0.03%)</title><rect x="1187.55" y="574" width="0.36" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>busybox+0x74cc (46 samples, 0.03%)</title><rect x="1187.55" y="558" width="0.32" height="15" fill="rgb(205,60,36)" rx="2"/>
+</g>
+<g class="f"><title>tail (95 samples, 0.06%)</title><rect x="1188.33" y="958" width="0.66" height="15" fill="rgb(241,76,54)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (86 samples, 0.05%)</title><rect x="1188.40" y="942" width="0.60" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>__dls3 (66 samples, 0.04%)</title><rect x="1188.40" y="926" width="0.46" height="15" fill="rgb(249,-48,-45)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (65 samples, 0.04%)</title><rect x="1188.40" y="910" width="0.45" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (60 samples, 0.04%)</title><rect x="1188.40" y="894" width="0.42" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>tr (114 samples, 0.07%)</title><rect x="1189.18" y="958" width="0.79" height="15" fill="rgb(215,74,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (107 samples, 0.06%)</title><rect x="1189.23" y="942" width="0.75" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>__dls3 (80 samples, 0.05%)</title><rect x="1189.23" y="926" width="0.56" height="15" fill="rgb(249,-48,-45)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (80 samples, 0.05%)</title><rect x="1189.23" y="910" width="0.56" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (65 samples, 0.04%)</title><rect x="1189.23" y="894" width="0.45" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<text x="10" y="1014" fill="#555">169284 samples</text>
+</svg>

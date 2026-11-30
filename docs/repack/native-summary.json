@@ -1,0 +1,54 @@
+{
+  "label": "native, local box, America/New_York",
+  "repo": "https://github.com/cloudflare/workerd",
+  "clone_mode": "full",
+  "shallow": "false",
+  "commits": 14291,
+  "head": "8035f89db59cc678e73b83fb547b8294e4cc204d 2026-11-29 15:04:21 -0800 Update README and CLI help for self-hosted Durable Objects (#8980)",
+  "clone_sec": 10,
+  "standard_sec": 2,
+  "standard_rc": 0,
+  "aggressive_sec": 140,
+  "aggressive_rc": 0,
+  "count_after_clone": {
+    "count": "0",
+    "size": "0 bytes",
+    "in-pack": "182787",
+    "packs": "1",
+    "size-pack": "99.15 MiB",
+    "prune-packable": "0",
+    "garbage": "0",
+    "size-garbage": "0 bytes"
+  },
+  "count_after_standard": {
+    "count": "0",
+    "size": "0 bytes",
+    "in-pack": "182787",
+    "packs": "1",
+    "size-pack": "99.08 MiB",
+    "prune-packable": "0",
+    "garbage": "0",
+    "size-garbage": "0 bytes"
+  },
+  "count_after_aggressive": {
+    "count": "0",
+    "size": "0 bytes",
+    "in-pack": "182787",
+    "packs": "1",
+    "size-pack": "48.97 MiB",
+    "prune-packable": "0",
+    "garbage": "0",
+    "size-garbage": "0 bytes"
+  },
+  "pack_settings": {
+    "pack.threads": 1,
+    "pack.windowMemory": "16m",
+    "pack.deltaCacheSize": "8m"
+  },
+  "times": {
+    "clone_start": "2026-11-30T11:41:37-05:00",
+    "clone_end": "2026-11-30T11:41:47-05:00",
+    "standard_end": "2026-11-30T11:41:49-05:00",
+    "aggressive_end": "2026-11-30T11:44:09-05:00"
+  }
+}

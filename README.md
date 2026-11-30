@@ -58,7 +58,7 @@ Cloudflare Workers and Durable Objects as a platform, and that is the only conne
   64 MiB). Failing that, the request answers 503. `Kernel.dispose()` frees a kernel's memory as soon as it stops.
 - **Swap** (`src/swap.ts`): every boot gets a 1 GiB `/data/swapfile` (fallocated, so it uses no rows until
   touched) with zswap (lz4, 10% pool) in front. That lets a 64-96 MiB guest run workloads that need more. Swap
-  I/O is ordinary data-disk I/O, so checkpoints and rollback cover it.
+  I/O is ordinary data-disk I/O, so checkpoints and rollback cover it. How it works: [docs/swap.md](docs/swap.md).
 - **CI** (`src/ci.ts`, `src/platform/`): a separate Worker, so CI objects never share an isolate with VMs. A run
   builds or reuses a golden disk (R2), assigns jobs to shards across location hints (heaviest first), runs short
   jobs with `/run/` and long ones with the job API, and retries infrastructure failures.
