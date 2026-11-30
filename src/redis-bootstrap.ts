@@ -41,6 +41,11 @@ if ! cli ping 2>/dev/null | grep -q PONG; then
   redis-server /data/redis/redis.conf
   wait_redis || { echo "redis failed"; tail -50 /data/redis/redis.log >> "$LOG"; }
 fi
+if [ -f /data/redis/appendfsync.mode ]; then
+  mode=$(cat /data/redis/appendfsync.mode)
+  cli CONFIG SET appendfsync "$mode" >/dev/null 2>&1 || true
+  echo "appendfsync $mode" >> "$LOG"
+fi
 echo "start.sh end uptime=$(cat /proc/uptime)" >> "$LOG"
 echo start_ok
 `;
@@ -57,7 +62,7 @@ export function redisConf(maxmemory: string, requirepass: string): string {
 		"dbfilename dump.rdb",
 		"appendonly yes",
 		"appendfilename \"appendonly.aof\"",
-		"appendfsync everysec",
+		"appendfsync no",
 		"save \"\"",
 		"protected-mode yes",
 		"timeout 0",
@@ -148,7 +153,7 @@ export async function bootstrapRedis(
 		`printf %s ${confB64} | base64 -d > /data/redis/redis.conf; ` +
 		`printf %s ${startB64} | base64 -d > /data/web/start.sh; chmod 755 /data/web/start.sh; ` +
 		(passB64 ? `printf %s ${passB64} | base64 -d > /data/redis/requirepass; chmod 600 /data/redis/requirepass; ` : "rm -f /data/redis/requirepass; ") +
-		"echo everysec > /data/redis/appendfsync.mode; redis-server --version; echo bootstrap_ok";
+		"echo no > /data/redis/appendfsync.mode; redis-server --version; echo bootstrap_ok";
 	const r = await vm.exec("/bin/sh", ["-c", script], { maxBuffer: 1 << 16 });
 	const out = ((r.stdout || "") + (r.stderr || "")).replace(opts.requirepass, "[redacted]");
 	if (r.exitCode !== 0 && !out.includes("bootstrap_ok")) {

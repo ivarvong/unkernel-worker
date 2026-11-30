@@ -1,6 +1,6 @@
 {
   "label": "production",
-  "started": "2026-11-29T21:56:52.479629-05:00",
+  "started": "2026-11-29T22:56:39.011932-05:00",
   "swap": {
     "update": {
       "ok": true,
@@ -10,7 +10,7 @@
     "after": {
       "id": "905665e8ad27446a9442fb8aba317684",
       "created_on": "2026-11-23T23:13:29.711036Z",
-      "modified_on": "2026-11-30T02:56:53.490127Z",
+      "modified_on": "2026-11-30T03:56:40.098673Z",
       "origin_worker_name": "unkernel-redis-poc",
       "origin_worker_status": "available",
       "protocol": "tcp/6379",
@@ -29,13 +29,13 @@
       "addrs": [
         "172.65.116.160"
       ],
-      "at": "2026-11-29T21:56:58.569677-05:00"
+      "at": "2026-11-29T22:56:44.968459-05:00"
     },
     "probes": [
       {
         "ip": "172.65.116.160",
         "ok": true,
-        "ms": 187.1,
+        "ms": 64.0,
         "stdout": "PONG",
         "stderr": "",
         "rc": 0
@@ -46,12 +46,12 @@
       "ok": true,
       "stdout": "NOAUTH Authentication required.",
       "stderr": "",
-      "ms": 166.6
+      "ms": 206.2
     },
     "stop_for_cold": {
       "ok": true,
       "status": 200,
-      "ms": 168.5,
+      "ms": 357.3,
       "body": {
         "ok": true,
         "stopped": true,
@@ -119,34 +119,80 @@
   },
   "benches": [
     {
-      "ok": false,
-      "wall_ms": 240006.2,
+      "ok": true,
+      "wall_ms": 23922.4,
       "c": 1,
       "P": 1,
-      "n": 20000,
+      "n": 2000,
       "tests": "set",
-      "rc": "timeout",
-      "error": "TimeoutExpired after 240s",
-      "rps": null,
-      "p50_ms": null,
-      "p99_ms": null
+      "rc": 0,
+      "raw_tail": " 12.711 milliseconds (cumulative count 1875)\n96.875% <= 13.543 milliseconds (cumulative count 1938)\n98.438% <= 17.023 milliseconds (cumulative count 1969)\n99.219% <= 21.583 milliseconds (cumulative count 1985)\n99.609% <= 28.975 milliseconds (cumulative count 1993)\n99.805% <= 31.183 milliseconds (cumulative count 1997)\n99.902% <= 190.975 milliseconds (cumulative count 1999)\n99.951% <= 229.247 milliseconds (cumulative count 2000)\n100.000% <= 229.247 milliseconds (cumulative count 2000)\n\nCumulative distribution of latencies:\n0.000% <= 0.103 milliseconds (cumulative count 0)\n0.050% <= 10.103 milliseconds (cumulative count 1)\n31.200% <= 11.103 milliseconds (cumulative count 624)\n85.650% <= 12.103 milliseconds (cumulative count 1713)\n95.600% <= 13.103 milliseconds (cumulative count 1912)\n97.300% <= 14.103 milliseconds (cumulative count 1946)\n98.000% <= 15.103 milliseconds (cumulative count 1960)\n98.150% <= 16.103 milliseconds (cumulative count 1963)\n98.450% <= 17.103 milliseconds (cumulative count 1969)\n98.550% <= 18.111 milliseconds (cumulative count 1971)\n98.650% <= 19.103 milliseconds (cumulative count 1973)\n98.850% <= 20.111 milliseconds (cumulative count 1977)\n99.150% <= 21.103 milliseconds (cumulative count 1983)\n99.300% <= 22.111 milliseconds (cumulative count 1986)\n99.400% <= 23.103 milliseconds (cumulative count 1988)\n99.450% <= 25.103 milliseconds (cumulative count 1989)\n99.650% <= 29.103 milliseconds (cumulative count 1993)\n99.700% <= 30.111 milliseconds (cumulative count 1994)\n99.800% <= 31.103 milliseconds (cumulative count 1996)\n99.850% <= 32.111 milliseconds (cumulative count 1997)\n99.900% <= 39.103 milliseconds (cumulative count 1998)\n99.950% <= 191.103 milliseconds (cumulative count 1999)\n100.000% <= 230.143 milliseconds (cumulative count 2000)\n\nSummary:\n  throughput summary: 84.35 requests per second\n  latency summary (msec):\n          avg       min       p50       p95       p99       max\n       11.841    10.088    11.351    12.871    20.527   229.247\n\n\n",
+      "pct_lines": [
+        "Latency by percentile distribution:",
+        "0.000% <= 10.095 milliseconds (cumulative count 1)",
+        "50.000% <= 11.351 milliseconds (cumulative count 1011)",
+        "75.000% <= 11.759 milliseconds (cumulative count 1503)",
+        "87.500% <= 12.239 milliseconds (cumulative count 1751)",
+        "93.750% <= 12.711 milliseconds (cumulative count 1875)",
+        "96.875% <= 13.543 milliseconds (cumulative count 1938)",
+        "98.438% <= 17.023 milliseconds (cumulative count 1969)",
+        "99.219% <= 21.583 milliseconds (cumulative count 1985)",
+        "99.609% <= 28.975 milliseconds (cumulative count 1993)",
+        "99.805% <= 31.183 milliseconds (cumulative count 1997)",
+        "99.902% <= 190.975 milliseconds (cumulative count 1999)",
+        "99.951% <= 229.247 milliseconds (cumulative count 2000)",
+        "100.000% <= 229.247 milliseconds (cumulative count 2000)",
+        "0.000% <= 0.103 milliseconds (cumulative count 0)",
+        "0.050% <= 10.103 milliseconds (cumulative count 1)",
+        "31.200% <= 11.103 milliseconds (cumulative count 624)",
+        "85.650% <= 12.103 milliseconds (cumulative count 1713)",
+        "95.600% <= 13.103 milliseconds (cumulative count 1912)",
+        "97.300% <= 14.103 milliseconds (cumulative count 1946)",
+        "98.000% <= 15.103 milliseconds (cumulative count 1960)",
+        "98.150% <= 16.103 milliseconds (cumulative count 1963)",
+        "98.450% <= 17.103 milliseconds (cumulative count 1969)",
+        "98.550% <= 18.111 milliseconds (cumulative count 1971)",
+        "98.650% <= 19.103 milliseconds (cumulative count 1973)",
+        "98.850% <= 20.111 milliseconds (cumulative count 1977)",
+        "99.150% <= 21.103 milliseconds (cumulative count 1983)",
+        "99.300% <= 22.111 milliseconds (cumulative count 1986)",
+        "99.400% <= 23.103 milliseconds (cumulative count 1988)",
+        "99.450% <= 25.103 milliseconds (cumulative count 1989)",
+        "99.650% <= 29.103 milliseconds (cumulative count 1993)",
+        "99.700% <= 30.111 milliseconds (cumulative count 1994)",
+        "99.800% <= 31.103 milliseconds (cumulative count 1996)",
+        "99.850% <= 32.111 milliseconds (cumulative count 1997)",
+        "99.900% <= 39.103 milliseconds (cumulative count 1998)",
+        "99.950% <= 191.103 milliseconds (cumulative count 1999)",
+        "100.000% <= 230.143 milliseconds (cumulative count 2000)",
+        "latency summary (msec):"
+      ],
+      "summary": "Summary:",
+      "rps": 84.35,
+      "p50_ms": 11.351,
+      "p99_ms": 20.527,
+      "retried_from": 20000,
+      "avg_ms": 11.841,
+      "min_ms": 10.088,
+      "p95_ms": 12.871,
+      "max_ms": 229.247
     },
     {
       "ok": false,
-      "wall_ms": 189003.4,
+      "wall_ms": 166002.7,
       "c": 1,
       "P": 1,
       "n": 20000,
       "tests": "get",
       "rc": "timeout",
-      "error": "TimeoutExpired after 189s",
+      "error": "TimeoutExpired after 166s",
       "rps": null,
       "p50_ms": null,
       "p99_ms": null
     },
     {
       "ok": false,
-      "wall_ms": 15002.7,
+      "wall_ms": 15002.5,
       "c": 1,
       "P": 16,
       "n": 20000,
@@ -167,7 +213,7 @@
     "app": {
       "id": "905665e8ad27446a9442fb8aba317684",
       "created_on": "2026-11-23T23:13:29.711036Z",
-      "modified_on": "2026-11-30T03:04:28.012659Z",
+      "modified_on": "2026-11-30T04:04:14.933312Z",
       "origin_worker_name": "ssh",
       "origin_worker_status": "available",
       "protocol": "tcp/22",
@@ -185,46 +231,46 @@
         "ip": "172.65.116.160",
         "port": 22,
         "banner": "",
-        "ms": 5.3,
+        "ms": 5.0,
         "status": "recv ConnectionResetError: [Errno 104] Connection reset by peer",
         "ok": false,
-        "at": "2026-11-29T22:04:29.136185-05:00"
-      },
-      {
-        "ip": "104.26.7.91",
-        "port": 22,
-        "banner": "",
-        "ms": 8009.8,
-        "status": "connect TimeoutError: timed out",
-        "ok": false,
-        "at": "2026-11-29T22:04:37.146292-05:00"
-      },
-      {
-        "ip": "172.67.69.42",
-        "port": 22,
-        "banner": "",
-        "ms": 8008.2,
-        "status": "connect TimeoutError: timed out",
-        "ok": false,
-        "at": "2026-11-29T22:04:45.154808-05:00"
+        "at": "2026-11-29T23:04:15.882778-05:00"
       },
       {
         "ip": "104.26.6.91",
         "port": 22,
         "banner": "",
-        "ms": 8006.5,
+        "ms": 8005.9,
         "status": "connect TimeoutError: timed out",
         "ok": false,
-        "at": "2026-11-29T22:04:53.161659-05:00"
+        "at": "2026-11-29T23:04:23.889048-05:00"
+      },
+      {
+        "ip": "172.67.69.42",
+        "port": 22,
+        "banner": "",
+        "ms": 8006.6,
+        "status": "connect TimeoutError: timed out",
+        "ok": false,
+        "at": "2026-11-29T23:04:31.896388-05:00"
+      },
+      {
+        "ip": "104.26.7.91",
+        "port": 22,
+        "banner": "",
+        "ms": 8008.1,
+        "status": "connect TimeoutError: timed out",
+        "ok": false,
+        "at": "2026-11-29T23:04:39.904874-05:00"
       },
       {
         "ip": "172.65.116.160",
         "port": 22,
         "banner": "SSH-2.0-sshw_0.1\r\n",
-        "ms": 33.1,
+        "ms": 26.7,
         "status": "ok",
         "ok": true,
-        "at": "2026-11-29T22:04:56.240835-05:00"
+        "at": "2026-11-29T23:04:42.969205-05:00"
       }
     ],
     "banner_ok": true,
@@ -243,7 +289,7 @@
   },
   "cold_ping": {
     "ok": true,
-    "ms": 494.4,
+    "ms": 296.5,
     "stdout": "PONG",
     "stderr": "",
     "rc": 0
@@ -251,13 +297,13 @@
   "connect_times_ms": {
     "n": 30,
     "pongs": 30,
-    "p50": 64.2,
-    "p90": 251.68,
-    "p99": 312.215,
-    "min": 59.2,
-    "max": 319.9,
-    "mean": 123.767
+    "p50": 63.55,
+    "p90": 220.32,
+    "p99": 254.02,
+    "min": 57.3,
+    "max": 260.4,
+    "mean": 100.29
   },
-  "window_s": 483.8,
-  "finished": "2026-11-29T22:04:56.241046-05:00"
+  "window_s": 484.0,
+  "finished": "2026-11-29T23:04:42.969400-05:00"
 }

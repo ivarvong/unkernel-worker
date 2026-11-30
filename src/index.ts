@@ -948,6 +948,11 @@ export class VM extends DurableObject {
 			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${Date.now() - t0}ms`);
 		} else {
 			trackFree(vm!);
+			// start.sh is skipped on RAM-snapshot resume (Redis is already in memory). Still
+			// apply /data/redis/appendfsync.mode so a snap taken under appendfsync always
+			// cannot pin SET at ~44 ms / ~23 req/s after resume.
+			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
+			log(`start.sh (resume): ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-200)}` : "timed out"} t=${Date.now() - t0}ms`);
 		}
 		const me = this.#web;
 		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
@@ -1083,22 +1088,122 @@ export class VM extends DurableObject {
 			}
 			throw new Error("redis reply timeout");
 		};
+		const tConn = Date.now();
 		try {
 			const pass = (this.env as Env).REDIS_REQUIREPASS;
+			const connectMs = tConn - t0;
+			let authMs = 0;
 			if (pass) {
 				await writer.write(encodeResp(["AUTH", pass]));
 				const auth = await readOne();
-				if (auth !== "OK") return { ok: false, error: "AUTH failed", ms: Date.now() - t0 };
+				authMs = Date.now() - tConn;
+				if (auth !== "OK") return { ok: false, error: "AUTH failed", ms: Date.now() - t0, connectMs, authMs };
 			}
+			const tCmd = Date.now();
 			await writer.write(encodeResp(args));
 			const reply = await readOne();
-			return { ok: true, reply, ms: Date.now() - t0 };
+			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs, cmdMs: Date.now() - tCmd };
 		} catch (e) {
 			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
 		} finally {
 			try { await writer.close(); } catch { /* ignore */ }
 			try { reader.releaseLock(); } catch { /* ignore */ }
 			try { await sock.close(); } catch { /* ignore */ }
+		}
+	}
+
+	/**
+	 * In-DO keepalive (and optional new-connection) Redis loop. No Spectrum.
+	 * Measures the vm.connect(6379) pump only. Never returns the password.
+	 */
+	async redisBench(opts: { n?: number; pipeline?: number; reuse?: boolean; cmd?: string } = {}): Promise<Record<string, unknown>> {
+		const n = Math.max(1, Math.min(20_000, Math.floor(Number(opts.n) || 1000)));
+		const pipeline = Math.max(1, Math.min(64, Math.floor(Number(opts.pipeline) || 1)));
+		const reuse = opts.reuse !== false;
+		const cmd = opts.cmd === "GET" ? "GET" : "SET";
+		const t0 = Date.now();
+		const vm = await this.#ensureWeb();
+		this.#webLast = Date.now();
+		this.#pulseOn();
+		this.#armKeep();
+		const pass = (this.env as Env).REDIS_REQUIREPASS;
+		const times: number[] = [];
+		const readOne = async (reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number): Promise<unknown> => {
+			let buf = new Uint8Array(0);
+			const deadline = Date.now() + timeoutMs;
+			while (Date.now() < deadline) {
+				const parsed = parseResp(buf);
+				if (parsed) return parsed[0];
+				const got = await reader.read();
+				if (got.done) throw new Error("redis closed");
+				if (got.value) {
+					const nb = new Uint8Array(buf.length + got.value.length);
+					nb.set(buf); nb.set(got.value, buf.length); buf = nb;
+				}
+			}
+			throw new Error("redis reply timeout");
+		};
+		const open = async () => {
+			const sock = await vm.connect(6379, { timeout: 30_000 });
+			const reader = sock.readable.getReader();
+			const writer = sock.writable.getWriter();
+			if (pass) {
+				await writer.write(encodeResp(["AUTH", pass]));
+				const auth = await readOne(reader, 30_000);
+				if (auth !== "OK") throw new Error("AUTH failed");
+			}
+			return { sock, reader, writer };
+		};
+		const close = async (s: { sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array> }) => {
+			try { await s.writer.close(); } catch { /* ignore */ }
+			try { s.reader.releaseLock(); } catch { /* ignore */ }
+			try { await s.sock.close(); } catch { /* ignore */ }
+		};
+		const pct = (xs: number[], p: number) => {
+			if (!xs.length) return null;
+			const s = [...xs].sort((a, b) => a - b);
+			const k = (p / 100) * (s.length - 1);
+			const lo = Math.floor(k), hi = Math.min(lo + 1, s.length - 1), f = k - lo;
+			return Math.round((s[lo] * (1 - f) + s[hi] * f) * 1000) / 1000;
+		};
+		this.#webInflight++;
+		try {
+			const tReady = Date.now();
+			let session = reuse ? await open() : undefined;
+			const connectAuthMs = Date.now() - tReady;
+			let i = 0;
+			const tLoop = Date.now();
+			while (i < n) {
+				const batch = Math.min(pipeline, n - i);
+				const t = performance.now();
+				if (!reuse) session = await open();
+				const { reader, writer } = session!;
+				for (let k = 0; k < batch; k++) {
+					const key = `b:${i + k}`;
+					await writer.write(cmd === "GET" ? encodeResp(["GET", key]) : encodeResp(["SET", key, "1"]));
+				}
+				for (let k = 0; k < batch; k++) await readOne(reader, 30_000);
+				times.push(performance.now() - t);
+				if (!reuse) { await close(session!); session = undefined; }
+				i += batch;
+			}
+			const loopMs = Date.now() - tLoop;
+			if (session) await close(session);
+			return {
+				ok: true, n, pipeline, reuse, cmd,
+				bootMs: tReady - t0, connectAuthMs, loopMs,
+				rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+				p50_ms: pct(times, 50), p99_ms: pct(times, 99),
+				min_ms: times.length ? Math.round(Math.min(...times) * 1000) / 1000 : null,
+				max_ms: times.length ? Math.round(Math.max(...times) * 1000) / 1000 : null,
+				batches: times.length,
+			};
+		} catch (e) {
+			return { ok: false, n, pipeline, reuse, cmd, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
+		} finally {
+			this.#webLast = Date.now();
+			this.#webInflight--;
+			this.#armKeep();
 		}
 	}
 
@@ -1524,7 +1629,7 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
-		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash))?$/.exec(url.pathname);
+		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench))?$/.exec(url.pathname);
 		if (rds) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
@@ -1562,6 +1667,16 @@ export default {
 				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 				if (b.mode !== "always" && b.mode !== "everysec" && b.mode !== "no") return new Response("mode: always|everysec|no\n", { status: 400 });
 				return Response.json(await stub.redisFsync(b.mode));
+			}
+			if (rds[2] === "bench" && req.method === "POST") {
+				let b: { n?: unknown; pipeline?: unknown; reuse?: unknown; cmd?: unknown } = {};
+				try { b = await req.json(); } catch { /* defaults */ }
+				return Response.json(await stub.redisBench({
+					n: typeof b.n === "number" ? b.n : undefined,
+					pipeline: typeof b.pipeline === "number" ? b.pipeline : undefined,
+					reuse: typeof b.reuse === "boolean" ? b.reuse : undefined,
+					cmd: typeof b.cmd === "string" ? b.cmd : undefined,
+				}));
 			}
 			if (rds[2] === "flood-crash" && req.method === "POST") {
 				let b: { n?: unknown; mode?: unknown; prefix?: unknown };

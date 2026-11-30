@@ -1,0 +1,30 @@
+{
+  "at": "2026-11-29 10:52:32 PM EST",
+  "finding": "appendfsync was always (in the RAM snapshot); that was the SET bottleneck",
+  "before": {
+    "appendfsync": "always",
+    "SET_c1_P1": {
+      "n": 2000,
+      "rps": 22.6,
+      "p50_ms": 44,
+      "p99_ms": 55.01
+    }
+  },
+  "after_CONFIG_SET_no": {
+    "appendfsync": "no",
+    "SET_c1_P1": {
+      "n": 2000,
+      "rps": 3372.7,
+      "p50_ms": 0,
+      "p99_ms": 1,
+      "wall_ms": 1658.1
+    },
+    "GET_c1_P1": {
+      "n": 2000,
+      "rps": 3913.9,
+      "p50_ms": 0,
+      "p99_ms": 1,
+      "wall_ms": 1229.4
+    }
+  }
+}

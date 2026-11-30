@@ -176,13 +176,28 @@ def main():
                         log(f"SKIP bench c={c} P={P} {tests}: restore deadline ({round(remain,1)}s left)")
                         continue
                     timeout = max(15, min(240, int(remain - RESTORE_MARGIN_S)))
-                    log(f"bench c={c} P={P} n=20000 {tests} start (timeout {timeout}s, used {round(used,1)}s)")
+                    n = 20_000
+                    log(f"bench c={c} P={P} n={n} {tests} start (timeout {timeout}s, used {round(used,1)}s)")
                     try:
-                        b = benchmark(target, 6379, tests, n=20_000, c=c, P=P, timeout=timeout)
+                        b = benchmark(target, 6379, tests, n=n, c=c, P=P, timeout=timeout)
                     except Exception as e:
-                        b = {"ok": False, "c": c, "P": P, "n": 20_000, "tests": tests, "error": type(e).__name__ + ": " + str(e)[:200]}
+                        b = {"ok": False, "c": c, "P": P, "n": n, "tests": tests, "error": type(e).__name__ + ": " + str(e)[:200]}
+                    # If 20k cannot finish, retry a smaller n so the matrix still produces numbers.
+                    if not b.get("ok") and (b.get("rc") == "timeout" or b.get("rps") is None):
+                        used = time.perf_counter() - t_window
+                        remain = RESTORE_DEADLINE_S - used
+                        if remain > RESTORE_MARGIN_S + 20:
+                            n2 = 2_000
+                            timeout2 = max(15, min(60, int(remain - RESTORE_MARGIN_S)))
+                            log(f"retry bench c={c} P={P} n={n2} {tests} (timeout {timeout2}s)")
+                            try:
+                                b2 = benchmark(target, 6379, tests, n=n2, c=c, P=P, timeout=timeout2)
+                            except Exception as e:
+                                b2 = {"ok": False, "c": c, "P": P, "n": n2, "tests": tests, "error": type(e).__name__ + ": " + str(e)[:200]}
+                            b2["retried_from"] = n
+                            b = b2
                     result["benches"].append(b)
-                    log(f"bench c={c} P={P} {tests} ok={b.get('ok')} rps={b.get('rps')} p50={b.get('p50_ms')} p99={b.get('p99_ms')} wall={b.get('wall_ms')}ms")
+                    log(f"bench c={c} P={P} n={b.get('n')} {tests} ok={b.get('ok')} rps={b.get('rps')} p50={b.get('p50_ms')} p99={b.get('p99_ms')} wall={b.get('wall_ms')}ms")
         result["swap"]["skipped_benches"] = skipped
         result["swap"]["window_s_before_restore"] = round(time.perf_counter()-t_window, 1)
     except Exception as e:

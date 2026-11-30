@@ -2,57 +2,47 @@
 
 Labeled **production**. Worker `unkernel-redis-poc` at `https://unkernel-redis-poc.ivar.workers.dev`. Guest Redis 8.8.0 in a 96 MiB unkernel, `maxmemory 64mb`, Durable Object `run-redis96`. Times are America/New_York (EST). No secret values.
 
-Versions: durability and restore fix `09e39658-711d-40cf-ad1b-c81669b25a63` (deployed ~9:41 PM EST); inbound TCP hop reverted to `pipeTo(stub.connect())` as `bb991d0d-bf96-419d-8482-bde61d9f0ea0` (deployed ~9:56 PM EST) after Socket-over-RPC reset connections. Earlier measurements in this file (HTTP warm latency, 10k snapshot vs AOF, first TCP window) were taken on `66cba65b-e9a1-4f04-a7df-549bfb43ad54`.
+Current Worker version: `63b80ace-d37a-4a86-a495-f2f4b1ad98e9` (in-DO bench + cmd timing). RAM snapshot gen 31 holds `appendfsync no`. SSH on softref.com was restored after every Spectrum window and verified by connecting to **172.65.116.160:22** (box stub DNS is wrong for names).
 
-## Compact production table (after the fix pass, 9:42–10:05 PM EST)
+## Compact production table (TCP throughput pass, 10:30–11:04 PM EST)
 
 | Test | Result |
 |---|---|
-| Mid-write crash, `appendfsync always`, n=20k issued, exact drain | acked **3000**, surviving **3000**, lost **0**, invariant surviving ≥ acked **holds**. writeMs 365, 11 flushes, lastFlushMs 30, dirty 14 / saving true at dispose (25 ms idle ended mid-flush). Boot **12,212 ms**, fresh PONG. First key present; last of the 20k not among the 3000 acked |
-| Mid-write crash, `appendfsync everysec`, n=20k issued | acked **20000**, surviving **15000**, lost **5000**. writeMs 2425 (~2.4 s, with 120 ms yields so the guest cron can run). Loss window ≈ **0.6 s** of writes, **≤ ~1 s**. Boot **12,377 ms**, fresh PONG |
-| Mid-write crash, `appendfsync no`, n=20k issued | acked **19000**. Redis **did not start** after dispose: AOF incr file `appendonly.aof.4.incr.aof` bad at offset **1,545,941** (corrupt tail **2,347** bytes). start.sh **145,267 ms** then “redis failed”; HTTP `/cmd` **1101**. After `redis-check-aof --fix` truncated that tail: surviving **7000** (`fno:0`…`fno:6999`). Honest: `no` is not durable and can refuse boot until `--fix` |
-| **100k RAM-snapshot resume** | Load 100k in **35,975 ms** (0 errors). Snap **1,201 ms** (45,026,786 B, 43 rows, gen 26). `POST /restore` **HTTP 200**, `restored: true`, **84 ms**. DBSIZE 100000, first/last keys + fresh-client PONG **ok**. No 1101 |
-| 100k AOF replay (earlier tonight, still valid) | Boot+PING **9,748 ms**, `fromSnapshot` false; all 100k + fresh client ok |
-| Public TCP, non-disruptive Spectrum option | **None.** Second Worker-origin TCP app still **11034** |
-| Public TCP — Socket-over-RPC hop (9:55:04–9:55:14 PM EST) | `stub.redisTcp(socket)` **failed**: `Connection reset by peer` in **33 ms**, no PONG. SSH restored in the same window (**11.8 s**), banner `SSH-2.0-sshw_0.1`. **Reverted** |
-| Public TCP — `pipeTo(stub.connect())` (window **483.8 s**, 9:56:53–10:04:56 PM EST) | Warm PONG **187.1 ms**. Unauthenticated PING: `NOAUTH Authentication required.` After `stop.sh+sync`, PONG **494.4 ms** (RAM-snapshot resume, **not** a full AOF cold boot; earlier AOF cold PONG was **10,198.7 ms**). New-connection PING n=30: p50 **64.2 ms**, p99 **312.2 ms**, min 59.2, max 319.9, 30/30 PONG |
-| `redis-benchmark` n=20,000, c=1/16/50 × P=1/16 × SET/GET | **No completed run.** Keepalive works (one guest pipe stayed open **188 s**). c=1 P=1 SET timed out at **240 s** (implies **< 83 req/s**); c=1 P=1 GET timed out at **189 s**; c=1 P=16 SET timed out at **15 s** (deadline). Remaining 9 combos skipped so SSH could be restored |
-| SSH restore | Spectrum app restored to `ssh.softref.com` tcp/22 → worker `ssh`. Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160 in 33.1 ms at **10:04:56 PM EST** (brief misses, including apex IPs, then ok). App matched backup |
+| HTTP `/cmd` SET n=30 (new connection + AUTH each time) | wall p50 **204 ms**, in-DO `cmdMs` p50 **45 ms** while Redis had `appendfsync always` |
+| In-DO keepalive loop, `appendfsync always` (was the live RAM snapshot) | SET n=2000 P=1: **22.6 req/s**, p50 **44 ms**, p99 55 ms. GET n=2000 P=1: **5,797 req/s**, p50 0–1 ms |
+| In-DO keepalive loop, after `CONFIG SET appendfsync no` | SET n=2000 P=1: **3,372.7 req/s**, p50 0 ms, p99 1 ms. GET n=2000 P=1: **3,913.9 req/s**, p50 0 ms, p99 1 ms |
+| Public TCP, connect PING n=30 | p50 **63.55 ms**, p99 **254.0 ms**, 30/30 PONG (new-connection cost, similar to before) |
+| Public TCP, warm / snapshot-resume PONG | warm **64.0 ms**; after `stop.sh+sync` **296.5 ms** (RAM snapshot resume, not AOF cold) |
+| Public TCP `redis-benchmark` c=1 P=1 SET | n=20,000 timed out at 240 s (same ceiling as before). n=2,000 **completed**: **84.35 req/s**, p50 **11.351 ms**, p95 12.871, p99 **20.527 ms**, avg 11.841, min 10.088, max 229.247 (wall 23,922 ms) |
+| Public TCP `redis-benchmark` other combos | c=1 P=1 GET n=20,000 timed out at 166 s; c=1 P=16 SET n=20,000 timed out at 15 s (restore deadline). Remaining 9 combos skipped so SSH could be restored |
+| SSH restore | `ssh.softref.com` tcp/22 → worker `ssh`. Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160:22 at **11:04:42 PM EST** (26.7 ms after a brief miss). App matched backup |
 
-Earlier 10k snapshot vs AOF and HTTP warm latency numbers are unchanged and remain in the prior table in git (`out/prod` artifacts `03-warm-latency.json`, `08-snap-aof-*.json`).
-
-## Changes (evidence → change → before/after → kept or reverted)
+## Changes (evidence → change → before/after → kept)
 
 | Evidence | Change | Before → after | Kept? |
 |---|---|---|---|
-| `always` surviving (1,957) > acked (404): 80 ms drain under-counted in-flight `+OK`. Existing guest fsync → `OP_FLUSH` → `SqlStore.save` → `storage.sync` already waits; write-through would destroy throughput | Deleted the 80 ms drain and close-before-crash. Exact ack drain (idle after last byte, single-flight reader). Crash (`dispose`) before closing the socket. Flush/dirty counters only | `always` 404/1,957 → **3000/3000, lost 0**. Drain stopped at 3000 because 25 ms idle < lastFlushMs 30 | **Kept**. No write-through layer added |
-| `everysec`/`no` lost every acked write in a ~1.1 s flood with no yields (guest cron never ran; acked data sat in page cache / dirty blocks) | 120 ms yield after each 1000-key chunk for `everysec` and `no` (~2.4 s flood) | `everysec` 15,109/0 → **20,000/15,000**, loss ≈ 0.6 s ≤ ~1 s. `no` 14,600/0 → **19,000 acked**; Redis refused to start until AOF `--fix`, then **7,000** survived | **Kept** the yields. `no` loss + corrupt tail reported honestly; no auto-`--fix` added to start.sh |
-| 100k `POST /restore` HTTP 1101: `redisRestore` called `#webStop("restore")` / `stop.sh` on a kernel already stopped by `hold=stop` | Deleted that stop.sh on restore. If `#webInflight>0` return busy; else clear `#web`, dispose, `#ensureWeb`. Errors return JSON instead of a raw 1101 | 100k snap then **HTTP 1101** → snap 1,201 ms, restore **HTTP 200 / 84 ms**, all 100k keys + fresh PONG | **Kept** |
-| TCP c=1 P=1 < 83 req/s while connect+PING is ~68 ms. Hypothesis: Worker `pipeTo(stub.connect())` is an extra per-chunk hop | Replaced with `stub.redisTcp(socket)` (pass the inbound Socket over DO RPC) | Spectrum probe: **Connection reset by peer, 33 ms**, no Redis PONG | **Reverted**. Socket-as-RPC is not a working inbound path |
-| After revert, same Spectrum window on the known pipe hop | No further TCP path change | Warm PONG 187 ms; connect p50 **64.2 ms**; keepalive confirmed; **redis-benchmark n=20k still does not finish** (< 83 req/s on a live pipe). SSH restored | Pipe hop **kept** as the working path. Throughput on that path is **unfixed** |
+| In-DO SET p50 44 ms / 22.6 req/s vs GET 5,797 req/s. `CONFIG GET appendfsync` was **`always`** (left in the RAM snapshot by earlier fsync tests), so every SET fsynced through kwblk to SQLite (~30–45 ms) | `CONFIG SET appendfsync no`, wrote the mode file, took RAM snapshot gen 31. Product is Redis in a DO with RAM + snapshot on stop/resume, not per-write AOF durability | In-DO SET **22.6 → 3,372.7 req/s**. Public TCP c=1 P=1 SET: n=20k still times out at 240 s; n=2,000 finished at **84.35 req/s**, p50 **11.351 ms** | **Kept** (`no` in snap gen 31 + mode file). Default `appendfsync no` and apply-on-resume via start.sh are in the worktree (not in the version that ran this window) |
+| Passing the password as `redis-benchmark -a <pass>` shows up in `pgrep` | Local AUTH-injecting proxy; `redis-benchmark` talks to 127.0.0.1 with no `-a`. `-x`/`-a` orders either used the literal `-x` as the password (WRONGPASS) or failed CLI parse | Two short Spectrum windows produced no bench numbers; the third window produced the table above. Password not in argv or artifacts | **Kept** the proxy |
+| Worker `pipeTo(stub.connect())` hop vs in-DO pump | No hop change in this pass (Socket-as-RPC was already reverted). After removing per-SET fsync, public c=1 P=1 is still ~11 ms / ~84 req/s vs ~0.3 ms / 3.4k req/s in-DO | Remaining public-TCP gap is the Worker↔DO byte hop (~11 ms p50), not guest Redis | Hop unchanged. Throughput on the public path is **improved for SET vs `always`, but n=20k at c=1 P=1 still does not finish in 240 s** |
 
-Keepalive / idle snapshot / AOF / web-console machinery was **not** deleted. Durability and snapshot tests still depend on the web-kernel lifecycle; the TCP tests did not prove those layers unnecessary.
+## Where the per-request time went
 
-## Mid-write durability (detail)
+Measured first, no Spectrum:
 
-Strongest crash used: `dispose` of the web kernel with **no `stop.sh`, no `sync`, no RAM snapshot**. Snapshots were dropped first so resume could only be AOF. `acked` is now the number of complete `+OK` replies read until the socket went idle (25 ms after the last byte). For `always`, that idle is shorter than a ~30 ms SQLite flush, so only 3,000 of 20,000 issued writes had been acknowledged when we crashed; every one of those 3,000 survived.
+1. HTTP `/cmd` opens a new `vm.connect` + AUTH for every command. Wall p50 is ~150–200 ms (workers.dev RTT). While `appendfsync always` was on, the SET itself was **45 ms** inside the DO.
+2. An in-DO keepalive loop (one `vm.connect`, many SET/GET) isolates the guest pump. GET was already thousands of req/s. SET was **44 ms** until `appendfsync` was flipped to `no`, then **sub-millisecond** (3.4k req/s).
+3. Public TCP keepalive (Spectrum → Worker `connect()` → `pipeTo(stub.connect())` → DO `connect()` → `vm.connect(6379)`) after that fix: SET p50 **11.351 ms** (**84.35 req/s**). Connect+PING p50 stays **~64 ms** (new connection, not the keepalive path).
 
-`everysec` needed yields so the guest clock could advance and the Redis cron could fsync. Of 20,000 acked writes in 2,425 ms, 15,000 survived (last ~5,000 / ~0.6 s lost).
+So the 22 req/s SET ceiling was per-write AOF fsync. The remaining public ~84 req/s ceiling is the extra Worker↔DO pipe hop (about 11 ms each command). n=20,000 at 84 req/s needs ~237 s, which is why the 240 s budget still times out.
 
-`no` flushed only when the block layer happened to (3 flushes, maxDirty 96). 19,000 writes were acked. The incremental AOF tail was truncated mid-record. Redis 8.8.0 refused to load it (`Bad file format` at offset 1,545,941). After `sudo redis-check-aof --fix` on the manifest, the tail shrank by 2,347 bytes and DBSIZE was 7,000. That is what was already durable on disk, not a repair of lost acks.
+## Public TCP windows (all restored SSH)
 
-## 100k snapshot restore (detail)
+softref.com (Pro) still has only one Worker-origin Spectrum TCP slot (11034). Each swap used `secrets/ssh-spectrum-backup.json` (not committed) and restored in a `finally`. Banner checks used **172.65.116.160:22** directly.
 
-Load was in-guest `redis-cli --pipe` (100,000 replies, 0 errors). Values equal the key names. `POST /snapshot {"hold":"stop"}` then `POST /restore`. A **new HTTP `/cmd`** after restore was the fresh client (DBSIZE, GET first/last, PING). Resume from the RAM snapshot was **84 ms** versus **9,748 ms** AOF boot at the same size (the AOF figure is from the earlier pass tonight).
-
-## Public TCP (detail)
-
-softref.com (Pro) already uses its one Worker-origin Spectrum TCP slot for SSH. A second app is not allowed (11034). Each swap used backup `secrets/ssh-spectrum-backup.json` (not committed). Restore runs in a `finally` with an 8-minute deadline and was verified after both windows.
-
-The Socket-over-RPC attempt was deployed only on this Worker, failed immediately, and was reverted before the second window. The working path remains Worker `connect()` → `pipeTo(stub.connect())` → DO `connect()` → `vm.connect(6379)`. Observability during the 240 s SET / 189 s GET timeouts showed a single guest pipe staying open for the life of the client (`[tcp] VM.connect pipes done in 188453ms` when the GET client timed out), so the < 83 req/s figure is per-command time on a keepalive connection, not connect/AUTH per request. Connect+PING p50 ~64 ms is still a new-connection cost.
-
-DoH must be used from this box (stub DNS is not the public Internet). `redis-benchmark` needs `-a`; argv is never recorded.
+- 10:53:10–10:53:51 PM EST (41.3 s): `redis-benchmark -a -x` AUTH'd as the literal string `-x` (**WRONGPASS**). SSH restored, banner ok.
+- 10:54:44–10:55:21 PM EST (38.0 s): `-x -a` failed CLI parse (help text, ~3 ms). SSH restored, banner ok.
+- 10:56:39–11:04:42 PM EST (484.0 s): local AUTH proxy; password never in argv. Numbers in the table above. SSH restored, banner ok at 11:04:42 PM EST.
 
 ## Artifacts (no secrets)
 
-`out/prod/10-durability-always.json`, `10-durability-everysec.json`, `10-durability-no.json`, `10-durability-no-after-fix.json`, `10-no-boot-logs.json`, `10-no-aof-fix.json`, `10-restore-100k.json`, `10-fix-verify.json`, `11-tcp-socket-rpc-fail.json`, `06-tcp-spectrum.json`, this file. Earlier `08-*` / `09-*` / warm-latency artifacts are unchanged.
+`out/prod/12-in-do-bench.json`, `12-in-do-bench-after-no.json`, `12-tcp-before-appendfsync-fix.json`, `13-tcp-wrongpass-x-order.json`, `14-tcp-xa-usage.json`, `06-tcp-spectrum.json`, this file.

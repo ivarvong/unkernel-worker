@@ -4,6 +4,7 @@ from __future__ import annotations
 import json, os, socket, ssl, subprocess, time, urllib.request, statistics
 from datetime import datetime
 from pathlib import Path
+import prod_tcp_auth_proxy  # AUTH locally so redis-benchmark argv has no password
 
 DOH = "https://1.1.1.1/dns-query"
 OUT = Path("/workspace/unkernel-redis-poc/out/prod")
@@ -126,17 +127,16 @@ def parse_benchmark(text: str) -> dict:
     return out
 
 def benchmark(ip: str, port: int, tests: str, n: int, c: int, P: int, timeout=300) -> dict:
-    cmd = ["redis-benchmark", "-h", ip, "-p", str(port), "--no-auth-warning",
-           "-t", tests, "-n", str(n), "-c", str(c), "-P", str(P), "-q"]
-    # -q is quiet but still prints rps. Without --csv we get "SET: 1234.00 requests per second"
-    # Need percentiles: drop -q and use --precision, or use -q still and lose p50?
-    # redis-benchmark 8 supports --percentile
-    # -a is required (REDISCLI_AUTH is a redis-cli-only env). Do not log argv.
-    auth = os.environ.get("REDISCLI_AUTH") or ""
-    cmd = ["redis-benchmark", "-h", ip, "-p", str(port), "-a", auth,
+    # AUTH is done by a local proxy so redis-benchmark argv never contains a password (pgrep).
+    passwd = os.environ.get("REDISCLI_AUTH") or ""
+    proxy = None
+    bench_ip, bench_port = ip, port
+    if passwd:
+        proxy, bench_port = prod_tcp_auth_proxy.start(ip, port, passwd)
+        bench_ip = "127.0.0.1"
+    cmd = ["redis-benchmark", "-h", bench_ip, "-p", str(bench_port),
            "-t", tests, "-n", str(n), "-c", str(c), "-P", str(P)]
     t0 = time.perf_counter()
-    passwd = os.environ.get("REDISCLI_AUTH","") or ""
     def scrub(s: str) -> str:
         return s.replace(passwd, "[redacted]") if passwd else s
     try:
@@ -148,6 +148,10 @@ def benchmark(ip: str, port: int, tests: str, n: int, c: int, P: int, timeout=30
     except subprocess.TimeoutExpired:
         ms = (time.perf_counter()-t0)*1000
         return {"ok": False, "wall_ms": round(ms,1), "c": c, "P": P, "n": n, "tests": tests, "rc": "timeout", "error": f"TimeoutExpired after {timeout}s", "rps": None, "p50_ms": None, "p99_ms": None}
+    finally:
+        if proxy is not None:
+            try: proxy.close()
+            except Exception: pass
 
 if __name__ == "__main__":
     import sys

@@ -5,19 +5,18 @@ Redis 8.8.0 inside a Linux guest (WASM kernel) in a Cloudflare Durable Object.
 **Production** Worker: `unkernel-redis-poc` at https://unkernel-redis-poc.ivar.workers.dev  
 Guest 96 MiB, `maxmemory 64mb`, DO `run-redis96`. HTTP JSON (`POST /vm/redis96/redis/cmd`) and a browser terminal (`/?vm=redis96`) are live. Public inbound Redis TCP needs the zone’s one Worker-origin Spectrum slot (see below). Ports **8787** and **8788** and the `unkernel` Worker are not touched.
 
-Measured production numbers, including failures, are in [`out/prod/REPORT.md`](out/prod/REPORT.md). Compact table after the fix pass (29 Nov 2026, America/New_York):
+Measured production numbers, including failures, are in [`out/prod/REPORT.md`](out/prod/REPORT.md). Compact table after the TCP-throughput pass (29 Nov 2026, America/New_York):
 
 | Test | Production result |
 |---|---|
-| HTTP warm SET / GET (n=100) | SET p50 68.8 ms p99 151.0 ms, 15.28/s; GET p50 68.3 ms p99 134.0 ms (unchanged from earlier tonight) |
-| 10k RAM-snapshot resume / AOF | Snap 692 ms (34.5 MB), restore 237 ms; AOF boot 2,356 ms; keys + fresh client ok (earlier tonight) |
-| 100k RAM-snapshot resume | Load 35,975 ms; snap 1,201 ms (45.0 MB, gen 26); **`POST /restore` HTTP 200, 84 ms, restored: true**; all 100k keys + fresh PONG. (Earlier 1101 is fixed.) |
-| 100k AOF replay | Boot+PING 9,748 ms, `fromSnapshot` false; keys + fresh client ok |
-| 1M keys | **Skipped** — 100k used ~7.0 MiB; 10× projects ~70 MiB, over the 64 MB cap |
-| Mid-write crash (20k issued, dispose, no sync, exact acks) | `always`: acked 3000 / surviving 3000 / lost 0. `everysec`: acked 20,000 / surviving 15,000 / lost 5,000 (≈0.6 s, ≤1 s). `no`: acked 19,000; Redis refused to start (corrupt AOF tail 2,347 B); after `redis-check-aof --fix`, surviving 7,000 |
-| Public TCP (two reversible Spectrum swaps; SSH restored both times) | Socket-over-RPC hop **reset in 33 ms** (reverted). Working path: warm PONG 187.1 ms; snapshot-resume PONG 494.4 ms (AOF cold remains 10,198.7 ms); connect PING n=30 p50 64.2 ms p99 312.2 ms; unauth `NOAUTH`. **`redis-benchmark` n=20k still does not finish** (c=1 P=1 SET timed out at 240 s, &lt;83 req/s on a keepalive pipe). Banner `SSH-2.0-sshw_0.1` at 10:04:56 PM EST |
+| In-DO keepalive SET/GET n=2000 P=1, `appendfsync always` (the live RAM snapshot) | SET **22.6 req/s**, p50 44 ms; GET **5,797 req/s** |
+| In-DO keepalive SET/GET n=2000 P=1, after `appendfsync no` | SET **3,372.7 req/s**, p50 0–1 ms; GET **3,913.9 req/s** |
+| Public TCP connect PING n=30 | p50 **63.55 ms**, p99 254 ms, 30/30 PONG |
+| Public TCP `redis-benchmark` c=1 P=1 SET | n=20,000 timed out at 240 s. n=2,000 **completed: 84.35 req/s**, p50 **11.351 ms**, p99 **20.527 ms**. Remaining public cost is the Worker↔DO hop (~11 ms), not guest Redis |
+| Other public TCP combos in the same window | c=1 P=1 GET n=20k timed out at 166 s; c=1 P=16 SET n=20k timed out at 15 s (SSH restore deadline). 9 combos skipped |
+| SSH restore | Banner **`SSH-2.0-sshw_0.1`** on 172.65.116.160:22 at 11:04:42 PM EST |
 
-A README-sized evidence table (change, before/after, kept or reverted) is in `out/prod/REPORT.md`.
+A README-sized evidence table (change, before/after, kept) is in `out/prod/REPORT.md`.
 
 The terminal attaches to the **same 96 MiB web kernel** as Redis. Two 96 MiB kernels cannot coexist in the 110 MiB isolate budget. `/?vm=redis96` is kept across the one-time sign-in redirect.
 
@@ -98,7 +97,8 @@ Production mid-write numbers (DO `dispose`, no sync) are in the table at the top
 ## Honest limitations
 
 - **Public TCP shares one Spectrum slot** with `ssh.softref.com` tcp/22 on the only Pro zone. Creating a second Worker-origin TCP app returns **11034**. Real TCP benches require a time-boxed reversible swap; SSH is restored afterward and was verified (`SSH-2.0-sshw_0.1`).
-- **`redis-benchmark` n=20k did not complete** in a &lt;10 minute Spectrum window at c=1. Keepalive works (one pipe stayed open 188 s) but throughput is still **&lt; 83 req/s**. New-connection PING is ~64 ms (similar to HTTP `/cmd`). Passing the inbound Socket to the DO over RPC reset Spectrum connections in 33 ms and was reverted; the working path is still Worker `pipeTo(stub.connect())`.
+- **`redis-benchmark` n=20k at c=1 P=1 SET still does not finish in 240 s.** After flipping leftover `appendfsync always` to `no`, in-DO SET went from 22.6 to 3,373 req/s, and public TCP c=1 P=1 SET n=2,000 completed at **84.35 req/s** (p50 11.35 ms). n=20k at that rate needs ~237 s, so the 240 s budget still times out. The remaining ~11 ms is the Worker `pipeTo(stub.connect())` hop, not guest Redis. New-connection PING is still ~64 ms. Socket-as-RPC was already reverted.
+- A RAM snapshot taken under **`appendfsync always`** pins every SET to a SQLite fsync (~44 ms). The product default is now `appendfsync no` (RAM + snapshot on stop/resume). start.sh applies the mode file on cold boot and on snapshot resume.
 - **`POST /vm/redis96/redis/restore` no longer returns 1101** after a `hold=stop` 100k snapshot (HTTP 200, 84 ms, data + fresh client verified). The earlier 1101 was `#webStop`/`stop.sh` on an already-stopped kernel; that call was deleted.
 - **TCP AUTH is required in production** (`requirepass`). Local miniflare originally had no TCP auth; the guest still uses `/data/redis/requirepass`.
 - **`appendfsync no` plus an abrupt DO dispose** can leave a truncated Redis 8 multi-part AOF that refuses to start until `redis-check-aof --fix`. That is expected for `no`, not a durable mode.
