@@ -6,6 +6,9 @@ node_modules/
 src/unkernel.wasm
 src/unkernel.wasm.part
 
+src/unkernel.wasm.orig
+src/unkernel.wasm.patched
+
 # hillclimb local state (not results JSON)
 hillclimb/state/
 hillclimb/logs/
@@ -37,3 +40,13 @@ hillclimb/out/wasm-func-names.json
 secrets/
 tokens.env
 out/
+
+# wp / kotel local dev state
+dev/.cloudflare/
+dev/.wrangler/
+dev/.dev.vars
+dev/registry/
+dev/dev.pid
+dev/port
+dev/dev.log
+scripts/__pycache__/
