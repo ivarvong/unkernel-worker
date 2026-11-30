@@ -1,0 +1,75 @@
+{
+  "pre": {
+    "ok": true,
+    "http_status": 200,
+    "ms": 427.6,
+    "body": {
+      "web": false,
+      "fromSnapshot": false,
+      "inflight": 0,
+      "idleMs": null,
+      "stopping": false,
+      "snapshot": {
+        "rows": 0,
+        "gen": null,
+        "bytes": 0
+      }
+    },
+    "cf_ray": "a62613759bd1d663-IAD",
+    "at": "2026-11-29T20:28:33.356745-05:00"
+  },
+  "cold_ping": {
+    "ok": true,
+    "http_status": 200,
+    "ms": 20586.1,
+    "body": {
+      "ok": true,
+      "reply": "PONG",
+      "ms": 18800
+    },
+    "cf_ray": "a62613785c4f2d20-IAD",
+    "at": "2026-11-29T20:28:53.943091-05:00"
+  },
+  "retry_ping": null,
+  "polls": [
+    {
+      "ok": true,
+      "http_status": 200,
+      "ms": 427.6,
+      "body": {
+        "web": false,
+        "fromSnapshot": false,
+        "inflight": 0,
+        "idleMs": null,
+        "stopping": false,
+        "snapshot": {
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "cf_ray": "a62613759bd1d663-IAD",
+      "at": "2026-11-29T20:28:33.356745-05:00"
+    },
+    {
+      "ok": true,
+      "http_status": 200,
+      "ms": 348.4,
+      "body": {
+        "web": true,
+        "fromSnapshot": false,
+        "inflight": 0,
+        "idleMs": 19620,
+        "stopping": false,
+        "snapshot": {
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "cf_ray": "a62613f91c8ba153-IAD",
+      "at": "2026-11-29T20:28:54.291761-05:00"
+    }
+  ],
+  "endpoint": "https://unkernel-redis-poc.ivar.workers.dev"
+}

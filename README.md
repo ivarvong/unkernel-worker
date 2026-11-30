@@ -1,3 +1,5 @@
+Redis-as-a-service PoC (branch `poc-redis`): see [docs/redis-poc.md](docs/redis-poc.md) and the production report [docs/redis-prod-REPORT.md](docs/redis-prod-REPORT.md).
+
 # unkernel-worker
 
 Linux running inside a Durable Object. unkernel-worker hosts [unkernel](https://github.com/pithings/unkernel), a

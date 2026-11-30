@@ -1,0 +1,248 @@
+{
+  "label": "production",
+  "started": "2026-11-29T21:21:44.560258-05:00",
+  "swap": {
+    "update": {
+      "ok": true,
+      "rc": 0
+    },
+    "update_err": "",
+    "after": {
+      "id": "905665e8ad27446a9442fb8aba317684",
+      "created_on": "2026-11-23T23:13:29.711036Z",
+      "modified_on": "2026-11-30T02:21:45.686667Z",
+      "origin_worker_name": "unkernel-redis-poc",
+      "origin_worker_status": "available",
+      "protocol": "tcp/6379",
+      "dns": {
+        "type": "CNAME",
+        "name": "redis.softref.com"
+      },
+      "traffic_type": "worker",
+      "origin_worker_id": "846dd316bcae4ac1ba64fa85c99aa552"
+    },
+    "dns": {
+      "cname": [
+        "05d9d9761b8f4b63890973560561cebf.pacloudflare.com.",
+        "05d9d9761b8f4b63890973560561cebf.pacloudflare.com."
+      ],
+      "addrs": [
+        "172.65.116.160"
+      ],
+      "at": "2026-11-29T21:21:50.876871-05:00"
+    },
+    "probes": [
+      {
+        "ip": "172.65.116.160",
+        "ok": true,
+        "ms": 68.5,
+        "stdout": "PONG",
+        "stderr": "",
+        "rc": 0
+      }
+    ],
+    "target_ip": "172.65.116.160",
+    "ping_without_auth": {
+      "ok": true,
+      "stdout": "NOAUTH Authentication required.",
+      "stderr": "",
+      "ms": 51.5
+    },
+    "stop_for_cold": {
+      "ok": true,
+      "status": 200,
+      "ms": 321.7,
+      "body": {
+        "ok": true,
+        "stopped": true,
+        "mode": "stop.sh+sync",
+        "droppedSnapshot": false
+      }
+    },
+    "skipped_benches": [
+      {
+        "c": 1,
+        "P": 16,
+        "tests": "get",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 16,
+        "P": 1,
+        "tests": "set",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 16,
+        "P": 1,
+        "tests": "get",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 16,
+        "P": 16,
+        "tests": "set",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 16,
+        "P": 16,
+        "tests": "get",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 50,
+        "P": 1,
+        "tests": "set",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 50,
+        "P": 1,
+        "tests": "get",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 50,
+        "P": 16,
+        "tests": "set",
+        "reason": "deadline; 25.7s left"
+      },
+      {
+        "c": 50,
+        "P": 16,
+        "tests": "get",
+        "reason": "deadline; 25.7s left"
+      }
+    ],
+    "window_s_before_restore": 454.3
+  },
+  "benches": [
+    {
+      "ok": false,
+      "c": 1,
+      "P": 1,
+      "n": 20000,
+      "tests": "set",
+      "error": "TimeoutExpired: Command '['redis-benchmark', '-h', '172.65.116.160', '-p', '6379', '-a', '[redacted]', '-t', 'set', '-n', '20000', '-c', '1', '-P', '1']' timed out after 240 seconds"
+    },
+    {
+      "ok": false,
+      "c": 1,
+      "P": 1,
+      "n": 20000,
+      "tests": "get",
+      "error": "TimeoutExpired: Command '['redis-benchmark', '-h', '172.65.116.160', '-p', '6379', '-a', '[redacted]', '-t', 'get', '-n', '20000', '-c', '1', '-P', '1']' timed out after 179 seconds"
+    },
+    {
+      "ok": false,
+      "c": 1,
+      "P": 16,
+      "n": 20000,
+      "tests": "set",
+      "error": "TimeoutExpired: Command '['redis-benchmark', '-h', '172.65.116.160', '-p', '6379', '-a', '[redacted]', '-t', 'set', '-n', '20000', '-c', '1', '-P', '16']' timed out after 15 seconds"
+    }
+  ],
+  "restore": {
+    "update": {
+      "ok": true,
+      "rc": 0
+    },
+    "update_err": "",
+    "app": {
+      "id": "905665e8ad27446a9442fb8aba317684",
+      "created_on": "2026-11-23T23:13:29.711036Z",
+      "modified_on": "2026-11-30T02:29:19.619982Z",
+      "origin_worker_name": "ssh",
+      "origin_worker_status": "available",
+      "protocol": "tcp/22",
+      "dns": {
+        "type": "CNAME",
+        "name": "ssh.softref.com"
+      },
+      "traffic_type": "worker",
+      "origin_worker_id": "4d55bed42c7f46a1bc9e51bf870ec278"
+    }
+  },
+  "verify": {
+    "banners": [
+      {
+        "ip": "172.65.116.160",
+        "port": 22,
+        "banner": "",
+        "ms": 7.2,
+        "status": "recv ConnectionResetError: [Errno 104] Connection reset by peer",
+        "ok": false,
+        "at": "2026-11-29T21:29:20.610955-05:00"
+      },
+      {
+        "ip": "172.67.69.42",
+        "port": 22,
+        "banner": "",
+        "ms": 8006.7,
+        "status": "connect TimeoutError: timed out",
+        "ok": false,
+        "at": "2026-11-29T21:29:28.617841-05:00"
+      },
+      {
+        "ip": "104.26.7.91",
+        "port": 22,
+        "banner": "",
+        "ms": 8008.1,
+        "status": "connect TimeoutError: timed out",
+        "ok": false,
+        "at": "2026-11-29T21:29:36.626245-05:00"
+      },
+      {
+        "ip": "104.26.6.91",
+        "port": 22,
+        "banner": "",
+        "ms": 8007.1,
+        "status": "connect TimeoutError: timed out",
+        "ok": false,
+        "at": "2026-11-29T21:29:44.633665-05:00"
+      },
+      {
+        "ip": "172.65.116.160",
+        "port": 22,
+        "banner": "SSH-2.0-sshw_0.1\r\n",
+        "ms": 24.6,
+        "status": "ok",
+        "ok": true,
+        "at": "2026-11-29T21:29:47.796390-05:00"
+      }
+    ],
+    "banner_ok": true,
+    "app_matches_backup": true
+  },
+  "before": {
+    "id": "905665e8ad27446a9442fb8aba317684",
+    "protocol": "tcp/22",
+    "dns": {
+      "type": "CNAME",
+      "name": "ssh.softref.com"
+    },
+    "traffic_type": "worker",
+    "origin_worker_id": "4d55bed42c7f46a1bc9e51bf870ec278",
+    "origin_worker_name": "ssh"
+  },
+  "cold_ping": {
+    "ok": true,
+    "ms": 10198.7,
+    "stdout": "PONG",
+    "stderr": "",
+    "rc": 0
+  },
+  "connect_times_ms": {
+    "n": 30,
+    "pongs": 30,
+    "p50": 68.25,
+    "p90": 230.33,
+    "p99": 257.056,
+    "min": 57.4,
+    "max": 258.1,
+    "mean": 112.403
+  },
+  "window_s": 483.2,
+  "finished": "2026-11-29T21:29:47.796584-05:00"
+}

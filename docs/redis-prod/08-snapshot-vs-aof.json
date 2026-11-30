@@ -1,0 +1,670 @@
+{
+  "label": "production",
+  "started": "2026-11-29 09:13:53 PM EST",
+  "one_million_decision": {
+    "attempt": false,
+    "reason": "projected 73288620 bytes would exceed 64mb cap (100k used_memory=7328862)"
+  },
+  "results": [
+    {
+      "n": 10000,
+      "prefix": "s10000:",
+      "started": "2026-11-29 09:13:54 PM EST",
+      "preflight": {
+        "before": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        },
+        "action": "none",
+        "after": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        }
+      },
+      "status0": {
+        "ok": true,
+        "status": 200,
+        "ms": 319,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 62494,
+          "stopping": false,
+          "snapshot": {
+            "rows": 28,
+            "gen": "3",
+            "bytes": 28510700
+          }
+        }
+      },
+      "drop_old_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 757,
+        "body": {
+          "ok": true,
+          "dropped": true,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "flush": {
+        "ok": true,
+        "status": 200,
+        "ms": 336,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 0
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "maxmemory": {
+        "ok": true,
+        "status": 200,
+        "ms": 302,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 0
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "fsync_always_for_load": {
+        "ok": true,
+        "status": 200,
+        "ms": 323,
+        "body": {
+          "ok": true,
+          "mode": "always",
+          "out": "OK\n",
+          "exitCode": 0
+        }
+      },
+      "load": {
+        "ok": true,
+        "status": 200,
+        "ms": 3847,
+        "body": {
+          "ok": true,
+          "n": 10000,
+          "prefix": "s10000:",
+          "ms": 2582,
+          "out": "All data transferred. Waiting for the last reply...\nLast reply received from server.\nerrors: 0, replies: 10000\n10000\nLOAD_OK\n",
+          "exitCode": 0
+        }
+      },
+      "mem_after_load": {
+        "ok": true,
+        "status": 200,
+        "ms": 173,
+        "cmd_ok": true,
+        "memory": {
+          "used_memory": 1622075,
+          "used_memory_human": "1.55M",
+          "used_memory_peak_human": "1.55M",
+          "maxmemory": 67108864,
+          "maxmemory_human": "64.00M"
+        }
+      },
+      "verify_after_load": {
+        "ok": true,
+        "dbsize": 10000,
+        "dbsize_ms": 329,
+        "get_first": "s10000:0",
+        "get_mid": "s10000:5000",
+        "get_last": "s10000:9999",
+        "fresh_client_ping": "PONG",
+        "fresh_client_get_last": "s10000:9999",
+        "fresh_client_ping_ms": 323
+      },
+      "snapshot": {
+        "ok": true,
+        "status": 200,
+        "ms": 793,
+        "body": {
+          "hold": "stop",
+          "parkMs": 25,
+          "memoryBytes": 100663296,
+          "freeBytes": 67837952,
+          "snapBytes": 34474845,
+          "snapRows": 33,
+          "snapGen": "8",
+          "writeMs": 667,
+          "snapMs": 692
+        }
+      },
+      "status_after_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 423,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 70881,
+          "stopping": false,
+          "snapshot": {
+            "rows": 33,
+            "gen": "8",
+            "bytes": 34474845
+          }
+        }
+      },
+      "restore": {
+        "ok": true,
+        "status": 200,
+        "ms": 499,
+        "body": {
+          "ok": true,
+          "restored": true,
+          "ms": 237,
+          "snapshot": {
+            "rows": 33,
+            "gen": "8",
+            "bytes": 34474845
+          }
+        }
+      },
+      "status_after_restore": {
+        "ok": true,
+        "status": 200,
+        "ms": 6776,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": null,
+          "stopping": false,
+          "snapshot": {
+            "rows": 33,
+            "gen": "8",
+            "bytes": 34474845
+          }
+        }
+      },
+      "verify_after_restore": {
+        "ok": true,
+        "dbsize": 10000,
+        "dbsize_ms": 479,
+        "get_first": "s10000:0",
+        "get_mid": "s10000:5000",
+        "get_last": "s10000:9999",
+        "fresh_client_ping": "PONG",
+        "fresh_client_get_last": "s10000:9999",
+        "fresh_client_ping_ms": 289
+      },
+      "mem_after_restore": {
+        "ok": true,
+        "status": 200,
+        "ms": 173,
+        "cmd_ok": true,
+        "memory": {
+          "used_memory": 1646691,
+          "used_memory_human": "1.57M",
+          "used_memory_peak_human": "1.57M",
+          "maxmemory": 67108864,
+          "maxmemory_human": "64.00M"
+        }
+      },
+      "snapshot_ok": true,
+      "aof_rewrite": {
+        "ok": true,
+        "status": 200,
+        "ms": 387,
+        "body": {
+          "ok": true,
+          "reply": "Background append only file rewriting started",
+          "ms": 108
+        },
+        "reply": "Background append only file rewriting started",
+        "cmd_ok": true
+      },
+      "aof_rewrite_wait_s": 35.711,
+      "aof_rewrite_polls": [
+        {
+          "ms": 178,
+          "in_progress": true
+        },
+        {
+          "ms": 142,
+          "in_progress": true
+        },
+        {
+          "ms": 277,
+          "in_progress": true
+        }
+      ],
+      "drop_snap_for_aof": {
+        "ok": true,
+        "status": 200,
+        "ms": 621,
+        "body": {
+          "ok": true,
+          "dropped": true,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "stop_for_aof": {
+        "ok": true,
+        "status": 200,
+        "ms": 183,
+        "body": {
+          "ok": true,
+          "stopped": true,
+          "mode": "stop.sh+sync",
+          "droppedSnapshot": true
+        }
+      },
+      "status_after_stop": {
+        "ok": true,
+        "status": 200,
+        "ms": 268,
+        "body": {
+          "web": false,
+          "fromSnapshot": true,
+          "inflight": 0,
+          "idleMs": 38764,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "aof_boot_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 2356,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 550
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "aof_boot_ms": 2356,
+      "status_after_aof_boot": {
+        "ok": true,
+        "status": 200,
+        "ms": 165,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 1641,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "verify_after_aof": {
+        "ok": true,
+        "dbsize": 10000,
+        "dbsize_ms": 132,
+        "get_first": "s10000:0",
+        "get_mid": "s10000:5000",
+        "get_last": "s10000:9999",
+        "fresh_client_ping": "PONG",
+        "fresh_client_get_last": "s10000:9999",
+        "fresh_client_ping_ms": 117
+      },
+      "mem_after_aof": {
+        "ok": true,
+        "status": 200,
+        "ms": 169,
+        "cmd_ok": true,
+        "memory": {
+          "used_memory": 1484132,
+          "used_memory_human": "1.42M",
+          "used_memory_peak_human": "1.42M",
+          "maxmemory": 67108864,
+          "maxmemory_human": "64.00M"
+        }
+      },
+      "aof_ok": true,
+      "ended": "2026-11-29 09:14:53 PM EST"
+    },
+    {
+      "n": 100000,
+      "prefix": "s100000:",
+      "started": "2026-11-29 09:14:53 PM EST",
+      "preflight": {
+        "before": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        },
+        "action": "none",
+        "after": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        }
+      },
+      "status0": {
+        "ok": true,
+        "status": 200,
+        "ms": 129,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 3602,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "drop_old_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 112,
+        "body": {
+          "ok": true,
+          "dropped": false,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "flush": {
+        "ok": true,
+        "status": 200,
+        "ms": 256,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 50
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "maxmemory": {
+        "ok": true,
+        "status": 200,
+        "ms": 224,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 0
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "fsync_always_for_load": {
+        "ok": true,
+        "status": 200,
+        "ms": 222,
+        "body": {
+          "ok": true,
+          "mode": "always",
+          "out": "OK\n",
+          "exitCode": 0
+        }
+      },
+      "load": {
+        "ok": true,
+        "status": 200,
+        "ms": 38474,
+        "body": {
+          "ok": true,
+          "n": 100000,
+          "prefix": "s100000:",
+          "ms": 36917,
+          "out": "All data transferred. Waiting for the last reply...\nLast reply received from server.\nerrors: 0, replies: 100000\n100000\nLOAD_OK\n",
+          "exitCode": 0
+        }
+      },
+      "mem_after_load": {
+        "ok": true,
+        "status": 200,
+        "ms": 204,
+        "cmd_ok": true,
+        "memory": {
+          "used_memory": 7328862,
+          "used_memory_human": "6.99M",
+          "used_memory_peak_human": "7.11M",
+          "maxmemory": 67108864,
+          "maxmemory_human": "64.00M"
+        }
+      },
+      "verify_after_load": {
+        "ok": true,
+        "dbsize": 100000,
+        "dbsize_ms": 57,
+        "get_first": "s100000:0",
+        "get_mid": "s100000:50000",
+        "get_last": "s100000:99999",
+        "fresh_client_ping": "PONG",
+        "fresh_client_get_last": "s100000:99999",
+        "fresh_client_ping_ms": 188
+      },
+      "snapshot": {
+        "ok": true,
+        "status": 200,
+        "ms": 935,
+        "body": {
+          "hold": "stop",
+          "parkMs": 29,
+          "memoryBytes": 100663296,
+          "freeBytes": 62169088,
+          "snapBytes": 45878807,
+          "snapRows": 44,
+          "snapGen": "10",
+          "writeMs": 841,
+          "snapMs": 870
+        }
+      },
+      "status_after_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 325,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 45616,
+          "stopping": false,
+          "snapshot": {
+            "rows": 44,
+            "gen": "10",
+            "bytes": 45878807
+          }
+        }
+      },
+      "restore": {
+        "ok": false,
+        "status": 500,
+        "ms": 577,
+        "error": true,
+        "body": "error code: 1101\n"
+      },
+      "status_after_restore": {
+        "ok": true,
+        "status": 200,
+        "ms": 1956,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": null,
+          "stopping": false,
+          "snapshot": {
+            "rows": 44,
+            "gen": "10",
+            "bytes": 45878807
+          }
+        }
+      },
+      "verify_after_restore": {
+        "ok": true,
+        "dbsize": 100000,
+        "dbsize_ms": 416,
+        "get_first": "s100000:0",
+        "get_mid": "s100000:50000",
+        "get_last": "s100000:99999",
+        "fresh_client_ping": "PONG",
+        "fresh_client_get_last": "s100000:99999",
+        "fresh_client_ping_ms": 188
+      },
+      "mem_after_restore": {
+        "ok": true,
+        "status": 200,
+        "ms": 180,
+        "cmd_ok": true,
+        "memory": {
+          "used_memory": 7328862,
+          "used_memory_human": "6.99M",
+          "used_memory_peak_human": "7.11M",
+          "maxmemory": 67108864,
+          "maxmemory_human": "64.00M"
+        }
+      },
+      "snapshot_ok": false,
+      "aof_rewrite": {
+        "ok": true,
+        "status": 200,
+        "ms": 873,
+        "body": {
+          "ok": true,
+          "reply": "Background append only file rewriting started",
+          "ms": 112
+        },
+        "reply": "Background append only file rewriting started",
+        "cmd_ok": true
+      },
+      "aof_rewrite_wait_s": 36.091,
+      "aof_rewrite_polls": [
+        {
+          "ms": 61,
+          "in_progress": true
+        },
+        {
+          "ms": 156,
+          "in_progress": true
+        },
+        {
+          "ms": 184,
+          "in_progress": true
+        }
+      ],
+      "drop_snap_for_aof": {
+        "ok": true,
+        "status": 200,
+        "ms": 661,
+        "body": {
+          "ok": true,
+          "dropped": true,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "stop_for_aof": {
+        "ok": true,
+        "status": 200,
+        "ms": 189,
+        "body": {
+          "ok": true,
+          "stopped": true,
+          "mode": "stop.sh+sync",
+          "droppedSnapshot": true
+        }
+      },
+      "status_after_stop": {
+        "ok": true,
+        "status": 200,
+        "ms": 67,
+        "body": {
+          "web": false,
+          "fromSnapshot": true,
+          "inflight": 0,
+          "idleMs": 39440,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "aof_boot_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 9748,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 6676
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "aof_boot_ms": 9748,
+      "status_after_aof_boot": {
+        "ok": true,
+        "status": 200,
+        "ms": 397,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 9453,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "verify_after_aof": {
+        "ok": true,
+        "dbsize": 100000,
+        "dbsize_ms": 141,
+        "get_first": "s100000:0",
+        "get_mid": "s100000:50000",
+        "get_last": "s100000:99999",
+        "fresh_client_ping": "PONG",
+        "fresh_client_get_last": "s100000:99999",
+        "fresh_client_ping_ms": 177
+      },
+      "mem_after_aof": {
+        "ok": true,
+        "status": 200,
+        "ms": 309,
+        "cmd_ok": true,
+        "memory": {
+          "used_memory": 7746871,
+          "used_memory_human": "7.39M",
+          "used_memory_peak_human": "7.39M",
+          "maxmemory": 67108864,
+          "maxmemory_human": "64.00M"
+        }
+      },
+      "aof_ok": true,
+      "ended": "2026-11-29 09:16:29 PM EST"
+    }
+  ]
+}

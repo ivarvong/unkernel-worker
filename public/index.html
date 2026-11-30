@@ -21,6 +21,7 @@ a { color: #8af; }
 import { Terminal } from "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/+esm";
 import { FitAddon } from "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/+esm";
 const q = new URLSearchParams(location.search);
+function loginErr() { const l = q.get("login"); return l === "invalid" || l === "expired" || l === "used"; }
 let id = q.get("vm");
 if (!id) {
 	id = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -42,18 +43,40 @@ function connect() {
 	u.searchParams.set("cols", term.cols); u.searchParams.set("rows", term.rows);
 	if (q.get("distro")) u.searchParams.set("distro", q.get("distro"));
 	if (q.get("t")) u.searchParams.set("t", q.get("t"));
-	ws = new WebSocket(u);
-	ws.binaryType = "arraybuffer";
-	ws.onopen = () => { state.textContent = "connected"; state.className = ""; };
-	ws.onmessage = (ev) => { if (typeof ev.data !== "string") term.write(new Uint8Array(ev.data)); };
-	ws.onclose = (ev) => { state.textContent = `disconnected (${ev.code} ${ev.reason}); reload to reconnect`; state.className = "bad"; };
+	const sock = new WebSocket(u);
+	ws = sock;
+	sock.binaryType = "arraybuffer";
+	const live = () => {
+		if (ws !== sock) return;
+		state.textContent = "connected";
+		state.className = "";
+	};
+	sock.onopen = live;
+	sock.onmessage = (ev) => {
+		live();
+		if (typeof ev.data !== "string") term.write(new Uint8Array(ev.data));
+	};
+	sock.onclose = (ev) => {
+		if (ws !== sock) return;
+		const hint = (!q.get("t") && (ev.code === 1006 || ev.code === 1008))
+			? " — no session: open a one-time sign-in link, or add ?t=<VM_TOKEN>"
+			: "; reload to reconnect";
+		state.textContent = `disconnected (${ev.code}${ev.reason ? " " + ev.reason : ""})${hint}`;
+		state.className = "bad";
+	};
 }
 term.onData((d) => { if (ws?.readyState === 1) ws.send(enc.encode(d)); });
 term.onResize(({ cols, rows }) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ resize: { cols, rows } })); });
 addEventListener("resize", () => fit.fit());
 setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ ping: Date.now() })); }, 20000);
-connect();
-term.focus();
+if (loginErr()) {
+	state.textContent = "sign-in link " + q.get("login") + " — request a new one-time link (or add ?t=<VM_TOKEN>)";
+	state.className = "bad";
+} else {
+	// ukt is HttpOnly; try the WebSocket. 401 (no session/token) shows as close 1006.
+	connect();
+	term.focus();
+}
 </script>
 </body>
 </html>

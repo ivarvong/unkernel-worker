@@ -1,0 +1,526 @@
+{
+  "label": "production",
+  "n": 20000,
+  "results": [
+    {
+      "mode": "always",
+      "n": 20000,
+      "prefix": "calw:",
+      "started": "2026-11-29 09:16:29 PM EST",
+      "preflight": {
+        "before": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        },
+        "action": "none",
+        "after": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        }
+      },
+      "drop_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 146,
+        "body": {
+          "ok": true,
+          "dropped": false,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "flush": {
+        "ok": true,
+        "status": 200,
+        "ms": 437,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 58
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "flood": {
+        "ok": true,
+        "status": 200,
+        "ms": 465,
+        "body": {
+          "ok": true,
+          "mode": "always",
+          "n": 20000,
+          "prefix": "calw:",
+          "acked": 404,
+          "crashed": true,
+          "ms": 187
+        }
+      },
+      "acked": 404,
+      "crashed": true,
+      "status_after_crash": {
+        "ok": true,
+        "status": 200,
+        "ms": 143,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 12076,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "boot_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 10121,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 759
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "boot_ms": 10121,
+      "status_after_boot": {
+        "ok": true,
+        "status": 200,
+        "ms": 136,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 9777,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "dbsize": {
+        "ok": true,
+        "status": 200,
+        "ms": 187,
+        "body": {
+          "ok": true,
+          "reply": 1957,
+          "ms": 0
+        },
+        "reply": 1957,
+        "cmd_ok": true
+      },
+      "surviving": 1957,
+      "get_first": {
+        "ok": true,
+        "status": 200,
+        "ms": 55,
+        "body": {
+          "ok": true,
+          "reply": "calw:0",
+          "ms": 0
+        },
+        "reply": "calw:0",
+        "cmd_ok": true
+      },
+      "get_last": {
+        "ok": true,
+        "status": 200,
+        "ms": 155,
+        "body": {
+          "ok": true,
+          "reply": null,
+          "ms": 0
+        },
+        "reply": null,
+        "cmd_ok": true
+      },
+      "samples": {
+        "0": "calw:0",
+        "1": "calw:1",
+        "5000": null,
+        "10000": null,
+        "19998": null,
+        "19999": null
+      },
+      "fresh_client_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 167,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 1
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "surviving_vs_acked": {
+        "acked": 404,
+        "surviving": 1957,
+        "lost_among_acked": -1553
+      },
+      "from_snapshot": false,
+      "ok": true,
+      "ended": "2026-11-29 09:16:42 PM EST"
+    },
+    {
+      "mode": "everysec",
+      "n": 20000,
+      "prefix": "ceve:",
+      "started": "2026-11-29 09:16:42 PM EST",
+      "preflight": {
+        "before": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        },
+        "action": "none",
+        "after": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        }
+      },
+      "drop_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 191,
+        "body": {
+          "ok": true,
+          "dropped": false,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "flush": {
+        "ok": true,
+        "status": 200,
+        "ms": 191,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 47
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "flood": {
+        "ok": true,
+        "status": 200,
+        "ms": 2193,
+        "body": {
+          "ok": true,
+          "mode": "everysec",
+          "n": 20000,
+          "prefix": "ceve:",
+          "acked": 15109,
+          "crashed": true,
+          "ms": 1241
+        }
+      },
+      "acked": 15109,
+      "crashed": true,
+      "status_after_crash": {
+        "ok": true,
+        "status": 200,
+        "ms": 123,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 14608,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "boot_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 10040,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 7599
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "boot_ms": 10040,
+      "status_after_boot": {
+        "ok": true,
+        "status": 200,
+        "ms": 253,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 10154,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "dbsize": {
+        "ok": true,
+        "status": 200,
+        "ms": 134,
+        "body": {
+          "ok": true,
+          "reply": 0,
+          "ms": 0
+        },
+        "reply": 0,
+        "cmd_ok": true
+      },
+      "surviving": 0,
+      "get_first": {
+        "ok": true,
+        "status": 200,
+        "ms": 130,
+        "body": {
+          "ok": true,
+          "reply": null,
+          "ms": 0
+        },
+        "reply": null,
+        "cmd_ok": true
+      },
+      "get_last": {
+        "ok": true,
+        "status": 200,
+        "ms": 105,
+        "body": {
+          "ok": true,
+          "reply": null,
+          "ms": 0
+        },
+        "reply": null,
+        "cmd_ok": true
+      },
+      "samples": {
+        "0": null,
+        "1": null,
+        "5000": null,
+        "10000": null,
+        "19998": null,
+        "19999": null
+      },
+      "fresh_client_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 220,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 0
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "surviving_vs_acked": {
+        "acked": 15109,
+        "surviving": 0,
+        "lost_among_acked": 15109
+      },
+      "from_snapshot": false,
+      "ok": true,
+      "ended": "2026-11-29 09:16:57 PM EST"
+    },
+    {
+      "mode": "no",
+      "n": 20000,
+      "prefix": "cno:",
+      "started": "2026-11-29 09:16:57 PM EST",
+      "preflight": {
+        "before": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        },
+        "action": "none",
+        "after": {
+          "running": false,
+          "web": true,
+          "sockets": 0,
+          "fromSnapshot": false
+        }
+      },
+      "drop_snap": {
+        "ok": true,
+        "status": 200,
+        "ms": 154,
+        "body": {
+          "ok": true,
+          "dropped": false,
+          "rows": 0,
+          "gen": null,
+          "bytes": 0
+        }
+      },
+      "flush": {
+        "ok": true,
+        "status": 200,
+        "ms": 146,
+        "body": {
+          "ok": true,
+          "reply": "OK",
+          "ms": 46
+        },
+        "reply": "OK",
+        "cmd_ok": true
+      },
+      "flood": {
+        "ok": true,
+        "status": 200,
+        "ms": 2089,
+        "body": {
+          "ok": true,
+          "mode": "no",
+          "n": 20000,
+          "prefix": "cno:",
+          "acked": 14600,
+          "crashed": true,
+          "ms": 1116
+        }
+      },
+      "acked": 14600,
+      "crashed": true,
+      "status_after_crash": {
+        "ok": true,
+        "status": 200,
+        "ms": 131,
+        "body": {
+          "web": false,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 14450,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "boot_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 9775,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 577
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "boot_ms": 9775,
+      "status_after_boot": {
+        "ok": true,
+        "status": 200,
+        "ms": 124,
+        "body": {
+          "web": true,
+          "fromSnapshot": false,
+          "inflight": 0,
+          "idleMs": 10009,
+          "stopping": false,
+          "snapshot": {
+            "rows": 0,
+            "gen": null,
+            "bytes": 0
+          }
+        }
+      },
+      "dbsize": {
+        "ok": true,
+        "status": 200,
+        "ms": 255,
+        "body": {
+          "ok": true,
+          "reply": 0,
+          "ms": 0
+        },
+        "reply": 0,
+        "cmd_ok": true
+      },
+      "surviving": 0,
+      "get_first": {
+        "ok": true,
+        "status": 200,
+        "ms": 173,
+        "body": {
+          "ok": true,
+          "reply": null,
+          "ms": 1
+        },
+        "reply": null,
+        "cmd_ok": true
+      },
+      "get_last": {
+        "ok": true,
+        "status": 200,
+        "ms": 133,
+        "body": {
+          "ok": true,
+          "reply": null,
+          "ms": 0
+        },
+        "reply": null,
+        "cmd_ok": true
+      },
+      "samples": {
+        "0": null,
+        "1": null,
+        "5000": null,
+        "10000": null,
+        "19998": null,
+        "19999": null
+      },
+      "fresh_client_ping": {
+        "ok": true,
+        "status": 200,
+        "ms": 143,
+        "body": {
+          "ok": true,
+          "reply": "PONG",
+          "ms": 1
+        },
+        "reply": "PONG",
+        "cmd_ok": true
+      },
+      "surviving_vs_acked": {
+        "acked": 14600,
+        "surviving": 0,
+        "lost_among_acked": 14600
+      },
+      "from_snapshot": false,
+      "ok": true,
+      "ended": "2026-11-29 09:17:11 PM EST"
+    }
+  ],
+  "ended": "2026-11-29 09:17:11 PM EST"
+}

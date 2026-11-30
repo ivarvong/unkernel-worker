@@ -16,7 +16,13 @@ export default {
 			CI: exports.durableObject({ storage: "sqlite" }),
 			Platform: exports.durableObject({ storage: "sqlite" }),
 		},
-		triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
+		triggers: [
+			triggers.scheduled({ schedule: "*/5 * * * *" }),
+			// Local-only raw TCP listeners → Worker connect() handler (not Spectrum).
+			// 16379 = redis96, 16380 = redis97 (see REDIS_PORTS).
+			triggers.connect({ protocol: "tcp", port: 16379, address: "127.0.0.1" }),
+			triggers.connect({ protocol: "tcp", port: 16380, address: "127.0.0.1" }),
+		],
 		env: {
 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
 			VERSION: bindings.versionMetadata(),
@@ -25,6 +31,8 @@ export default {
 			MAX_CONCURRENT_RUNS: bindings.text("2"),
 			MAX_SHARDS: bindings.text("32"),
 			WATCH: bindings.text(JSON.stringify([])),
+			REDIS_VM: bindings.text("redis96"),
+			REDIS_PORTS: bindings.text("16379:redis96,16380:redis97"),
 		},
 	},
 } satisfies CloudflareConfig;
