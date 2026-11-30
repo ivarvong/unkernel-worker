@@ -18,6 +18,8 @@ import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./gol
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
+import type { Kotel } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 
 const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce";
@@ -383,7 +385,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -432,7 +434,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string; otel?: boolean }, budgetMiB = 0): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -472,6 +474,8 @@ export class VM extends DurableObject {
 			} });
 			if (failSaveAt > 0 && this.#diskStore) this.#diskStore.failAt = failSaveAt;
 			// Isolate memory (isolate.ts): stop idle web kernels here, else shrink this guest (min 64 MiB), else refuse (503).
+			const traceLog = new TraceLog(5, (tgid) => kotelOf()?.comm.get(tgid) ?? "?");
+			const kotelOf = (): Kotel | undefined => (vmRef as unknown as { kernel?: { telemetry?: { kotel?: Kotel } | null } } | undefined)?.kernel?.telemetry?.kotel;
 			const adm = await admit("run", this.ctx.id.toString().slice(0, 8), memoryMiB, { canShrink: true, budget: budgetMiB || isolateBudget(this.env) });
 			admitted = adm.token;
 			out.isolate = adm.isolate;
@@ -481,7 +485,8 @@ export class VM extends DurableObject {
 				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
-				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
+				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
+				...(tel ? { telemetry: { period: tel.period ?? 100000, ...(tel.otel && kotelOn(this.env) ? { otel: kotelOptions(this.env, `run-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: traceLog.add }) } : {}) } } : {}),
 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
 				log: (m) => { if (logs.length < 40) logs.push(m.startsWith("[host] block") ? `${m.slice(0, 200)} isolate=${JSON.stringify(isolateInfo())}` : m.slice(0, 200)); },
 			}) as KernelInstance;
@@ -513,7 +518,19 @@ export class VM extends DurableObject {
 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
 			}
 			if (reset) throw new Error(`storage reset: ${reset}`);
-			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+			if (tel) {
+				const ko = kotelOf();
+				if (ko) {
+					(vm as unknown as { kernel?: { telemetry?: { drain(): void } | null } }).kernel?.telemetry?.drain();
+					await within(ko.close(), 30000);
+					const k = { stats: ko.stats(), rows: traceLog.rows, texts: traceLog.texts, first: traceLog.first };
+					const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+					const name = `kprof/${(tel.key ?? `run-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, "_")}.kotel.json`;
+					if (bucket) await bucket.put(name, JSON.stringify(k));
+					out.kotel = { stats: k.stats, requests: k.rows.length, object: name, first: k.first };
+				}
+				out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+			}
 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
 			await within(vm.exec("/bin/sync"), 60000);
 			if (reset) throw new Error(`storage reset: ${reset}`);
@@ -578,8 +595,8 @@ export class VM extends DurableObject {
 		log(`boot ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)}`);
 		const vm = vmRef = await createKernelOn(platform, {
 			jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data], log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
-			// Forced telemetry (kprof.ts), off unless the KPROF_PERIOD var is set.
-			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
+			// Forced telemetry (kprof.ts), off unless the KPROF_PERIOD var is set; live traces (kotel.ts) with KOTEL=1.
+			...(kp || kotelOn(this.env) ? { telemetry: { period: kp ?? 100000, keepLog: false, maxSamples: 200000, ...(kotelOn(this.env) ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`) } : {}) } } : {}),
 		}) as KernelInstance;
 		trackFree(vm);
 		const sw = await within(enableSwap(vm, swapMiB(undefined, this.env)), 60000);
@@ -818,7 +835,7 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: (job.telemetry as { otel?: unknown }).otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
