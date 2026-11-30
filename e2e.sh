@@ -8,7 +8,8 @@
 #   --slow-store MS  add MS of latency after each data-disk commit (prod-like slow swap-out; E2E_HOOKS)
 #   --full   the slow variants too (the stock node shim, a 2x-RAM hog in the terminal)
 #   --url U --secrets-file F   run the stages against a deployed Worker at U instead (tokens VM_TOKEN and
-#            RUN_TOKEN read from F, never printed; nothing is started or created locally)
+#            RUN_TOKEN read from F, never printed; nothing is started or created locally). E2E_HEADERS='{"h":"v"}'
+#            in the environment adds headers to every request (e.g. an access proxy in front of the Worker)
 #   --only   just these stages: auth run+sync net node reset clock swap/run job swap/job http isolate terminal ci [swap/terminal]
 # Don't edit cf-worker/src or js/ while it runs: cf dev reloads on a change and kills the runs in flight.
 # WRANGLER_REGISTRY_PATH is private to the run: local dev sessions otherwise share one registry
@@ -25,7 +26,7 @@ while [ $# -gt 0 ]; do
 		--only) ONLY=${2:-}; shift ;;
 		--url) URL=${2:-}; shift ;;
 		--secrets-file) SECRETS=${2:-}; shift ;;
-		-h|--help) sed -n '3,13p' "$0"; exit 0 ;;
+		-h|--help) sed -n '3,15p' "$0"; exit 0 ;;
 		*) echo "unknown argument $1" >&2; exit 2 ;;
 	esac
 	shift

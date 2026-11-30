@@ -2,7 +2,8 @@
 // End-to-end stages against a running local `cf dev` (started by ../e2e.sh). One line per stage:
 //   PASS|FAIL  <stage>  <seconds>  <detail>
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
-// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages).
+// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
+// object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
 import { appendFileSync } from "node:fs";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
@@ -13,6 +14,11 @@ const LOG = process.env.E2E_LOG;
 const tag = `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const auth = { authorization: `Bearer ${RUN}` };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const EXTRA = JSON.parse(process.env.E2E_HEADERS || "{}");
+if (Object.keys(EXTRA).length) {
+	const f = globalThis.fetch;
+	globalThis.fetch = (u, o = {}) => f(u, { ...o, headers: { ...EXTRA, ...Object.fromEntries(new Headers(o.headers)) } });
+}
 
 /** A failing stage's details: to E2E_LOG (local runs, printed by e2e.sh at the end), else straight to stdout (--url). */
 function log(name, what) {
@@ -61,7 +67,7 @@ async function job(vm, spec, maxMs = 180000) {
 /** The terminal: wait for a prompt, send each command, collect the screen; resolve when `until` matches. */
 function term(vm, cmds, until, maxMs) {
 	return new Promise((resolve, reject) => {
-		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`);
+		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`, Object.keys(EXTRA).length ? { headers: EXTRA } : undefined);
 		ws.binaryType = "arraybuffer";
 		const dec = new TextDecoder();
 		let out = "", sent = 0, i = 0;
