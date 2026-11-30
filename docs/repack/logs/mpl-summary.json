@@ -1,0 +1,184 @@
+{
+  "label": "production unkernel-redis-poc vs native, America/New_York",
+  "when": "2026-11-30",
+  "zone": "America/New_York",
+  "repo": "https://github.com/ivarvong/mpl.git",
+  "clone_mode": "full",
+  "github_size_kb": 26932,
+  "pack_settings": {
+    "pack.threads": 1,
+    "pack.windowMemory": "16m",
+    "pack.deltaCacheSize": "8m"
+  },
+  "guest": {
+    "memoryMiB": 96,
+    "swapMiB": 1024,
+    "git": "2.54.1",
+    "kernel": "7.3.4+"
+  },
+  "native": {
+    "git": "2.47.3",
+    "clone_sec": 1.454,
+    "standard_sec": 0.118,
+    "in_pack": 4186,
+    "packs": 1,
+    "size_pack_mib": 25.66,
+    "commits": 98,
+    "shallow": false,
+    "head": "8befb5cddc461d9d3a29b4b8270efe2d559f9d00 2026-11-23 12:53:56 -0500 fonts: Letterlike Symbols in every face; Inter's Mathematical Operators (#112)",
+    "when_ET": "2026-11-30 01:47:58 PM EST"
+  },
+  "prod": {
+    "site": "production",
+    "worker": "unkernel-redis-poc",
+    "url": "https://unkernel-redis-poc.ivar.workers.dev",
+    "worker_version": "c18bf5a7-0089-493c-abde-6fc0c50685e9",
+    "redeployed": false,
+    "vm": "mpl",
+    "clone_job": "j-mx3mgej5-3899a3",
+    "repack_job": "j-mx3miquz-2da488",
+    "clone_sec": 65,
+    "standard_sec": 11,
+    "apk_git_sec": 8,
+    "clone_job_wall_s": 83,
+    "repack_job_wall_s": 15,
+    "clone_startedAt_ET": "2026-11-30 01:49:02 PM EST",
+    "clone_finishedAt_ET": "2026-11-30 01:50:25 PM EST",
+    "repack_startedAt_ET": "2026-11-30 01:50:51 PM EST",
+    "repack_finishedAt_ET": "2026-11-30 01:51:07 PM EST",
+    "in_pack": 4186,
+    "packs_after_clone": 1,
+    "packs_after_standard": 1,
+    "size_pack_mib": 25.66,
+    "commits": 98,
+    "shallow": false,
+    "working_tree": "76.6M",
+    "clone_hops": 1,
+    "repack_hops": 1,
+    "checkpoints": 0,
+    "clone_rc": 0,
+    "standard_rc": 0,
+    "swap_peak_clone_kib": 1280,
+    "swap_peak_repack_kib": 644,
+    "swap_peak_overall_kib": 1280,
+    "pswpin_pswpout": 0,
+    "slowdown_clone": 44.7,
+    "slowdown_standard": 93.2,
+    "kprof_clone_h0": {
+      "key": "mpl-clone-h0",
+      "object": "kprof/mpl-clone-h0.kwtel.gz",
+      "gzBytes": 2710525,
+      "samples": 31242,
+      "phase": "full clone (including apk/setup in the same hop)",
+      "top_leaves": [
+        {
+          "leaf": "sha1_process (git+0x20f6ec)",
+          "pct": 47.02
+        },
+        {
+          "leaf": "libz.so.1.3.2+0x7f20",
+          "pct": 23.56
+        },
+        {
+          "leaf": "adler32_z",
+          "pct": 4.45
+        },
+        {
+          "leaf": "ld-musl-aarch64.so.1+0x18200",
+          "pct": 3.47
+        },
+        {
+          "leaf": "memmove",
+          "pct": 3.03
+        },
+        {
+          "leaf": "crc32_z",
+          "pct": 2.88
+        },
+        {
+          "leaf": "libz.so.1.3.2+0xad60",
+          "pct": 2.27
+        },
+        {
+          "leaf": "inflate",
+          "pct": 1.33
+        }
+      ]
+    },
+    "kprof_repack_h0": {
+      "key": "mpl-repack-h0",
+      "object": "kprof/mpl-repack-h0.kwtel.gz",
+      "gzBytes": 581370,
+      "samples": 5588,
+      "stacks": 543,
+      "phase": "git repack -a -d only, fresh job start (not a snapshot restore)",
+      "top_leaves": [
+        {
+          "leaf": "sha1_process (git+0x20f6ec)",
+          "samples": 3171,
+          "pct": 56.75
+        },
+        {
+          "leaf": "crc32_z",
+          "samples": 1076,
+          "pct": 19.26
+        },
+        {
+          "leaf": "ld-musl-aarch64.so.1+0x18200",
+          "samples": 365,
+          "pct": 6.53
+        },
+        {
+          "leaf": "busybox+0x74cc",
+          "samples": 116,
+          "pct": 2.08
+        },
+        {
+          "leaf": "memcmp",
+          "samples": 90,
+          "pct": 1.61
+        },
+        {
+          "leaf": "sha1recompress_fast_58 (git+0x20c9fc)",
+          "samples": 64,
+          "pct": 1.15
+        },
+        {
+          "leaf": "memcpy",
+          "samples": 54,
+          "pct": 0.97
+        },
+        {
+          "leaf": "libz.so.1.3.2+0x7f20",
+          "samples": 35,
+          "pct": 0.63
+        },
+        {
+          "leaf": "inflate",
+          "samples": 26,
+          "pct": 0.47
+        },
+        {
+          "leaf": "lookup_object (git+0x156b14)",
+          "samples": 24,
+          "pct": 0.43
+        }
+      ]
+    },
+    "kwtel_restore_note": "unkernel/js/core/kernel.ts arms forced telemetry only at boot (`if (this.opts.telemetry && !restore)`). Job.ts already passes telemetry on restore; the SDK ignores it. No submodule change in this PR. The pack profile was taken on a fresh job start after the clone job finished, so kwtel was armed.",
+    "redis": {
+      "before": {
+        "ok": true,
+        "reply": "PONG",
+        "fromSnapshot": true,
+        "at_ET": "2026-11-30 01:46:34 PM EST"
+      },
+      "after": {
+        "ok": true,
+        "reply": "PONG",
+        "fromSnapshot": true,
+        "at_ET": "2026-11-30 01:51:41 PM EST"
+      }
+    }
+  }
+}

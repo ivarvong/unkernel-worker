@@ -2,6 +2,8 @@
 
 Local miniflare **and** production (`unkernel-redis-poc` only). Times are America/New_York, 2026-11-30. Native baseline is the **same** `--filter=blob:none` clone and `git repack -a -d` (host git 2.47.3). A full blobful native clone is a separate labeled row only. Aggressive pack was started locally, then **aborted**, and was not run in production.
 
+A later, smaller-repo run of the same standard pack on [`ivarvong/mpl`](https://github.com/ivarvong/mpl) (full clone, production vs native) is in [the mpl section](#git-repack-of-ivarvongmpl-production-2026-11-30) and [mpl-profile.png](mpl-profile.png).
+
 Guest: 96 MiB RAM + 1 GiB swapfile, zswap lz4 10% pool, `pack.threads=1`, `pack.windowMemory=16m`, `pack.deltaCacheSize=8m`. Local cf dev used a free port (not 8787–8792, 16379, 16380). Production ran as `/job` on VM `repack` (a separate Durable Object from Redis `redis96`).
 
 ## Wall times
@@ -43,3 +45,26 @@ Figure: [repack-profile.png](repack-profile.png) (2400×1440). Local hop-0 folde
 ## Layout
 
 Scripts and the 20 s guest sampler live in `scripts/`. The cloned trees and raw `*.kwtel.gz` are not committed (`out/` is gitignored; this `docs/repack/` tree is the public artifact). No tokens or job request bodies are in this tree.
+
+## git repack of ivarvong/mpl (production, 2026-11-30)
+
+[ivarvong/mpl](https://github.com/ivarvong/mpl) is small enough for a **full clone with blobs** (GitHub size 26,932 KB). Same 96 MiB guest + 1 GiB swapfile and pack knobs, on Worker `unkernel-redis-poc` only (VM `mpl`, not Redis). No redeploy; Worker version remained `c18bf5a7-0089-493c-abde-6fc0c50685e9`. Native baseline is the same full clone + `git repack -a -d` (host git 2.47.3). No aggressive pack.
+
+| step | prod guest | native | slowdown | result |
+| --- | ---: | ---: | ---: | --- |
+| `git clone` (full, with blobs) | **65 s** | **1.454 s** | **44.7×** | rc 0, 4,186 in-pack, 25.66 MiB, 1 pack, 98 commits, shallow=false. Working tree 76.6 MiB. Guest git 2.54.1. |
+| `git repack -a -d` | **11 s**, rc 0 | **0.118 s**, rc 0 | **93.2×** | still 4,186 objects, 25.66 MiB, 1 pack |
+
+Two jobs, one hop each, no checkpoints, no isolate CPU-limit deaths:
+
+- Clone `j-mx3mgej5-3899a3`, 01:49:02–01:50:25 PM EST, 83 s job wall (includes 8 s `apk add git`), rc 0, hops 1, `cpuEstMs` 66,604.
+- Pack `j-mx3miquz-2da488`, 01:50:51–01:51:07 PM EST, 15 s job wall, rc 0, hops 1, `cpuEstMs` 10,767. Started as a **new job** after the clone job finished so kwtel armed at boot.
+
+**kprof of the pack phase** (5,588 samples, period 250,000, GOLDEN `kprof/mpl-repack-h0.*`), symbolized against Alpine `git-dbg` 2.54.1 (BuildID `79d70ab6…`): leaf `sha1_process` (`git+0x20f6ec`) **56.8%**, `crc32_z` **19.3%**, musl 6.5%, `sha1recompress_fast_58` 1.2%. zlib inflate is under 2%. This is SHA-1 + crc of an already-packed repo, not `create_delta`.
+
+The finishing hop of the earlier workerd run had no kwtel because `unkernel/js/core/kernel.ts` arms forced telemetry only at boot (`if (this.opts.telemetry && !restore)`). `job.ts` already passes telemetry on restore; the SDK ignores it. No submodule change in this PR — the pack profile was taken on a fresh job start instead.
+
+**Swap:** peak **1.25 MiB** (1,280 KiB) during clone checkout; **0.63 MiB** (644 KiB) at the end of standard pack. `pswpin`/`pswpout` stayed 0. The guest did not OOM. See [docs/swap.md](../swap.md).
+
+Figure: [mpl-profile.png](mpl-profile.png) (2400×1440). Progress: [logs/mpl-progress.jsonl](logs/mpl-progress.jsonl). Summary: [logs/mpl-summary.json](logs/mpl-summary.json). Redis `PING` was `PONG` before and after.
+
