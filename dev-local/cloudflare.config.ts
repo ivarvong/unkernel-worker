@@ -5,7 +5,7 @@ import { bindings, exports, triggers, type CloudflareConfig } from "cf/config";
 
 export default {
 	worker: {
-		name: "unkernel-dev",
+		name: "unkernel-hillclimb-dev",
 		compatibilityDate: "2026-11-23",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "../src/dev-entry.ts",

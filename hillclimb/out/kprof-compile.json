@@ -1,0 +1,321 @@
+{
+  "key": "hc-compile",
+  "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+  "run": {
+    "cmdMs": 8979,
+    "bootMs": 120,
+    "elapsedMs": 11364,
+    "insns": null,
+    "mips": null,
+    "disk": {
+      "storeReads": 614,
+      "storeBlocksRead": 13656,
+      "aheadBlocks": 4871,
+      "aheadHits": 1317,
+      "saves": 7,
+      "blocksSaved": 34,
+      "blocksDeleted": 1,
+      "rmw": 0,
+      "saveErrors": 0,
+      "memBytes": 0,
+      "store": {
+        "saves": 7,
+        "chunks": 7,
+        "rows": 35,
+        "maxSaveRows": 12,
+        "syncMs": 11,
+        "journaled": 35
+      },
+      "forcedFlushes": 0,
+      "maxDirty": 12,
+      "dirtyMax": 1024,
+      "saveChunk": 1024,
+      "cowRa": {
+        "raMin": 8,
+        "raMax": 128,
+        "aheadMax": 1024
+      }
+    },
+    "telemetry": {
+      "period": 100000,
+      "armed": true,
+      "records": 77728,
+      "samples": 14375,
+      "stacks": 9009,
+      "bytes": 5123664,
+      "dropped": 0,
+      "cut": 0,
+      "drains": 499,
+      "maxRingFill": 44256,
+      "skippedSys": 71,
+      "object": "kprof/hc-compile.kwtel.gz",
+      "gzBytes": 755350,
+      "flame": {
+        "samples": 14375,
+        "stacks": 7049,
+        "files": 12,
+        "symbolizedFrames": 35710,
+        "svg": "kprof/hc-compile.svg",
+        "folded": "kprof/hc-compile.folded"
+      }
+    }
+  },
+  "summary": {
+    "total": 14375,
+    "stacks": 7049,
+    "leaf": [
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 549,
+        "pct": 3.82
+      },
+      {
+        "name": "_Z8ira_initv",
+        "samples": 341,
+        "pct": 2.37
+      },
+      {
+        "name": "[anon 0x1156388]",
+        "samples": 303,
+        "pct": 2.11
+      },
+      {
+        "name": "[anon 0x89a120]",
+        "samples": 298,
+        "pct": 2.07
+      },
+      {
+        "name": "[anon 0xbac0d4]",
+        "samples": 285,
+        "pct": 1.98
+      },
+      {
+        "name": "cc1+0xd562a0",
+        "samples": 261,
+        "pct": 1.82
+      },
+      {
+        "name": "[anon 0x1eb5dc0]",
+        "samples": 238,
+        "pct": 1.66
+      },
+      {
+        "name": "_Z8rtx_costP7rtx_def12machine_mode8rtx_codeib",
+        "samples": 228,
+        "pct": 1.59
+      },
+      {
+        "name": "[anon 0xd5d460]",
+        "samples": 196,
+        "pct": 1.36
+      },
+      {
+        "name": "_Z26ggc_internal_alloc_no_dtormPFvPvEmm",
+        "samples": 196,
+        "pct": 1.36
+      },
+      {
+        "name": "[anon 0x1156318]",
+        "samples": 184,
+        "pct": 1.28
+      },
+      {
+        "name": "_Z27ira_init_register_move_cost12machine_mode",
+        "samples": 170,
+        "pct": 1.18
+      },
+      {
+        "name": "_Z18constrain_operandsim",
+        "samples": 161,
+        "pct": 1.12
+      },
+      {
+        "name": "[anon 0xbaca3c]",
+        "samples": 157,
+        "pct": 1.09
+      },
+      {
+        "name": "[anon 0xd5d560]",
+        "samples": 144,
+        "pct": 1
+      },
+      {
+        "name": "[anon 0x11690e8]",
+        "samples": 143,
+        "pct": 0.99
+      },
+      {
+        "name": "[anon 0xd5d4e4]",
+        "samples": 132,
+        "pct": 0.92
+      },
+      {
+        "name": "cc1+0xd55a90",
+        "samples": 131,
+        "pct": 0.91
+      },
+      {
+        "name": "cc1+0xd7f740",
+        "samples": 125,
+        "pct": 0.87
+      },
+      {
+        "name": "[anon 0x114a500]",
+        "samples": 119,
+        "pct": 0.83
+      },
+      {
+        "name": "[anon 0x117f740]",
+        "samples": 114,
+        "pct": 0.79
+      },
+      {
+        "name": "cc1+0x1ab5dc0",
+        "samples": 113,
+        "pct": 0.79
+      },
+      {
+        "name": "_Z15decl_attributesPP9tree_nodeS0_iS0_",
+        "samples": 107,
+        "pct": 0.74
+      },
+      {
+        "name": "_dlstart",
+        "samples": 99,
+        "pct": 0.69
+      },
+      {
+        "name": "[anon 0x1eb73c0]",
+        "samples": 98,
+        "pct": 0.68
+      }
+    ],
+    "inclusive": [
+      {
+        "name": "cc1",
+        "samples": 12741,
+        "pct": 88.63
+      },
+      {
+        "name": "[anon 0x76e920]",
+        "samples": 8077,
+        "pct": 56.19
+      },
+      {
+        "name": "[anon 0x768288]",
+        "samples": 4929,
+        "pct": 34.29
+      },
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 4719,
+        "pct": 32.83
+      },
+      {
+        "name": "[anon 0xdc3898]",
+        "samples": 4594,
+        "pct": 31.96
+      },
+      {
+        "name": "[anon 0x925ce0]",
+        "samples": 4573,
+        "pct": 31.81
+      },
+      {
+        "name": "[anon 0x923774]",
+        "samples": 4547,
+        "pct": 31.63
+      },
+      {
+        "name": "main",
+        "samples": 3705,
+        "pct": 25.77
+      },
+      {
+        "name": "_ZN6toplev4mainEiPPc",
+        "samples": 3696,
+        "pct": 25.71
+      },
+      {
+        "name": "[anon 0x92229c]",
+        "samples": 3366,
+        "pct": 23.42
+      },
+      {
+        "name": "[anon 0xa6051c]",
+        "samples": 3366,
+        "pct": 23.42
+      },
+      {
+        "name": "[anon 0x76820c]",
+        "samples": 2337,
+        "pct": 16.26
+      },
+      {
+        "name": "[anon 0x7bde28]",
+        "samples": 2336,
+        "pct": 16.25
+      },
+      {
+        "name": "[anon 0x783198]",
+        "samples": 2330,
+        "pct": 16.21
+      },
+      {
+        "name": "[anon 0x83d7f0]",
+        "samples": 2309,
+        "pct": 16.06
+      },
+      {
+        "name": "cc1+0x9c3644",
+        "samples": 2295,
+        "pct": 15.97
+      },
+      {
+        "name": "_ZN12symbol_table25finalize_compilation_unitEv",
+        "samples": 2104,
+        "pct": 14.64
+      },
+      {
+        "name": "cc1+0x522e84",
+        "samples": 2091,
+        "pct": 14.55
+      },
+      {
+        "name": "_ZN11cgraph_node6expandEv",
+        "samples": 2078,
+        "pct": 14.46
+      },
+      {
+        "name": "[anon 0xdc44f4]",
+        "samples": 1803,
+        "pct": 12.54
+      },
+      {
+        "name": "_Z19init_function_startP9tree_node",
+        "samples": 1496,
+        "pct": 10.41
+      },
+      {
+        "name": "_Z14initialize_rtlv",
+        "samples": 1496,
+        "pct": 10.41
+      },
+      {
+        "name": "[anon 0x8333f0]",
+        "samples": 1396,
+        "pct": 9.71
+      },
+      {
+        "name": "[anon 0x114bc88]",
+        "samples": 1370,
+        "pct": 9.53
+      },
+      {
+        "name": "[anon 0x122a1b4]",
+        "samples": 1330,
+        "pct": 9.25
+      }
+    ]
+  }
+}

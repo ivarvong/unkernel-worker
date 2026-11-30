@@ -1,0 +1,128 @@
+{
+  "label": "local-miniflare",
+  "name": "mem96-swap256",
+  "at": "2026-11-30T02:06:31.865Z",
+  "url": "http://127.0.0.1:8792",
+  "vm": "hc1",
+  "memoryMiB": 96,
+  "swap": 256,
+  "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+  "repeats": 2,
+  "p50CmdMs": 8653.5,
+  "p50BootMs": 153.5,
+  "p50ElapsedMs": 9133,
+  "runs": [
+    {
+      "ok": true,
+      "cmdMs": 8536,
+      "bootMs": 137,
+      "elapsedMs": 9000,
+      "wallMs": 9055,
+      "insns": null,
+      "mips": null,
+      "code": 0,
+      "state": "done",
+      "out": "-931534592",
+      "disk": {
+        "storeReads": 608,
+        "storeBlocksRead": 13540,
+        "aheadBlocks": 4739,
+        "aheadHits": 1289,
+        "saves": 7,
+        "blocksSaved": 34,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 35,
+          "maxSaveRows": 12,
+          "syncMs": 12,
+          "journaled": 35
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 22,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        }
+      },
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "run:3466b5d3:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 96,
+      "swap": {
+        "mib": 256,
+        "ok": true,
+        "ms": 314
+      }
+    },
+    {
+      "ok": true,
+      "cmdMs": 8771,
+      "bootMs": 170,
+      "elapsedMs": 9266,
+      "wallMs": 9289,
+      "insns": null,
+      "mips": null,
+      "code": 0,
+      "state": "done",
+      "out": "-931534592",
+      "disk": {
+        "storeReads": 608,
+        "storeBlocksRead": 13540,
+        "aheadBlocks": 4739,
+        "aheadHits": 1289,
+        "saves": 7,
+        "blocksSaved": 34,
+        "blocksDeleted": 1,
+        "rmw": 0,
+        "saveErrors": 0,
+        "memBytes": 0,
+        "store": {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 35,
+          "maxSaveRows": 12,
+          "syncMs": 13,
+          "journaled": 35
+        },
+        "forcedFlushes": 0,
+        "maxDirty": 22,
+        "dirtyMax": 1024,
+        "saveChunk": 1024,
+        "cowRa": {
+          "raMin": 8,
+          "raMax": 128,
+          "aheadMax": 1024
+        }
+      },
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "run:3466b5d3:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 96,
+      "swap": {
+        "mib": 256,
+        "ok": true,
+        "ms": 307
+      }
+    }
+  ]
+}

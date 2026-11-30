@@ -25,8 +25,28 @@ const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
 const EXEC_MAX = 1 << 20;
-/** Most 4 KiB blocks of the data disk in JS memory (dirty or held by the save in flight) before a write waits for a flush (4 MiB). */
-const DIRTY_MAX = 1024;
+/** Most 4 KiB blocks of the data disk in JS memory (dirty or held by the save in flight) before a write waits for a flush (4 MiB). Override with DIRTY_MAX (hillclimb). */
+const DIRTY_MAX_DEFAULT = 1024;
+function dirtyMax(env: unknown): number {
+	const n = Number((env as { DIRTY_MAX?: unknown } | undefined)?.DIRTY_MAX);
+	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) : DIRTY_MAX_DEFAULT;
+}
+/** CowDisk readahead knobs (unkernel/js/core/block.ts statics). Defaults: RA_MIN 8, RA_MAX 128, AHEAD_MAX 1024. */
+function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadMax: number } {
+	const e = env as { COW_RA_MIN?: unknown; COW_RA_MAX?: unknown; COW_AHEAD_MAX?: unknown };
+	const clamp = (v: unknown, lo: number, hi: number, d: number) => {
+		const n = Number(v);
+		return Number.isFinite(n) && n >= lo && n <= hi ? Math.floor(n) : d;
+	};
+	const raMin = clamp(e.COW_RA_MIN, 0, 512, 8);
+	const raMax = clamp(e.COW_RA_MAX, 0, 2048, 128);
+	const aheadMax = clamp(e.COW_AHEAD_MAX, 0, 8192, 1024);
+	const C = CowDisk as unknown as { RA_MIN: number; RA_MAX: number; AHEAD_MAX: number };
+	C.RA_MIN = raMin;
+	C.RA_MAX = Math.max(raMin, raMax);
+	C.AHEAD_MAX = aheadMax;
+	return { raMin, raMax: C.RA_MAX, aheadMax };
+}
 /** How long a VM keeps running with no terminal attached (or no HTTP request, /vm/<id>/http/) before it is stopped. */
 const IDLE_MS = 5 * 60 * 1000;
 /** Inbound HTTP (/vm/<id>/http/): most request body bytes, most response body bytes, and wall time per request. */
@@ -131,6 +151,8 @@ export class VM extends DurableObject {
 		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal });
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
+		const saveChunk = Number((this.env as { SAVE_CHUNK?: unknown }).SAVE_CHUNK);
+		if (Number.isFinite(saveChunk) && saveChunk >= 64 && saveChunk <= 16384) store.chunkSize = Math.floor(saveChunk);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
 		// CowDisk keeps written blocks in JS memory until a save to SQLite has committed, and a
 		// guest that writes a lot without flushing (its clock, and so ext4's commit timer, stands
@@ -139,25 +161,30 @@ export class VM extends DurableObject {
 		// flushes until fewer are, so the disk's share of the isolate stays near DIRTY_MAX x 4 KiB
 		// (plus the requests already accepted). Flushing only after the write let swap-out reach
 		// 10,634 blocks (41.5 MiB) with DIRTY_MAX 4096.
+		const cap = dirtyMax(this.env);
+		const ra = applyCowReadahead(this.env);
 		const write = disk.write.bind(disk);
 		disk.write = (off, views) => {
-			if (disk.mem.size < DIRTY_MAX) {
+			if (disk.mem.size < cap) {
 				const r = write(off, views);
 				if (disk.mem.size > this.#diskStats.maxDirty) this.#diskStats.maxDirty = disk.mem.size;
 				return r;
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (disk.mem.size >= DIRTY_MAX) await disk.flush();
+				while (disk.mem.size >= cap) await disk.flush();
 				await write(off, views);
 			})();
 		};
 		this.#diskStore = store;
+		this.#diskStats.dirtyMax = cap;
+		this.#diskStats.saveChunk = store.chunkSize;
+		this.#diskStats.cowRa = ra;
 		return disk;
 	}
 
 	#diskStore: SqlStore | undefined;
-	#diskStats = { forcedFlushes: 0, maxDirty: 0 };
+	#diskStats = { forcedFlushes: 0, maxDirty: 0, dirtyMax: DIRTY_MAX_DEFAULT, saveChunk: 1024, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 } };
 
 	#vm: Promise<KernelInstance> | undefined;
 	#sockets = new Set<WebSocket>();
