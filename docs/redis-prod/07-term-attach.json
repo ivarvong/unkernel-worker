@@ -1,0 +1,11 @@
+{
+  "worker_version": "66cba65b-e9a1-4f04-a7df-549bfb43ad54",
+  "choice": "attach browser terminal to the existing 96 MiB web kernel on run-redis96 (X-Unkernel-Attach header + dispose leftover #boot kernel). Two 96 MiB kernels cannot coexist in the 110 MiB isolate budget.",
+  "http_ping": {"ok": true, "reply": "PONG", "cold_ms": 15171, "warm_ms": 590},
+  "shell_redis_cli_ping": "PONG",
+  "password_printed": false,
+  "banner": "onopen and onmessage clear status; current-socket guard ignores stale onclose",
+  "snapshot_ignored": "gen 3 != disk 6 after stray term kernel mutated the data disk",
+  "ssh_spectrum": "tcp/22 ssh.softref.com -> worker ssh (restored, not touched this turn)",
+  "mint": {"vm": "redis96", "expires_et": "2026-11-29 09:20:51 PM EST", "file": "secrets/terminal-link.txt", "mode": "0600"}
+}

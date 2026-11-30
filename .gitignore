@@ -32,3 +32,8 @@ hillclimb/workloads/payload-1mb.json
 hillclimb/workloads/hello
 hillclimb/out/hostprof/
 hillclimb/out/wasm-func-names.json
+
+# redis-poc local secrets and probe output (results that belong in git live under docs/)
+secrets/
+tokens.env
+out/

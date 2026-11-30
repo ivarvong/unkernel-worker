@@ -1,0 +1,8 @@
+{
+  "mint_ok": true,
+  "redeem1_ok": true,
+  "redeem2_rejected": true,
+  "ws_with_cookie_status": 101,
+  "ws_without_cookie_status": 401,
+  "homepage_ok": true
+}

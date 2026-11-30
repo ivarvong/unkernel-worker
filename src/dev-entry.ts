@@ -13,4 +13,7 @@ export default {
 		return base.fetch(req, env as never, ctx);
 	},
 	scheduled: platformScheduled,
+	connect(socket: Socket, env: Record<string, unknown>, ctx: ExecutionContext): Promise<void> {
+		return base.connect(socket, env as never, ctx);
+	},
 };

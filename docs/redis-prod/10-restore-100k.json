@@ -1,0 +1,79 @@
+{
+  "n": 100000,
+  "started": "2026-11-29 09:53:13 PM EST",
+  "flush": {
+    "ok": true,
+    "status": 200,
+    "ms": 195,
+    "body": {
+      "ok": true,
+      "reply": "OK",
+      "ms": 0
+    },
+    "reply": "OK"
+  },
+  "fsync": {
+    "ok": true,
+    "status": 200,
+    "ms": 212,
+    "body": {
+      "ok": true,
+      "mode": "always",
+      "out": "OK\n",
+      "exitCode": 0
+    }
+  },
+  "load": {
+    "ok": true,
+    "status": 200,
+    "ms": 37387,
+    "body": {
+      "ok": true,
+      "n": 100000,
+      "prefix": "r100k:",
+      "ms": 35975,
+      "out": "All data transferred. Waiting for the last reply...\nLast reply received from server.\nerrors: 0, replies: 100000\n100000\nLOAD_OK\n",
+      "exitCode": 0
+    }
+  },
+  "db_before": 100000,
+  "get_last_before": "r100k:99999",
+  "get_first_before": "r100k:0",
+  "snapshot": {
+    "ok": true,
+    "status": 200,
+    "ms": 1360,
+    "body": {
+      "hold": "stop",
+      "parkMs": 31,
+      "memoryBytes": 100663296,
+      "freeBytes": 62357504,
+      "snapBytes": 45026786,
+      "snapRows": 43,
+      "snapGen": "26",
+      "writeMs": 1170,
+      "snapMs": 1201
+    }
+  },
+  "restore": {
+    "ok": true,
+    "status": 200,
+    "ms": 474,
+    "body": {
+      "ok": true,
+      "restored": true,
+      "ms": 84,
+      "snapshot": {
+        "rows": 43,
+        "gen": "26",
+        "bytes": 45026786
+      }
+    }
+  },
+  "db_after": 100000,
+  "get_last_after": "r100k:99999",
+  "get_first_after": "r100k:0",
+  "fresh_ping": "PONG",
+  "ok": true,
+  "ended": "2026-11-29 09:54:08 PM EST"
+}

@@ -1,0 +1,95 @@
+{
+  "mode": "everysec",
+  "n": 20000,
+  "prefix": "feve:",
+  "started": "2026-11-29 09:42:58 PM EST",
+  "drop_snap": {
+    "ok": true,
+    "status": 200,
+    "ms": 300,
+    "body": {
+      "ok": true,
+      "dropped": false,
+      "rows": 0,
+      "gen": null,
+      "bytes": 0
+    }
+  },
+  "flush": {
+    "ok": true,
+    "status": 200,
+    "ms": 223,
+    "body": {
+      "ok": true,
+      "reply": "OK",
+      "ms": 48
+    },
+    "reply": "OK"
+  },
+  "flood": {
+    "ok": true,
+    "status": 200,
+    "ms": 3667,
+    "body": {
+      "ok": true,
+      "mode": "everysec",
+      "n": 20000,
+      "prefix": "feve:",
+      "acked": 20000,
+      "crashed": true,
+      "ms": 2425,
+      "writeMs": 2425,
+      "disk": {
+        "dirty": 6,
+        "saving": false,
+        "flushes": 4,
+        "forcedFlushes": 0,
+        "maxDirty": 96,
+        "lastFlushMs": 2,
+        "flushMsTotal": 6116
+      }
+    }
+  },
+  "acked": 20000,
+  "disk": {
+    "dirty": 6,
+    "saving": false,
+    "flushes": 4,
+    "forcedFlushes": 0,
+    "maxDirty": 96,
+    "lastFlushMs": 2,
+    "flushMsTotal": 6116
+  },
+  "writeMs": 2425,
+  "crashed": true,
+  "boot_ping": {
+    "ok": true,
+    "status": 200,
+    "ms": 12377,
+    "body": {
+      "ok": true,
+      "reply": "PONG",
+      "ms": 11609
+    },
+    "reply": "PONG"
+  },
+  "boot_ms": 12377,
+  "dbsize": {
+    "ok": true,
+    "status": 200,
+    "ms": 184,
+    "body": {
+      "ok": true,
+      "reply": 15000,
+      "ms": 0
+    },
+    "reply": 15000
+  },
+  "surviving": 15000,
+  "get_first": "feve:0",
+  "get_last": null,
+  "fresh_ping": "PONG",
+  "lost_among_acked": 5000,
+  "invariant": null,
+  "ended": "2026-11-29 09:43:15 PM EST"
+}
