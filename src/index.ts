@@ -946,7 +946,7 @@ export class VM extends DurableObject {
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
 		mark("admitMs");
 		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
-		const telem = kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {};
+		const telem = kp ? { telemetry: { period: kp, keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: 200000 } } : {};
 		const snap = this.#loadRedisSnap();
 		if (this.#snapSkip) this.#webBootInfo.snapSkip = this.#snapSkip;
 		let vm: KernelInstance;
@@ -1402,6 +1402,91 @@ export class VM extends DurableObject {
 			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; decoder: TelDecoder } | null } }).kernel?.telemetry;
 			t?.drain();
 			return profResponse(vm, t?.decoder, pm[1] as "svg" | "folded" | "json", profQuery(url));
+		}
+		// LOCAL only (KOTEL_LOCAL=1): /vm/<id>/guest-exec  POST {cmd} on the running web kernel (does not stop it).
+		const ge = /^\/vm\/([A-Za-z0-9_-]{1,64})\/guest-exec$/.exec(url.pathname);
+		if (ge && (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1") {
+			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+			let body: { cmd?: string; timeoutMs?: number };
+			try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+			const cmd = String(body.cmd ?? "");
+			if (!cmd || cmd.length > 20000) return new Response("cmd required\n", { status: 400 });
+			const boot = (this.#web ??= this.#webBoot());
+			const vm = await boot;
+			const timeoutMs = Math.min(180000, Math.max(5000, Number(body.timeoutMs) || 30000));
+			const res = await within(vm.exec("/usr/bin/sudo", ["-n", "/bin/sh", "-c", cmd], { maxBuffer: EXEC_MAX }), timeoutMs);
+			if (!res) return Response.json({ rc: -1, out: "timed out" }, { status: 504 });
+			return Response.json({ rc: res.exitCode, out: (res.stdout + res.stderr).slice(0, EXEC_MAX) });
+		}
+		// LOCAL only (KOTEL_LOCAL=1): /vm/<id>/kotel?path=/x — one guest HTTP GET bracketed by kwtel; returns the
+		// kwtel log (base64) and the raw_copy_from_user payloads captured during it (scripts/patch-kwtel-copy.mjs).
+		// /vm/<id>/kotel-verify?path=/x — the same GET, with MariaDB general_log + STATUS (+ InnoDB) taken on
+		// a separate root admin connection immediately before and after (sql_log_off=1 so admin is not logged).
+		const ko = /^\/vm\/([A-Za-z0-9_-]{1,64})\/kotel(-verify)?$/.exec(url.pathname);
+		if (ko && (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1") {
+			const path = url.searchParams.get("path") ?? "/";
+			const boot = (this.#web ??= this.#webBoot());
+			const vm = await boot;
+			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; clear(): void; log(): Uint8Array[]; stats(): unknown; copies: { ts: number; n: number; ret: number; bytes: Uint8Array; truncated: boolean }[]; copiesDropped: number } | null } }).kernel?.telemetry;
+			if (!t) return new Response("no telemetry (KPROF_PERIOD unset?)\n", { status: 409 });
+			const verify = !!ko[2];
+			const sh = (c: string, ms = 30000) => within(vm.exec("/bin/sh", ["-c", c], { maxBuffer: EXEC_MAX }), ms);
+			let pre: { rc: number; out: string; os?: string } | undefined;
+			if (verify) {
+				// Admin session uses sql_log_off so it does not appear in general_log and does not change what WP sends.
+				const rpre = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
+SET sql_log_off=1;
+SET GLOBAL log_output='TABLE';
+SET GLOBAL general_log=ON;
+TRUNCATE TABLE mysql.general_log;
+SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Com_select','Com_set_option','Com_init_db','Com_change_db','Com_query','Connections','Threads_connected','Created_tmp_tables','Created_tmp_disk_tables','Slow_queries','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Innodb_data_reads','Innodb_data_writes','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_rows_read','Innodb_rows_inserted','Innodb_rows_updated','Innodb_rows_deleted');
+SHOW GLOBAL STATUS LIKE 'Innodb%';
+"`);
+				pre = rpre ? { rc: rpre.exitCode ?? -1, out: (rpre.stdout + rpre.stderr).slice(0, EXEC_MAX) } : { rc: -1, out: "pre timed out" };
+				const rpos = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; echo '---PIDFILES---'; cat /run/mysqld/mysqld.pid 2>/dev/null; echo; pidof nginx php-fpm83 php-fpm mysqld mariadbd 2>/dev/null; true");
+				pre.os = rpos ? (rpos.stdout + rpos.stderr).slice(0, 8000) : "os timed out";
+			}
+			t.clear();
+			const t0 = Date.now();
+			const r = await this.#webFetch(new Request(`http://localhost/vm/${ko[1]}/http${path}`, { headers: { "user-agent": "kotel" } }), `/vm/${ko[1]}/http`, path);
+			const body = new Uint8Array(await r.arrayBuffer());
+			const wallMs = Date.now() - t0;
+			await new Promise((res) => setTimeout(res, 50));
+			t.drain();
+			// Snapshot the kwtel log and copy payloads NOW, before post-SQL admin work
+			// (those run on the same kernel and would otherwise append to this window).
+			const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+			const logParts = t.log(); const nLog = logParts.reduce((a, x) => a + x.length, 0); const log = new Uint8Array(nLog); let o = 0; for (const x of logParts) { log.set(x, o); o += x.length; }
+			const copiesSnap = t.copies.map((c) => ({ ts: c.ts, n: c.n, ret: c.ret, truncated: c.truncated, b: b64(c.bytes) }));
+			const statsSnap = t.stats();
+			const droppedSnap = t.copiesDropped;
+			let post: { rc: number; out: string; os?: string } | undefined;
+			if (verify) {
+				const rpost = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
+SET sql_log_off=1;
+SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Com_select','Com_set_option','Com_init_db','Com_change_db','Com_query','Connections','Threads_connected','Created_tmp_tables','Created_tmp_disk_tables','Slow_queries','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Innodb_data_reads','Innodb_data_writes','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_rows_read','Innodb_rows_inserted','Innodb_rows_updated','Innodb_rows_deleted');
+SHOW GLOBAL STATUS LIKE 'Innodb%';
+SELECT '---GENLOG---';
+SELECT CONCAT_WS('||', event_time, user_host, thread_id, command_type, HEX(IFNULL(argument,''))) FROM mysql.general_log ORDER BY event_time, thread_id;
+SELECT '---INNODB---';
+SHOW ENGINE INNODB STATUS
+SELECT '---PSTATUS---';
+SHOW GLOBAL VARIABLES WHERE Variable_name IN ('performance_schema','general_log','log_output');
+"`, 60000);
+				const rps = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
+SET sql_log_off=1;
+SELECT '---PSTMTS---';
+SELECT CONCAT_WS('||', THREAD_ID, EVENT_ID, EVENT_NAME, DIGEST_TEXT, SQL_TEXT, ROWS_EXAMINED, ROWS_SENT, CREATED_TMP_TABLES, CREATED_TMP_DISK_TABLES, TIMER_WAIT, CURRENT_SCHEMA, MYSQL_ERRNO) FROM performance_schema.events_statements_history_long ORDER BY TIMER_START;
+SELECT '---PSTAGES---';
+SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM performance_schema.events_stages_history_long ORDER BY TIMER_START LIMIT 200;
+"`, 20000);
+				post = rpost ? { rc: rpost.exitCode ?? -1, out: (rpost.stdout + rpost.stderr).slice(0, EXEC_MAX) + (rps ? "\n" + (rps.stdout + rps.stderr).slice(0, EXEC_MAX) : "\nP_S skipped") } : { rc: -1, out: "post timed out" };
+				const rpos2 = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; true");
+				if (post) post.os = rpos2 ? (rpos2.stdout + rpos2.stderr).slice(0, 8000) : "os timed out";
+			}
+			return Response.json({ status: r.status, wallMs, bodyBytes: body.length, bodyHead: new TextDecoder().decode(body.subarray(0, 400)), stats: statsSnap, copiesDropped: droppedSnap,
+				log: b64(log), copies: copiesSnap,
+				...(verify ? { verify: true, pre, post } : {}) });
 		}
 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
 		if (web) return this.#webFetch(req, `/vm/${web[1]}/http`, web[2] ?? "/");
@@ -1915,6 +2000,8 @@ export default {
 			if (r.status !== 404) return r;
 			return ns.get(ns.idFromName(pr[1]!)).fetch(req);
 		}
+		const kt = /^\/vm\/([A-Za-z0-9_-]{1,64})\/(kotel(?:-verify)?|guest-exec)$/.exec(url.pathname);
+		if (kt && (env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1" && env.RUN_TOKEN && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return ns.get(ns.idFromName(`run-${kt[1]}`)).fetch(req);
 		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
 		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a generic terminal's.
 		if (!m || m[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });

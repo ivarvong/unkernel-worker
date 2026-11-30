@@ -1,0 +1,140 @@
+# WordPress post-render SQL (local, kwtel/kotel only)
+
+HTTP 200 in 2637 ms, body 66638 bytes.
+kwtel records: 1943 (SOCK 287, MySQL SOCK 218, writes 36).
+copy_from_user payloads kept: 358 (dropped 0).
+Queries: 34. Sum of write syscall durs: 6.956 ms. Sum of write-to-result-read: 177.496 ms (34 queries).
+
+  1. [0.00 ms, syscall 0.200 ms, rtt 0.901 ms] COM_QUERY
+SET NAMES utf8mb4
+  2. [1.20 ms, syscall 0.150 ms, rtt 0.951 ms] COM_QUERY
+SET NAMES 'utf8mb4' COLLATE 'utf8mb4_unicode_520_ci'
+  3. [2.15 ms, syscall 0.200 ms, rtt 0.000 ms] COM_QUERY
+SELECT @@SESSION.sql_mode
+  4. [3.20 ms, syscall 0.050 ms, rtt 1.051 ms] COM_QUERY
+SET SESSION sql_mode='ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION'
+  5. [4.25 ms, syscall 0.200 ms, rtt 0.000 ms] COM_INIT_DB
+wordpress
+  6. [27.20 ms, syscall 0.150 ms, rtt 10.300 ms] COM_QUERY
+SELECT option_name, option_value FROM wp_options WHERE autoload IN ( 'yes', 'on', 'auto-on', 'auto' )
+  7. [112.20 ms, syscall 0.150 ms, rtt 4.300 ms] COM_QUERY
+SELECT option_value FROM wp_options WHERE option_name = 'WPLANG' LIMIT 1
+  8. [449.20 ms, syscall 0.150 ms, rtt 6.551 ms] COM_QUERY
+SELECT option_name, option_value FROM wp_options WHERE option_name IN ('_site_transient_wp_theme_files_patterns-d526beb725a014c7acfdce0965b772fa','_site_transient_timeout_wp_theme_files_patterns-d526beb725a014c7acfdce0965b772fa')
+  9. [520.20 ms, syscall 0.150 ms, rtt 4.300 ms] COM_QUERY
+SELECT option_value FROM wp_options WHERE option_name = 'theme_switched' LIMIT 1
+ 10. [531.25 ms, syscall 0.200 ms, rtt 5.751 ms] COM_QUERY
+SELECT   wp_posts.*
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.ID = 4 AND wp_posts.post_type = 'post'
+					 
+					 ORDER BY wp_posts.post_date DESC
+					 
+ 11. [540.20 ms, syscall 0.100 ms, rtt 8.500 ms] COM_QUERY
+SELECT DISTINCT t.term_id, tr.object_id
+			 FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+			 WHERE tt.taxonomy IN ('category', 'post_tag', 'post_format') AND tr.object_id IN (4)
+			 ORDER BY t.name ASC
+			 
+ 12. [549.35 ms, syscall 0.100 ms, rtt 3.449 ms] COM_QUERY
+SELECT t.*, tt.* FROM wp_terms AS t INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id WHERE t.term_id IN (1)
+ 13. [554.20 ms, syscall 0.050 ms, rtt 3.501 ms] COM_QUERY
+SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (4) ORDER BY meta_id ASC
+ 14. [581.20 ms, syscall 0.200 ms, rtt 6.601 ms] COM_QUERY
+SELECT  t.term_id
+			 FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id
+			 WHERE tt.taxonomy IN ('wp_theme') AND t.name IN ('twentytwentyfive')
+			 
+			 LIMIT 1
+ 15. [591.20 ms, syscall 0.150 ms, rtt 3.703 ms] COM_QUERY
+SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_name IN ('single','single-post','single-post-kotel-post') AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_template' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 3
+ 16. [956.20 ms, syscall 0.200 ms, rtt 4.500 ms] COM_QUERY
+SELECT option_value FROM wp_options WHERE option_name = 'can_compress_scripts' LIMIT 1
+ 17. [999.20 ms, syscall 0.150 ms, rtt 3.501 ms] COM_QUERY
+SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_name IN ('header') AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_template_part' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1
+ 18. [1176.20 ms, syscall 0.150 ms, rtt 6.450 ms] COM_QUERY
+SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_type = 'wp_navigation' AND ((wp_posts.post_status = 'publish'))
+					 
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1
+ 19. [1183.20 ms, syscall 1.150 ms, rtt 4.350 ms] COM_QUERY
+SELECT wp_posts.* FROM wp_posts WHERE ID IN (5)
+ 20. [1189.20 ms, syscall 1.050 ms, rtt 3.501 ms] COM_QUERY
+SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (5) ORDER BY meta_id ASC
+ 21. [1202.20 ms, syscall 0.150 ms, rtt 7.053 ms] COM_QUERY
+SELECT   wp_posts.*
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_type = 'page' AND ((wp_posts.post_status = 'publish'))
+					 
+					 ORDER BY wp_posts.menu_order ASC, wp_posts.post_title ASC
+					 
+ 22. [1338.20 ms, syscall 0.150 ms, rtt 4.400 ms] COM_QUERY
+SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_global_styles' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1
+ 23. [1739.85 ms, syscall 0.200 ms, rtt 9.798 ms] COM_QUERY
+SELECT p.ID FROM wp_posts AS p  WHERE (p.post_date < '2026-11-30 15:03:02' OR (p.post_date = '2026-11-30 15:03:02' AND p.ID < 4)) AND p.post_type = 'post'  AND p.post_status = 'publish' ORDER BY p.post_date DESC, p.ID DESC LIMIT 1
+ 24. [1751.20 ms, syscall 0.050 ms, rtt 3.501 ms] COM_QUERY
+SELECT * FROM wp_posts WHERE ID = 1 LIMIT 1
+ 25. [1769.20 ms, syscall 0.150 ms, rtt 6.600 ms] COM_QUERY
+SELECT p.ID FROM wp_posts AS p  WHERE (p.post_date > '2026-11-30 15:03:02' OR (p.post_date = '2026-11-30 15:03:02' AND p.ID > 4)) AND p.post_type = 'post'  AND p.post_status = 'publish' ORDER BY p.post_date ASC, p.ID ASC LIMIT 1
+ 26. [1819.65 ms, syscall 0.200 ms, rtt 28.728 ms] COM_QUERY
+SELECT SQL_CALC_FOUND_ROWS wp_comments.comment_ID
+			 FROM wp_comments 
+			 WHERE ( comment_approved = '1' ) AND comment_post_ID = 4 AND comment_type NOT IN ('note') AND comment_parent = 0
+			 
+			 ORDER BY wp_comments.comment_date_gmt ASC, wp_comments.comment_ID ASC
+			 
+ 27. [1899.40 ms, syscall 0.200 ms, rtt 6.350 ms] COM_QUERY
+SELECT SQL_CALC_FOUND_ROWS  wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))
+					 
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 4
+ 28. [1907.20 ms, syscall 0.200 ms, rtt 4.654 ms] COM_QUERY
+SELECT FOUND_ROWS()
+ 29. [1911.95 ms, syscall 0.100 ms, rtt 3.547 ms] COM_QUERY
+SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (1) ORDER BY meta_id ASC
+ 30. [1918.20 ms, syscall 0.050 ms, rtt 7.501 ms] COM_QUERY
+SELECT DISTINCT t.term_id, tr.object_id
+			 FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+			 WHERE tt.taxonomy IN ('category', 'post_tag', 'post_format') AND tr.object_id IN (1)
+			 ORDER BY t.name ASC
+			 
+ 31. [1933.20 ms, syscall 0.150 ms, rtt 3.451 ms] COM_QUERY
+SELECT user_id, meta_key, meta_value FROM wp_usermeta WHERE user_id IN (1) ORDER BY umeta_id ASC
+ 32. [1938.20 ms, syscall 0.150 ms, rtt 1.350 ms] COM_QUERY
+SELECT * FROM wp_users WHERE ID IN (1)
+ 33. [2037.20 ms, syscall 0.150 ms, rtt 5.902 ms] COM_QUERY
+SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_name IN ('footer') AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_template_part' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1
+ 34. [2074.20 ms, syscall 0.150 ms, rtt 2.500 ms] COM_QUERY
+SELECT option_value FROM wp_options WHERE option_name = 'site_logo' LIMIT 1

@@ -1,2 +1,5 @@
 VM_TOKEN=change-me
 RUN_TOKEN=change-me
+# Local kotel / kwtel capture only. Do not deploy these.
+# KPROF_PERIOD=100000
+# KOTEL_LOCAL=1
