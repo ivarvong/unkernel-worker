@@ -1442,7 +1442,7 @@ TRUNCATE TABLE mysql.general_log;
 SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Com_select','Com_set_option','Com_init_db','Com_change_db','Com_query','Connections','Threads_connected','Created_tmp_tables','Created_tmp_disk_tables','Slow_queries','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Innodb_data_reads','Innodb_data_writes','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_rows_read','Innodb_rows_inserted','Innodb_rows_updated','Innodb_rows_deleted');
 SHOW GLOBAL STATUS LIKE 'Innodb%';
 "`);
-				pre = rpre ? { rc: rpre.exitCode, out: (rpre.stdout + rpre.stderr).slice(0, EXEC_MAX) } : { rc: -1, out: "pre timed out" };
+				pre = rpre ? { rc: rpre.exitCode ?? -1, out: (rpre.stdout + rpre.stderr).slice(0, EXEC_MAX) } : { rc: -1, out: "pre timed out" };
 				const rpos = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; echo '---PIDFILES---'; cat /run/mysqld/mysqld.pid 2>/dev/null; echo; pidof nginx php-fpm83 php-fpm mysqld mariadbd 2>/dev/null; true");
 				pre.os = rpos ? (rpos.stdout + rpos.stderr).slice(0, 8000) : "os timed out";
 			}
@@ -1480,7 +1480,7 @@ SELECT CONCAT_WS('||', THREAD_ID, EVENT_ID, EVENT_NAME, DIGEST_TEXT, SQL_TEXT, R
 SELECT '---PSTAGES---';
 SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM performance_schema.events_stages_history_long ORDER BY TIMER_START LIMIT 200;
 "`, 20000);
-				post = rpost ? { rc: rpost.exitCode, out: (rpost.stdout + rpost.stderr).slice(0, EXEC_MAX) + (rps ? "\n" + (rps.stdout + rps.stderr).slice(0, EXEC_MAX) : "\nP_S skipped") } : { rc: -1, out: "post timed out" };
+				post = rpost ? { rc: rpost.exitCode ?? -1, out: (rpost.stdout + rpost.stderr).slice(0, EXEC_MAX) + (rps ? "\n" + (rps.stdout + rps.stderr).slice(0, EXEC_MAX) : "\nP_S skipped") } : { rc: -1, out: "post timed out" };
 				const rpos2 = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; true");
 				if (post) post.os = rpos2 ? (rpos2.stdout + rpos2.stderr).slice(0, 8000) : "os timed out";
 			}
