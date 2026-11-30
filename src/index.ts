@@ -11,12 +11,12 @@ import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redi
 import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../unkernel/js/core/block.ts";
 import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
-import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows } from "./store.ts";
+import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, socketsBackend } from "./net.ts";
 import { vclock } from "../unkernel/js/core/wasi.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
-import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./golden.ts";
+import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
@@ -27,11 +27,18 @@ const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
 const EXEC_MAX = 1 << 20;
-/** Most 4 KiB blocks of the data disk in JS memory (dirty or held by the save in flight) before a write waits for a flush (4 MiB). Override with DIRTY_MAX (hillclimb). */
-const DIRTY_MAX_DEFAULT = 1024;
-function dirtyMax(env: unknown): number {
+/**
+ * Most bytes of data-disk data in JS memory (CowDisk's blocks, dirty or held by the save in flight, plus
+ * the chunk or segment buffers that save is writing) before a write waits for a flush. Sized against the
+ * isolate: guest RAM (96-128 MiB of wasm memory) + this + readahead (<= 4 MiB) + the store's row cache
+ * (4 MiB) + the isolate's golden chunk cache (12 MiB) stay well under the ~240 MiB an isolate reached in
+ * the headroom agent's probes (notebook).
+ */
+// The value is store.ts DISK_DEFAULTS.dirtyBytes; per VM and job: DiskConfig.dirtyBytes.
+/** DIRTY_MAX (hillclimb, in 4 KiB blocks, 64-16384) overrides DiskConfig.dirtyBytes; null when unset. */
+function dirtyMaxBytes(env: unknown): number | null {
 	const n = Number((env as { DIRTY_MAX?: unknown } | undefined)?.DIRTY_MAX);
-	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) : DIRTY_MAX_DEFAULT;
+	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) * 4096 : null;
 }
 /** CowDisk readahead knobs (unkernel/js/core/block.ts statics). Defaults: RA_MIN 8, RA_MAX 128, AHEAD_MAX 1024. */
 function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadMax: number } {
@@ -127,13 +134,18 @@ class BytesBase implements DiskBase {
  * from each statement's cursor.rowsWritten. `acct.rows` is this instance's total; each RPC reports
  * its own share, and the CI sums them per job, reset and seed.
  */
-function countRows(sql: SqlStorage, acct: { rows: number; statements: number }): void {
+function countRows(sql: SqlStorage, acct: { rows: number; statements: number; reads?: number }): void {
 	const exec = sql.exec.bind(sql);
+	let last: SqlStorageCursor<Record<string, SqlStorageValue>> | undefined;
 	(sql as { exec: typeof sql.exec }).exec = ((query: string, ...bindings: unknown[]) => {
 		const c = exec(query, ...bindings);
 		// A write statement has run by the time exec() returns; a SELECT writes nothing.
 		acct.rows += c.rowsWritten;
 		acct.statements++;
+		// Rows read are billed too ($0.001 per million). A cursor's rowsRead grows as it is consumed, so
+		// the previous statement's count is taken at the next exec (by then it has been read).
+		if (last) acct.reads = (acct.reads ?? 0) + last.rowsRead;
+		last = c;
 		return c;
 	}) as typeof sql.exec;
 }
@@ -173,45 +185,51 @@ export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
 	/** Rows written by this instance (countRows). */
-	#acct = { rows: 0, statements: 0 };
+	#acct: { rows: number; statements: number; reads?: number } = { rows: 0, statements: 0, reads: 0 };
 	constructor(ctx: DurableObjectState, env: unknown) {
 		super(ctx, env as never);
 		countRows(ctx.storage.sql, this.#acct);
 	}
 
 	/** The persistent data disk (ext4 "kwdata"): its blocks live in this object's SQLite storage. */
-	async #dataDisk(log: (m: string) => void, { journal = false, onMismatch = "clear", onSaveError }: { journal?: boolean; onMismatch?: "clear" | "refuse"; onSaveError?: (e: unknown) => void } = {}): Promise<CowDisk> {
+	async #dataDisk(log: (m: string) => void, { journal = false, onMismatch = "clear", onSaveError, cfg = this.#cfg() }: { journal?: boolean; onMismatch?: "clear" | "refuse"; onSaveError?: (e: unknown) => void; cfg?: DiskConfig } = {}): Promise<CowDisk> {
 		const gz = bundledBoot(kernelModule as WebAssembly.Module).datadisk;
 		if (!gz) throw new Error("the kernel bundle has no data disk template");
 		const tpl = decodeKwsparse(await gunzipIfNeeded(gz));
 		const base = new ZeroBase(tpl.size);
 		base.identity = `kwdata:${tpl.size}`;
-		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal });
+		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB });
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
-		const saveChunk = Number((this.env as { SAVE_CHUNK?: unknown }).SAVE_CHUNK);
-		if (Number.isFinite(saveChunk) && saveChunk >= 64 && saveChunk <= 16384) store.chunkSize = Math.floor(saveChunk);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
 		// CowDisk keeps written blocks in JS memory until a save to SQLite has committed, and a
 		// guest that writes a lot without flushing (its clock, and so ext4's commit timer, stands
 		// still while it computes; swap-out never flushes) grew that without bound. A write that
-		// finds DIRTY_MAX blocks in memory (dirty, or held by the save in flight) first waits for
-		// flushes until fewer are, so the disk's share of the isolate stays near DIRTY_MAX x 4 KiB
-		// (plus the requests already accepted). Flushing only after the write let swap-out reach
+		// finds `cap` bytes held (dirty blocks, or chunk/segment buffers of the save in flight) first
+		// waits for flushes until less is, so the disk's share of the isolate stays near `cap`
+		// (DiskConfig.dirtyBytes, or DIRTY_MAX x 4 KiB; plus the requests already accepted). Flushing only after the write let swap-out reach
 		// 10,634 blocks (41.5 MiB) with DIRTY_MAX 4096.
-		const cap = dirtyMax(this.env);
+		const cap = dirtyMaxBytes(this.env) ?? cfg.dirtyBytes;
 		const ra = applyCowReadahead(this.env);
 		const write = disk.write.bind(disk);
+		const held = () => disk.mem.size * 4096 + store.inflightBytes;
+		const peak = () => {
+			const h = held(), all = h + disk.ahead.size * 4096 + store.memBytes - store.inflightBytes + goldenCacheBytes().bytes;
+			if (h > this.#diskStats.maxDirtyBytes) this.#diskStats.maxDirtyBytes = h;
+			if (all > this.#diskStats.maxHostBytes) this.#diskStats.maxHostBytes = all;
+		};
 		disk.write = (off, views) => {
-			if (disk.mem.size < cap) {
+			if (held() < cap) {
 				const r = write(off, views);
 				if (disk.mem.size > this.#diskStats.maxDirty) this.#diskStats.maxDirty = disk.mem.size;
+				peak();
 				return r;
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (disk.mem.size >= cap) await disk.flush();
+				while (held() >= cap) { peak(); await disk.flush(); }
 				await write(off, views);
+				peak();
 			})();
 		};
 		const flush = disk.flush.bind(disk);
@@ -225,8 +243,8 @@ export class VM extends DurableObject {
 			return r;
 		};
 		this.#diskStore = store;
-		this.#diskStats.dirtyMax = cap;
-		this.#diskStats.saveChunk = store.chunkSize;
+		this.#diskStats.dirtyBytes = cap;
+		this.#diskStats.saveBytes = cfg.saveBytes;
 		this.#diskStats.cowRa = ra;
 		this.#cowDisk = disk;
 		return disk;
@@ -234,7 +252,26 @@ export class VM extends DurableObject {
 
 	#diskStore: SqlStore | undefined;
 	#cowDisk: CowDisk | undefined;
-	#diskStats = { forcedFlushes: 0, maxDirty: 0, dirtyMax: DIRTY_MAX_DEFAULT, saveChunk: 1024, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 }, flushes: 0, lastFlushMs: 0, flushMsTotal: 0 };
+	#diskStats = { forcedFlushes: 0, maxDirty: 0, maxDirtyBytes: 0, maxHostBytes: 0, dirtyBytes: 4 << 20, saveBytes: 2 << 20, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 }, flushes: 0, lastFlushMs: 0, flushMsTotal: 0 };
+
+	/** The layout of a disk this object creates: DISK_LAYOUT (c64, c128, c256, c1024, log, log4), else DEFAULT_LAYOUT. */
+	#layout(): Layout { return parseLayout((this.env as { DISK_LAYOUT?: string }).DISK_LAYOUT) ?? DEFAULT_LAYOUT; }
+	/** The disk config: store.ts defaults, then this Worker's DISK_CONFIG (JSON) and DISK_LAYOUT, then the request's. */
+	#cfg(over?: unknown): DiskConfig {
+		let base: Partial<DiskConfig> = {};
+		try { base = JSON.parse((this.env as { DISK_CONFIG?: string }).DISK_CONFIG ?? "{}"); } catch { /* ignore a bad var */ }
+		return diskConfig(over, { swapMiB: swapMiB(undefined, this.env), ...base, layout: (base.layout ?? this.#layout()) as Layout });
+	}
+	/** The config the last data disk was opened with. */
+	/**
+	 * Where lazy shards read golden chunks, read only: GOLDEN_RPC (the CI Worker's GoldenReader entrypoint,
+	 * which holds the R2 binding; GOLDEN_READ=r2 forces the direct path) or this Worker's GOLDEN bucket.
+	 */
+	#goldenSource(): GoldenSource | null {
+		const env = this.env as { GOLDEN_RPC?: Parameters<typeof rpcGoldenSource>[0]; GOLDEN?: R2Bucket; GOLDEN_READ?: string };
+		if (env.GOLDEN_RPC && env.GOLDEN_READ !== "r2") return rpcGoldenSource(env.GOLDEN_RPC);
+		return env.GOLDEN ? r2GoldenSource(env.GOLDEN) : null;
+	}
 
 	#vm: Promise<KernelInstance> | undefined;
 	#sockets = new Set<WebSocket>();
@@ -317,7 +354,9 @@ export class VM extends DurableObject {
 			const e = await erofs.catch((err) => { erofs = undefined; throw err; });
 			return new BaseDisk(new BytesBase(e.bytes, e.identity));
 		},
-		dataDisk: (log, opts) => this.#dataDisk(log, opts),
+		dataDisk: (log, opts) => this.#dataDisk(log, { ...opts, cfg: this.#cfg(opts.disk) }),
+		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
+		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
@@ -342,7 +381,7 @@ export class VM extends DurableObject {
 		if (!this.#running && !this.#jobs.running()) await this.#settleRun();
 		// Job request telemetry arms kprof on each hop (GOLDEN stores kwtel/folded). GET /kprof stays KPROF_LOCAL-only.
 		const tel = spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: spec.telemetry } : {};
-		return this.#jobs.start(vm, { ...spec, swap: swapMiB(spec.swap, this.env), ...tel });
+		return this.#jobs.start(vm, { ...spec, swap: swapMiB(typeof spec.disk?.swapMiB === "number" ? spec.disk.swapMiB : spec.swap, this.env), ...tel });
 	}
 	/** Drain (ci.ts, before a deploy): the running job checkpoints and waits, or goes on (job.ts drain). */
 	async jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.drain(on); }
@@ -368,70 +407,133 @@ export class VM extends DurableObject {
 	async jobCancel(id: string): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.cancel(id); }
 
 	/** CI golden disks (golden.ts, ci.ts): copy this object's data disk to R2, or replace it with one from R2. */
-	async diskExport(name: string, replace = false): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name, replace)); }
-	async diskImport(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => importGolden(this.ctx.storage, b, name)); }
+	async diskExport(name: string, replace = false): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name, replace, this.#goldenSource())); }
+	/** The old import (4 KiB rows) is gone: a shard reads its golden lazily (diskPrepare). */
+	async diskImport(name: string): Promise<Record<string, unknown>> { return this.diskPrepare(name); }
+	/** Make golden `name`'s chunk layout for `layout` (golden.ts rechunkGolden; once per export and size). */
+	async goldenRechunk(name: string, layout: string): Promise<Record<string, unknown>> {
+		const l = parseLayout(layout);
+		if (!l) return { failed: `layout ${layout}?` };
+		return this.#golden(async (b) => { const r = await rechunkGolden(b, name, layoutKib(l)); return { ...r, chunks: r.chunks.length }; });
+	}
+	/** Golden `name`'s logical digest from its c<i> objects (the reference for the reset proof). */
+	async goldenDigest(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => goldenDigest(b, name)); }
 	/**
 	 * Make this object's data disk golden `name` (a CI shard before a job): if the disk is already
 	 * pooled on that golden, roll it back with the pool journal (store.ts resetPool: rows written
 	 * ~ the blocks earlier jobs dirtied); else import it from R2 (~64k rows), unless `noImport`, which
 	 * answers {needImport: true} instead (the CI limits how many imports run at once).
 	 */
-	async diskPrepare(name: string, noImport = false): Promise<Record<string, unknown>> {
-		const r0 = this.#acct.rows;
-		const pool = poolOf(this.ctx.storage.sql);
+	async diskPrepare(name: string, noImport = false, opts: { layout?: string; disk?: Partial<DiskConfig> } = {}): Promise<Record<string, unknown>> {
+		void noImport; // a lazy shard copies nothing: there is no import to hold back
+		const r0 = this.#acct.rows, t0 = Date.now();
+		const cfg = this.#cfg({ ...(opts.disk ?? {}), ...(opts.layout ? { layout: opts.layout } : {}) });
+		const layout = cfg.layout, kib = goldenKibFor(cfg);
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		const m = bucket ? await goldenManifest(bucket, name).catch(() => undefined) : undefined;
 		if (!m) return { failed: `no golden ${name}` };
 		const want = goldenVersion(m);
-		const identity = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'identity'").toArray()[0]?.v as string | undefined;
-		if (pool?.golden === want && identity === m.identity) {
-			if (this.#running || this.#jobs.running() || this.#vm || this.#web) return { failed: "busy: a run, job, terminal or web kernel is using this vm" };
-			this.#running = true;
-			this.#runningUntil = Date.now() + 600000;
-			try {
-				const dirty = poolRows(this.ctx.storage.sql);
+		if (this.#running || this.#jobs.running() || this.#vm || this.#web) return { failed: "busy: a run, job, terminal or web kernel is using this vm" };
+		this.#running = true;
+		this.#runningUntil = Date.now() + 600000;
+		try {
+			const sql = this.ctx.storage.sql;
+			const pool = poolOf(sql);
+			const identity = sql.exec("SELECT v FROM meta WHERE k = 'identity'").toArray()[0]?.v as string | undefined;
+			const fmt = sql.exec("SELECT v FROM meta WHERE k = 'fmt'").toArray()[0]?.v as string | undefined;
+			const segs = sql.exec("SELECT v FROM meta WHERE k = 'seg_blocks'").toArray()[0]?.v as string | undefined;
+			const sameLayout = pool?.lazy && pool.lazy.kib === kib && (fmt === "log") === isLog(layout) && (!isLog(layout) || segs === String(segBlocks(layout)));
+			const eager = sql.exec("SELECT v FROM meta WHERE k = 'eager'").toArray().length > 0;
+			if (pool?.golden === want && identity === m.identity && sameLayout && eager === !cfg.overlay) {
+				const dirty = poolRows(sql);
 				const r = await resetPool(this.ctx.storage);
-				return { reused: true, golden: want, dirtyBlocks: dirty, resetBlocks: r.blocks, resetMs: r.ms, rowsWritten: this.#acct.rows - r0 };
-			} catch (e) { return { failed: String((e as Error).message ?? e) }; } finally { this.#running = false; }
-		}
-		if (noImport) return { needImport: true, pooledOn: pool?.golden ?? null };
-		const r = await this.diskImport(name);
-		return { ...r, reused: false, rowsWritten: this.#acct.rows - r0 };
+				const copy = cfg.overlay ? null : await this.#copyGolden(cfg);
+				return { reused: true, lazy: cfg.overlay, layout, golden: want, dirtyRows: dirty, resetRows: r.chunks, resetMs: r.ms, copy, config: cfg, rowsWritten: this.#acct.rows - r0 };
+			}
+			// The golden's chunk layout for this size: made once per export (the first shard to need it).
+			const rc = await rechunkGolden(bucket!, name, kib);
+			const st = await startLazy(this.ctx.storage, { version: want, name, prefix: goldenPrefix(m), kib, identity: m.identity, gen: m.gen }, layout);
+			if (cfg.overlay) sql.exec("DELETE FROM meta WHERE k = 'eager'"); else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('eager', '1')");
+			const copy = cfg.overlay ? null : await this.#copyGolden(cfg);
+			return { reused: false, lazy: cfg.overlay, copy, config: cfg, layout, golden: want, rechunked: rc.made, rechunkMs: rc.ms, goldenChunks: rc.chunks.length, droppedLegacyRowsWritten: st.dropped, deletedChunkRows: st.chunks, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0 };
+		} catch (e) { return { failed: String((e as Error).message ?? e) }; } finally { this.#running = false; }
 	}
-	/** SHA-256 over the data disk's rows (block number and content, in block order): proves a reset gives back the golden disk. */
+	/**
+	 * Overlay off: copy every golden chunk into this object's own rows (the old import, in the new layout):
+	 * a baseline for the sweeps. Written as flushes of 4096 blocks, outside any journal.
+	 */
+	async #copyGolden(cfg: DiskConfig): Promise<Record<string, unknown>> {
+		const t0 = Date.now(), r0 = this.#acct.rows;
+		const store = new SqlStore(this.ctx.storage, () => new Map(), { journal: false, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes });
+		const identity = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'identity'").one().v as string;
+		const keys = await store.keys(identity);
+		let blocks = 0;
+		for (let i = 0; i < keys.length; i += 4096) {
+			const part = keys.slice(i, i + 4096), m = await store.getBlocks(part);
+			const puts = part.map((b) => [b, m.get(b)!] as [number, Uint8Array]).filter(([, d]) => d.length);
+			blocks += puts.length;
+			await store.save(puts, []);
+		}
+		return { blocks, rows: this.#acct.rows - r0, ms: Date.now() - t0 };
+	}
+
+	/**
+	 * The logical digest of the data disk (store.ts DiskHasher: every non-zero 4 KiB block in order, through
+	 * every layer), so a reset shard, a fresh shard and the golden's own export (goldenDigest) compare.
+	 */
 	async diskDigest(): Promise<Record<string, unknown>> {
 		const sql = this.ctx.storage.sql, t0 = Date.now();
 		const meta = Object.fromEntries(sql.exec("SELECT k, v FROM meta").toArray().map((r) => [r.k, r.v]));
-		// Chunked hash: SHA-256 of the concatenated SHA-256s of 1024-row groups (Workers' crypto has no streaming digest).
-		const parts: Uint8Array[] = [];
-		let last = -1, rows = 0;
-		for (;;) {
-			const rs = sql.exec("SELECT n, d FROM blk WHERE n > ? ORDER BY n LIMIT 1024", last).toArray();
-			if (!rs.length) break;
-			let size = 0;
-			for (const r of rs) size += 8 + (r.d as ArrayBuffer).byteLength;
-			const buf = new Uint8Array(size), dv = new DataView(buf.buffer);
-			let o = 0;
-			for (const r of rs) { const d = new Uint8Array(r.d as ArrayBuffer); dv.setUint32(o, r.n as number, true); dv.setUint32(o + 4, d.length, true); buf.set(d, o + 8); o += 8 + d.length; }
-			parts.push(new Uint8Array(await crypto.subtle.digest("SHA-256", buf)));
-			rows += rs.length; last = rs[rs.length - 1]!.n as number;
-		}
-		const all = new Uint8Array(parts.length * 32);
-		parts.forEach((p, i) => all.set(p, i * 32));
-		const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", all))].map((b) => b.toString(16).padStart(2, "0")).join("");
-		return { rows, sha256: hex, gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, poolRows: poolRows(sql), ms: Date.now() - t0 };
+		const h = new DiskHasher();
+		for await (const part of diskBlocks(this.ctx.storage, this.#goldenSource())) for (const [n, d] of part) await h.add(n, d);
+		return { blocks: h.blocks, sha256: await h.hex(), gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, fmt: meta.fmt ?? null, chunkKiB: meta.chunk_kib ?? null,
+			poolRows: poolRows(sql), chunkRows: sql.exec("SELECT count(*) AS c FROM chk").one().c, segRows: sql.exec("SELECT count(*) AS c FROM seg").one().c, legacyRows: sql.exec("SELECT count(*) AS c FROM blk").one().c, ms: Date.now() - t0 };
 	}
 	/** Rows written by this instance so far, and the pool journal's size. */
 	async acct(): Promise<Record<string, unknown>> {
 		const pool = poolOf(this.ctx.storage.sql) ?? null, rows = poolRows(this.ctx.storage.sql);
-		return { ...this.#acct, pool, poolRows: rows };
+		return { ...this.#acct, pool, poolRows: rows, golden: { ...goldenStats, cache: goldenCacheBytes() } };
 	}
+	/**
+	 * Read amplification of a 4 KiB read from a big row: for rows of 64 KiB .. 4 MiB, the time of `n` random
+	 * substr(d, off, 4096) reads against `n` whole-row reads (and their rows-read counts). In a scratch table,
+	 * dropped after (DROP TABLE: no per-row writes). Diagnostics for the log layout's segment size.
+	 */
+	async storeBench(n = 2000): Promise<Record<string, unknown>> {
+		const sql = this.ctx.storage.sql, out: Record<string, unknown>[] = [];
+		sql.exec("DROP TABLE IF EXISTS bench");
+		sql.exec("CREATE TABLE bench (s INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+		const sizes = [64 << 10, 256 << 10, 1 << 20, 2 << 20, 4 << 20], rows = 16;
+		let x = 12345;
+		const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; return (x >>>= 0); };
+		for (const size of sizes) {
+			sql.exec("DELETE FROM bench");
+			const buf = new Uint8Array(size);
+			for (let i = 0; i < size; i += 4) new DataView(buf.buffer).setUint32(i, rnd());
+			for (let r = 0; r < rows; r++) sql.exec("INSERT INTO bench (s, d) VALUES (?, ?)", r, buf);
+			await this.ctx.storage.sync();
+			let t = performance.now(), rr = 0, bytes = 0;
+			for (let i = 0; i < n; i++) { const c = sql.exec("SELECT substr(d, ?, 4096) AS x FROM bench WHERE s = ?", (rnd() % (size / 4096)) * 4096 + 1, rnd() % rows); bytes += (c.one().x as ArrayBuffer).byteLength; rr += c.rowsRead; }
+			const subMs = performance.now() - t;
+			t = performance.now();
+			const m = Math.max(20, Math.floor(n / Math.max(1, size >> 18)));
+			for (let i = 0; i < m; i++) { const c = sql.exec("SELECT d FROM bench WHERE s = ?", rnd() % rows); bytes += (c.one().d as ArrayBuffer).byteLength; }
+			const fullMs = performance.now() - t;
+			// The same through JS: read the row, slice 4 KiB (what a whole-chunk read costs a 4 KiB guest read).
+			out.push({ rowKiB: size >> 10, substrUsPerRead: +((subMs * 1000) / n).toFixed(1), fullRowUsPerRead: +((fullMs * 1000) / m).toFixed(1), substrRowsRead: rr / n, bytes });
+		}
+		sql.exec("DROP TABLE bench");
+		await this.ctx.storage.sync();
+		return { n, results: out, note: "performance.now() moves only at I/O in production workerd; read locally, or compare the ratios" };
+	}
+
 	/** CI platform GC (src/platform/gc.ts): this object's storage size and disk identity, without booting anything. */
 	async diskInfo(): Promise<Record<string, unknown>> {
 		const sql = this.ctx.storage.sql;
 		const has = (t: string) => sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t).toArray().length > 0;
 		const meta = has("meta") ? Object.fromEntries(sql.exec("SELECT k, v FROM meta WHERE k IN ('identity', 'gen', 'golden')").toArray().map((r) => [r.k as string, r.v as string])) : {};
-		return { databaseSize: sql.databaseSize, blocks: has("blk") ? sql.exec("SELECT count(*) AS c FROM blk").one().c : 0, ...meta, running: this.#running || !!this.#jobs.running() || !!this.#vm || !!this.#web };
+		const count = (t: string) => has(t) ? sql.exec(`SELECT count(*) AS c FROM ${t}`).one().c : 0;
+		return { databaseSize: sql.databaseSize, blocks: count("blk"), chunkRows: count("chk"), segRows: count("seg"), ...meta, running: this.#running || !!this.#jobs.running() || !!this.#vm || !!this.#web };
 	}
 	/** CI platform GC: delete everything this object stores. Refused while a run, job or terminal uses it. */
 	async diskWipe(): Promise<Record<string, unknown>> {
@@ -461,7 +563,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig> } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -480,7 +582,12 @@ export class VM extends DurableObject {
 		const outMax = Math.max(2000, Math.min(Number(opts.outMax) || 2000, 960000));
 		const env = opts.env && typeof opts.env === "object" ? Object.fromEntries(Object.entries(opts.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string" && v.length <= 4096).slice(0, 64)) : undefined;
 		const r0 = this.#acct.rows;
-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+		// A request's disk config (DiskConfig): its memoryMiB wins over the argument, its swapMiB over `swap`, and its
+		// zswap knobs run before the commands (the swapfile itself is swap.ts's, on before the first command).
+		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...(opts.disk ?? {}) });
+		if (opts.disk) { memoryMiB = cfg.memoryMiB; if (cmds.length) cmds = [guestPrelude(cfg) + cmds[0], ...cmds.slice(1)]; }
+		const q0 = this.#acct.reads ?? 0;
+		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; }
 	}
 
 	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
@@ -510,7 +617,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg()): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -528,18 +635,19 @@ export class VM extends DurableObject {
 		let admitted: symbol | undefined;
 		try {
 			const r = await fetch(`${RELEASE}/alpine.erofs`);
+			if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
 			const disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), "selftest"));
 			out.rolledBackBlocks = await this.#settleRun();
 			{
 				const sql = this.ctx.storage.sql, g = storedGen(sql);
-				sql.exec("DELETE FROM blk_undo");
+				clearJournal(sql);
 				sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('runbase', ?)", g === undefined ? "none" : String(g));
 				await this.ctx.storage.sync();
 			}
 			// A save that fails with the platform's reset stops the kernel at once (no EIO for the guest to act on);
 			// the reply says storageReset and the Worker replays the run, which rolls the disk back first (#settleRun).
 			let reset: string | undefined;
-			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true, onSaveError: (e) => {
+			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true, cfg, onSaveError: (e) => {
 				const msg = String((e as Error)?.message ?? e);
 				if (reset || !STORAGE_RESET.test(msg)) return;
 				reset = msg;
@@ -596,7 +704,7 @@ export class VM extends DurableObject {
 			await within(vm.exec("/bin/sync"), 60000);
 			if (reset) throw new Error(`storage reset: ${reset}`);
 			out.synced = await vm.sync();
-			out.disk = { ...data.stats, memBytes: data.memBytes, store: this.#diskStore?.stats, ...this.#diskStats };
+			out.disk = { ...data.stats, memBytes: data.memBytes, layout: this.#diskStore?.layout, store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), prefetch: this.#diskStore?.prefetch, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats };
 			// The commands ran but their disk writes are not all durable (a save failed, or the sync
 			// timed out): the run is NOT done. Its reply used to say done with synced:false, and a
 			// caller that did not look lost the writes silently (the golden scripts had to check).
@@ -607,10 +715,13 @@ export class VM extends DurableObject {
 			}
 			// Every write is durable: this run's result stands, drop its journal.
 			this.ctx.storage.transactionSync(() => {
-				this.ctx.storage.sql.exec("DELETE FROM blk_undo");
+				clearJournal(this.ctx.storage.sql);
 				this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'runbase'");
 			});
 			await this.ctx.storage.sync();
+			// The log's overwritten blocks: given back between runs (never while a journal is open).
+			this.#diskStore?.saveHot();
+			out.compact = cfg.compactMiB ? await compactLog(this.ctx.storage, { minDeadBytes: cfg.compactMiB << 20 }) : null;
 			// Headroom probe (job.probeMiB): with the guest still resident, allocate and touch that much more.
 			if (probeMiB > 0) {
 				const held: Uint8Array[] = [];
@@ -1718,7 +1829,7 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string } };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig> };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -1727,7 +1838,7 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).

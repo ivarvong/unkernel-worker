@@ -4,5 +4,6 @@
 import { platformFetch, platformScheduled } from "./platform/routes.ts";
 export { CI } from "./ci.ts";
 export { Platform } from "./platform/registry.ts";
+export { GoldenReader } from "./golden-reader.ts";
 
 export default { fetch: platformFetch, scheduled: platformScheduled };
