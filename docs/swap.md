@@ -20,3 +20,15 @@ Local npm / matplotlib / job numbers: [docs/results.md](results.md#swap-local-20
 | `git repack -a -d -f --depth=50 --window=250` | **aborted** (hops 4, cancelled 12:23:07 PM EST) | not run | — | last sample 2.1 MiB | dropped from the plan; pack still 32.15 MiB |
 
 Production job `j-mx3jl4fw-29ef7a` on Worker `unkernel-redis-poc` only (VM `repack`, not the Redis guest). Hop 0 was a free platform reset of a fresh object; hop 1 died at the 300 s isolate `cpuMs` limit during standard pack (disk rolled back); hop 2 checkpointed mid-clone (`snapBytes` 76.1 MiB, 98,553 rows); hop 3 finished, rc 0. Success-path `pswpin`/`pswpout` stayed 0 (SwapUsed was zswap, not swapfile I/O). `pgpgin` +106,544 pages, `pgpgout` +152,132 pages (4 KiB). Peak SwapUsed stayed well inside the 1 GiB swapfile and the 10% zswap pool. The guest did not OOM. Details: [docs/repack/](repack/).
+
+## git repack of ivarvong/mpl (production, 2026-11-30)
+
+Full clone with blobs, then `git repack -a -d`, 96 MiB guest + 1 GiB swapfile, Worker `unkernel-redis-poc` only. Details: [docs/repack/#git-repack-of-ivarvongmpl-production-2026-11-30](repack/README.md#git-repack-of-ivarvongmpl-production-2026-11-30).
+
+| step | prod guest | native | SwapUsed peak | notes |
+| --- | ---: | ---: | ---: | --- |
+| `git clone` (full) | 65 s | 1.454 s | 1.25 MiB (1,280 KiB) | 4,186 objects, 25.66 MiB, 98 commits |
+| `git repack -a -d` | 11 s, rc 0 | 0.118 s | 0.63 MiB (644 KiB) | one hop; `pswpin`/`pswpout` 0 |
+
+Peak SwapUsed stayed under 1.3 MiB. The guest did not OOM.
+
