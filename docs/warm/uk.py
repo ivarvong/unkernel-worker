@@ -4,23 +4,16 @@
 #   uk.py warm <name> <image> <vm> [tamper]     POST /warm/<image> {vm}
 #   uk.py clone <name> <image> <vm>             POST /warm/<image>/clone {vm}
 #   uk.py post <name> <path> <json>             any POST
-# ENV: UK_RUN_TOKEN; PROD=1 -> UK_URL through Cloudflare Access (cf-access-token); else local 127.0.0.1:8904. UK_DIR: output dir.
-import json, os, subprocess, sys, time, http.client, ssl, urllib.parse
+# ENV: UK_RUN_TOKEN; UK_URL (default http://127.0.0.1:8904); UK_HEADERS='{"h":"v"}' adds headers to every request. UK_DIR: output dir.
+import json, os, sys, time, http.client, ssl, urllib.parse
 W = os.environ.get("UK_DIR", os.getcwd())
-PROD = os.environ.get("PROD") == "1"
-if PROD:
-    U = os.environ["UK_URL"]  # the deployment, behind an access proxy
-    TOK = os.environ["UK_RUN_TOKEN"]
-else:
-    U = "http://127.0.0.1:8904"
-    TOK = os.environ["UK_RUN_TOKEN"]
+U = os.environ.get("UK_URL", "http://127.0.0.1:8904")
+TOK = os.environ["UK_RUN_TOKEN"]
+EXTRA = json.loads(os.environ.get("UK_HEADERS", "{}"))
 os.makedirs(f"{W}/raw", exist_ok=True)
 
 def headers():
-    h = {"authorization": f"Bearer {TOK}", "content-type": "application/json"}
-    if PROD:
-        h["cf-access-token"] = subprocess.run(["cloudflared", "access", "token", f"-app={U}"], capture_output=True, text=True).stdout.strip()
-    return h
+    return {"authorization": f"Bearer {TOK}", "content-type": "application/json", **EXTRA}
 
 def conn():
     u = urllib.parse.urlparse(U)

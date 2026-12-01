@@ -1,7 +1,31 @@
 # WordPress post-render SQL via kwtel (kotel)
 
-Local only. Branch `poc-wp` from `ivarvong/unkernel-worker`.
-No deployed Worker was touched. The dev server uses a free port, never 8787–8792, 16379, or 16380.
+Local only. No deployed Worker was touched. The dev server uses a free port, never 8787–8792, 16379, or 16380.
+
+## Now: native capture (kwtel v2)
+
+Since [unkernel#1](https://github.com/ivarvong/unkernel/pull/1) the kernel copies the payloads itself: with
+`KOTEL=1` on a kwtel v2 kernel, the host sets `kw_tel.data_cap` (`KOTEL_DATA_CAP`, default 1024, max 4096) and
+every SOCK record of a socket read or write is followed by a DATA record with its first bytes.
+`scripts/decode-kotel.mjs` attaches each DATA record to its SOCK record (same thread, same `sk`) and reassembles
+the MySQL stream from those. The offline wasm wrap of `raw_copy_from_user` (`scripts/patch-kwtel-copy.mjs`) and
+its host hook are gone; the sections below from 2026-11-30 were captured with them.
+
+Re-verified 2026-12-01 (local `cf dev` on the box, America/New_York; `KOTEL=1`, `KOTEL_DATA_CAP=4096`, the kernel
+bundle `worker-kernel-0ae94b94`), `SKIP_PS=1 node scripts/run-verify.mjs wp1 <out>`:
+
+| series | runs | kotel SQL | general_log WP SQL | ordered matches | mismatches | MySQL writes without DATA |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | warm1-3, cold1 | 34 each | 34 each | 34 each | 0 | 0 |
+| 2 | warm1-3, cold1 | 34 each | 34 each | 34 each | 0 | 0 |
+| earlier run | cold1 | 34 | 34 | 34 | 0 | 0 |
+
+Warm renders took 2.8–3.3 s wall, cold (php-fpm restarted) 14.5–14.8 s. Ring drops 0. (Three more warm
+captures in that earlier run got HTTP 500 and no SQL: the performance_schema attempt had restarted mysqld, and
+WordPress could not reach it until php-fpm restarted. `SKIP_PS=1` skips that attempt.)
+
+The same kernel also exports live traces: 20 renders sent to `tools/kotel/otlp-recv.mjs` gave 20 traces, 830
+spans, all valid OTLP JSON, and 34 SQL spans in every trace (30 SELECT, 3 SET, 1 USE).
 
 ## What kotel is
 
@@ -18,7 +42,7 @@ record has metadata only. To recover SQL, this worktree adds a small host-side
 capture of `raw_copy_from_user` destinations (the kernel buffer already holds
 the user bytes when the call returns).
 
-## What was added (this worktree only)
+## What was added on 2026-11-30 (the wrap and its hook were removed on 2026-12-01, see above)
 
 1. **Offline wasm patch** `scripts/patch-kwtel-copy.mjs` — applied to
    `src/unkernel.wasm` *before* `cf dev` (workerd cannot compile wasm from
@@ -64,8 +88,7 @@ Timeline: `docs/kotel/kotel-render.png` and `docs/kotel/kotel-render-zoom300ms.p
 ## Repro
 
 ```sh
-# 1. From the repo root. Rebuild the patched kernel from the stock bundle if needed:
-node scripts/patch-kwtel-copy.mjs src/unkernel.wasm.orig src/unkernel.wasm
+# 1. The pinned kernel (kwtel v2): ./fetch-kernel.sh. In the dev config: KOTEL=1, KOTEL_LOCAL=1, KPROF_PERIOD.
 
 # 2. Start local cf dev (writes the port to dev/port; tokens stay in dev/.dev.vars)
 ./scripts/start-dev.sh
@@ -96,7 +119,6 @@ which uses Host `localhost`/`127.0.0.1` and is the traced render.
 | `out/render/kotel-dump.json` (local, not committed; ~850 KB raw dump) | raw kwtel log + payloads from the traced GET |
 | `guest/setup.sh` | Alpine community repo, nginx, php83-fpm, MariaDB, WordPress |
 | `guest/start.sh` | started by the Worker web kernel (`/data/web/start.sh`) |
-| `scripts/patch-kwtel-copy.mjs` | wasm instrumenter |
 | `scripts/decode-kotel.mjs` | MySQL wire decode |
 | `scripts/capture-render.mjs` | warm + kotel + decode |
 | `dev/.dev.vars` | local tokens (not printed) |
