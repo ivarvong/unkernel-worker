@@ -16,7 +16,8 @@ checks, 49 test files, and 477 pixel-comparison cases in time-balanced slices.
 
 - GitHub Actions on the same commit took 154 s natively.
 - Cost is almost entirely SQLite rows written (golden import and swap pages). DO duration is a few cents. A
-  log-structured block layout measured locally cut rows per job 10-400x, but it isn't in this tree.
+  log-structured block layout measured locally cut rows per job 10-400x. It is now the default for new disks
+  (src/store.ts, layout "log"); the runs above used the older 4 KiB-row layout and were not re-run.
 - Interpreter speed in production is 88-101 MIPS. The lower bound on wall time from the longest jobs is about
   344 s, whatever the shard count.
 
