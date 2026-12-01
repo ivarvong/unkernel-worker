@@ -18,6 +18,9 @@ RELEASE_SHA=38baa567b6785619df5037fabe0c177223970afb12baf3ad52c74a4f45f21e40
 TAG=v0.3.0-261129-61519ce
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 out=src/unkernel.wasm tmp=src/unkernel.wasm.part
+# src/nativefn.wasm (native functions, tools/nativefn/build.sh) is optional: an empty module (the 8-byte wasm
+# header) stands in so the Worker always bundles; src/nativefn.ts then reports the feature unavailable.
+[ -f src/nativefn.wasm ] || printf '\0asm\1\0\0\0' > src/nativefn.wasm
 if [ "${1:-}" = release ]; then
 	want=$RELEASE_SHA
 	curl -fsSL "https://github.com/pithings/unkernel/releases/download/$TAG/unkernel-up.wasm.gz" | gunzip > "$tmp"
