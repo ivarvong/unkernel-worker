@@ -173,7 +173,7 @@ class Session {
 		this.tgtLen = b.length;
 	}
 	close(): void {
-		for (const h of [...this.idx.keys()]) this.drop(h);
+		for (const h of Array.from(this.idx.keys())) this.drop(h); // drop() mutates idx
 		if (this.tgt) this.x.kw_free(this.tgt);
 	}
 }

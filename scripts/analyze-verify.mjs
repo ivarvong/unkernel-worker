@@ -132,7 +132,7 @@ function splitMarkers(text) {
   const marks = ["---GENLOG---", "---INNODB---", "---PSTATUS---", "---PSTMTS---", "---PSTAGES---"];
   const pos = {};
   for (const m of marks) pos[m] = text.indexOf(m);
-  const slice = (a, b) => {
+  const slice = (a) => {
     const i = pos[a];
     if (i < 0) return "";
     let end = text.length;
@@ -156,11 +156,6 @@ function splitMarkers(text) {
 function isWpHost(h) {
   const s = String(h || "").toLowerCase();
   return s.includes("wp") && (s.includes("127.0.0.1") || s.includes("localhost"));
-}
-
-function isSqlEvent(row) {
-  const c = String(row.command_type || "").toLowerCase().replace(/\s+/g, "");
-  return c === "query" || c === "initdb" || c === "connect" || c === "quit" || c === "prepare" || c === "execute" || c === "close stmt" || c === "closestmt";
 }
 
 function logKind(row) {
@@ -208,7 +203,6 @@ function analyze(dump, label = "run") {
   const preParts = splitMarkers(dump.pre?.out || "");
   const postParts = splitMarkers(dump.post?.out || "");
   const preSt = parseStatus(preParts.status);
-  const postSt = parseStatus(postParts.status || postParts.status);
   // Prefer post's head (STATUS before GENLOG)
   const statusPost = parseStatus(postParts.status);
   const deltas = {};
@@ -288,7 +282,6 @@ function analyze(dump, label = "run") {
   const firstHttpRead = http80.filter((s) => s.op === "READ").sort((a, b) => a.ts - b.ts)[0];
   const firstMysql = sockWriteMysql.sort((a, b) => a.ts - b.ts)[0];
 
-  const windowBeforeNginx = firstHttp && tMin && firstHttp.ts - tMin > 5e6; // >5ms of records before HTTP? unusual
   const mysqlBeforeHttp = firstMysql && firstHttp && firstMysql.ts < firstHttp.ts;
 
   // openat paths: the kernel's PATH records (kwtel v2 path_ns) for slow enough calls
@@ -297,7 +290,6 @@ function analyze(dump, label = "run") {
   for (const o of openSys) {
     if (o.ret >= 0 && o.path) fdPath.set(`${o.tgid}:${o.ret}`, o.path);
   }
-  const closeSys = sys.filter((r) => r.name === "close");
   // Don't delete on close mid-window; keep last path.
 
   const ioByPath = {};
@@ -392,7 +384,7 @@ function analyze(dump, label = "run") {
   const mHit = innodb.match(/Buffer pool hit rate\s+([^\n]+)/);
   if (mHit) bufPool.hitRate = mHit[1].trim();
   const mReads = innodb.match(/Pages read\s+(\d+),\s*created\s+(\d+),\s*written\s+(\d+)/);
-  if (mReads) bufPool.pagesRead = +mReads[1], bufPool.pagesCreated = +mReads[2], bufPool.pagesWritten = +mReads[3];
+  if (mReads) { bufPool.pagesRead = +mReads[1]; bufPool.pagesCreated = +mReads[2]; bufPool.pagesWritten = +mReads[3]; }
 
   const report = {
     local: true,
