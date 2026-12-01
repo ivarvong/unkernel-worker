@@ -1576,11 +1576,24 @@ export class VM extends DurableObject {
 			const loc = r.headers.get("location");
 			if (loc?.startsWith("/") && !loc.startsWith("//")) out.set("location", prefix + loc);
 			if (!r.body) { end(); return new Response(null, { status: r.status, headers: out }); }
+			// The request ends when its body is through, fails, or the client cancels it (a TransformStream's flush never
+			// runs on cancel: such a request stayed "in flight" for good, so admin stop said busy and the DO never idled).
 			let n = 0;
-			const capped = r.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-				transform(c, ctl) { n += c.length; if (n > HTTP_RESP_MAX) { ctl.error(new Error("response too large")); end(); } else ctl.enqueue(c); },
-				flush() { end(); },
-			}));
+			const rd = r.body.getReader();
+			const capped = new ReadableStream<Uint8Array>({
+				async pull(ctl) {
+					try {
+						const got = await within(rd.read(), HTTP_TIMEOUT_MS);
+						if (!got) throw new DOMException("guest http body timed out", "TimeoutError");
+						const { done, value } = got;
+						if (done) { end(); ctl.close(); return; }
+						n += value.length;
+						if (n > HTTP_RESP_MAX) { end(); ctl.error(new Error("response too large")); rd.cancel().catch(() => {}); return; }
+						ctl.enqueue(value);
+					} catch (e) { end(e); ctl.error(e); rd.cancel().catch(() => {}); }
+				},
+				cancel(reason) { end(new Error("client cancelled")); return rd.cancel(reason).catch(() => {}); },
+			});
 			return new Response(capped, { status: r.status, headers: out });
 		} catch (e) {
 			end(e);
