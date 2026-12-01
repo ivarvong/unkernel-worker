@@ -15,6 +15,7 @@ import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, res
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, socketsBackend } from "./net.ts";
 import { vclock } from "../unkernel/js/core/wasi.ts";
+import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
 import { GuestHttpPool } from "./guest-http.ts";
 import { fetchOver } from "../unkernel/js/core/http.ts";
@@ -233,16 +234,19 @@ export class VM extends DurableObject {
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (held() >= cap) { peak(); await disk.flush(); }
+				while (held() >= cap) { peak(); await flushNow(); }
 				await write(off, views);
 				peak();
 			})();
 		};
 		const flush = disk.flush.bind(disk);
-		disk.flush = () => {
+		const flushNow = () => disk.flush === flush ? flush() : (disk.flush as (now?: boolean) => ReturnType<typeof flush>)(true);
+		(disk as { flush: (now?: boolean) => ReturnType<typeof flush> }).flush = (now = false) => {
 			this.#diskStats.flushes++;
 			const t = Date.now();
-			const r = flush();
+			// A guest flush during a guest HTTP request starts after the responses (#afterResponses); not a forced one.
+			const wait = now ? undefined : this.#afterResponses();
+			const r = wait ? wait.then(() => flush()) : flush();
 			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
 			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
 			done();
@@ -776,6 +780,48 @@ export class VM extends DurableObject {
 	// request (`/data/web/stop.sh` first), or when a /run/ or job needs the disk.
 	#web: Promise<KernelInstance> | undefined;
 	#webInflight = 0;
+	/**
+	 * Guest HTTP requests in flight (not Redis pumps), those that asked for no deferral (x-uk-defer: 0, for A/B), and
+	 * how many finished. While one is in flight, a guest disk flush waits to start its SQLite save until none is (or
+	 * 2 more have finished, or DEFER_MAX_MS): a storage write before the response is sent holds the response at the
+	 * DO's output gate, and the save's sync holds the guest at its next yield (yieldGate). The flush still completes
+	 * only once durable, so fsync/fdatasync keep their meaning; only the flushing guest task waits longer.
+	 */
+	#httpInflight = 0;
+	#httpNoDefer = 0;
+	#httpDone = 0;
+	#idleWaiters: Array<() => void> = [];
+	deferStats = { deferred: 0, waitMsTotal: 0, waitMsMax: 0, byIdle: 0, byCount: 0, byTimer: 0 };
+	#kickIdle(): void {
+		if (!this.#idleWaiters.length) return;
+		const ws = this.#idleWaiters;
+		this.#idleWaiters = [];
+		for (const w of ws) w();
+	}
+	/** Resolves when no guest HTTP request is in flight, after 2 more finish, or after DEFER_MAX_MS (default 100). */
+	#afterResponses(): Promise<void> | undefined {
+		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER === "0") return undefined;
+		const t0 = Date.now(), done0 = this.#httpDone, max = Number((this.env as { DEFER_MAX_MS?: string }).DEFER_MAX_MS) || 100;
+		this.deferStats.deferred++;
+		return new Promise<void>((resolve) => {
+			let fin = false;
+			const finish = (why: "byIdle" | "byCount" | "byTimer") => {
+				if (fin) return;
+				fin = true; clearTimeout(timer);
+				const ms = Date.now() - t0;
+				this.deferStats[why]++; this.deferStats.waitMsTotal += ms; this.deferStats.waitMsMax = Math.max(this.deferStats.waitMsMax, ms);
+				resolve();
+			};
+			const timer = setTimeout(() => finish("byTimer"), max);
+			const check = () => {
+				if (fin) return;
+				if (this.#httpInflight === 0) finish("byIdle");
+				else if (this.#httpDone - done0 >= 2) finish("byCount");
+				else this.#idleWaiters.push(check);
+			};
+			this.#idleWaiters.push(check);
+		});
+	}
 	#webLast = 0;
 	#webUnpulse: (() => void) | undefined;
 	#webStopping = false;
@@ -1237,7 +1283,7 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { ...this.deferStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	#webTelOn(): boolean {
 		this.#ensureRedisSnap();
@@ -1446,6 +1492,7 @@ export class VM extends DurableObject {
 		const cl = req.headers.get("content-length");
 		if (cl !== null && !(Number(cl) <= HTTP_BODY_MAX)) return new Response("request body too large\n", { status: 413 });
 		const tr = beginTrace(req, path);
+		if (tr && req.headers.get("x-uk-public") === "1") tr.public = true;
 		let vm: KernelInstance;
 		try { vm = await this.#ensureWeb(); mark(tr, "ensured"); } catch (e) {
 			if (tr) { tr.error = `ensureWeb: ${String((e as Error)?.message ?? e).slice(0, 180)}`; endTrace(tr, undefined, this.#webDone); finishTrace(tr); }
@@ -1474,10 +1521,17 @@ export class VM extends DurableObject {
 		this.#pulseOn();
 		this.#armKeep();
 		this.#webInflight++;
+		const noDefer = req.headers.get("x-uk-defer") === "0";
+		this.#httpInflight++;
+		if (noDefer) this.#httpNoDefer++;
 		let ended = false;
 		const end = (err?: unknown) => {
 			if (ended) return;
 			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep();
+			this.#httpInflight--;
+			if (noDefer) this.#httpNoDefer--;
+			this.#httpDone++;
+			this.#kickIdle();
 			if (tr) {
 				if (err) tr.error = String((err as Error)?.message ?? err).slice(0, 200);
 				this.#webOpen.set(tr.traceId, tr);
@@ -1486,7 +1540,7 @@ export class VM extends DurableObject {
 		};
 		try {
 			const target = `${path}${url.search}`;
-			if (tr) h.set("traceparent", guestTraceparent(tr));
+			if (tr && (this.env as { TRACE_GUEST?: string }).TRACE_GUEST !== "0") h.set("traceparent", guestTraceparent(tr));
 			const pooled = !(body instanceof ReadableStream) && req.headers.get("x-uk-pool") !== "0" && (this.env as { WEB_POOL?: string }).WEB_POOL !== "0";
 			let r: Response;
 			if (pooled) {
@@ -1548,6 +1602,8 @@ export class VM extends DurableObject {
 	#kotelTrace(t: KotelTrace, vm: KernelInstance | undefined): void {
 		const tr = this.#webOpen.get(t.traceId) ?? this.#webTraces.findLast((x) => x.traceId === t.traceId);
 		if (tr && vm) tr.kotel = kotelSpans(t, vm, tr.bridge);
+		const pt = this.#pubRecent.get(t.traceId);
+		if (pt && vm && !this.#webOpen.has(t.traceId)) { pt.kotel = kotelSpans(t, vm, pt.bridge); this.#pubQueue(pt); }
 	}
 
 	/** A finished trace: out of the open ones, into the ring GET /vm/<id>/web/traces reads. */
@@ -1555,7 +1611,70 @@ export class VM extends DurableObject {
 		this.#webOpen.delete(t.traceId);
 		this.#webTraces.push(t);
 		if (this.#webTraces.length > 300) this.#webTraces.splice(0, this.#webTraces.length - 300);
+		if (t.public) this.#pubQueue(t);
 	};
+
+	// Public traces (src/trace-page.ts): sanitized records in a SQLite ring of PUB_TRACES rows, written when no guest
+	// HTTP request is in flight (a write before a response holds it at the output gate) or once PUB_BATCH are waiting.
+	static readonly PUB_TRACES = 500;
+	static readonly PUB_BATCH = 32;
+	#pubPending = new Map<string, PubTrace>();
+	#pubRecent = new Map<string, WebTrace>();
+	#pubWaiting = false;
+	/** Python's clock bracket per guest pid: D in [lo, hi] (guest CLOCK_MONOTONIC ms + D = DO ms). */
+	#pyClock = { pid: -1, lo: -Infinity, hi: Infinity };
+	#pubQueue(t: WebTrace): void {
+		const g = (typeof t.guest === "object" && t.guest ? t.guest : {}) as { pid?: number; spans?: [string, number, number][] };
+		const a = g.spans?.find((x) => x[0].startsWith("asgi"));
+		const M: Record<string, number> = {};
+		for (const m of t.marks) M[m[0]] = m[2];
+		if (a && M.written !== undefined && M.read0 !== undefined) {
+			const lo = M.written - a[1] / 1e6, hi = M.read0 - a[2] / 1e6;
+			const c = this.#pyClock;
+			if (c.pid !== g.pid || Math.max(c.lo, lo) > Math.min(c.hi, hi)) { c.pid = g.pid ?? -1; c.lo = lo; c.hi = hi; }
+			else { c.lo = Math.max(c.lo, lo); c.hi = Math.min(c.hi, hi); }
+		}
+		const c = this.#pyClock, okD = Number.isFinite(c.lo) && Number.isFinite(c.hi) && c.pid === (g.pid ?? -2);
+		this.#pubPending.set(t.traceId, pubTrace(t, okD ? (c.lo + c.hi) / 2 : undefined, okD ? (c.hi - c.lo) / 2 : undefined));
+		this.#pubRecent.set(t.traceId, t);
+		if (this.#pubRecent.size > 64) this.#pubRecent.delete(this.#pubRecent.keys().next().value!);
+		this.#pubFlushSoon();
+	}
+	#pubFlushSoon(): void {
+		if (this.#httpInflight === 0 || this.#pubPending.size >= VM.PUB_BATCH) { this.#pubFlush(); return; }
+		if (this.#pubWaiting) return;
+		this.#pubWaiting = true;
+		const check = () => { if (this.#httpInflight === 0 || this.#pubPending.size >= VM.PUB_BATCH) { this.#pubWaiting = false; this.#pubFlush(); } else this.#idleWaiters.push(check); };
+		this.#idleWaiters.push(check);
+	}
+	#pubFlush(): void {
+		if (!this.#pubPending.size) return;
+		const sql = this.ctx.storage.sql, rows = [...this.#pubPending.values()];
+		this.#pubPending.clear();
+		try {
+			this.ctx.storage.transactionSync(() => {
+				sql.exec("CREATE TABLE IF NOT EXISTS pub_traces (seq INTEGER PRIMARY KEY AUTOINCREMENT, trace_id TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, j TEXT NOT NULL)");
+				for (const r of rows) sql.exec("INSERT INTO pub_traces (trace_id, at, j) VALUES (?, ?, ?) ON CONFLICT(trace_id) DO UPDATE SET j = excluded.j", r.traceId, Math.round(r.at), JSON.stringify(r));
+				sql.exec("DELETE FROM pub_traces WHERE seq <= (SELECT MAX(seq) FROM pub_traces) - ?", VM.PUB_TRACES);
+			});
+		} catch (e) { console.log(`[traces] store failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`); }
+	}
+	/** GET /vm/<id>/traces[/<traceId>]: the public trace pages (HTML). */
+	async webTracePage(traceId: string | null, base: string, live: boolean, vmName: string): Promise<{ status: number; html: string }> {
+		const sql = this.ctx.storage.sql;
+		const has = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pub_traces'").toArray().length > 0;
+		const parse = (j: unknown) => { try { return JSON.parse(String(j)) as PubTrace; } catch { return null; } };
+		if (traceId) {
+			const t = this.#pubPending.get(traceId) ?? (has ? parse(sql.exec("SELECT j FROM pub_traces WHERE trace_id = ?", traceId).toArray()[0]?.j) : null);
+			if (!t) return { status: 404, html: `<!doctype html><meta charset=utf-8><p>No such trace (the ring keeps the last ${VM.PUB_TRACES}). <a href="${base}">Recent traces</a></p>` };
+			return { status: 200, html: tracePage(vmName, t, base) };
+		}
+		const stored = has ? sql.exec("SELECT j FROM pub_traces ORDER BY seq DESC LIMIT 20").toArray().map((r) => parse(r.j)).filter((x): x is PubTrace => !!x) : [];
+		const pend = [...this.#pubPending.values()].reverse();
+		const seen = new Set<string>();
+		const all = [...pend, ...stored].filter((t) => !seen.has(t.traceId) && !!seen.add(t.traceId)).sort((a, b) => b.at - a.at).slice(0, 20);
+		return { status: 200, html: listPage(vmName, all, base, live) };
+	}
 
 	/** A trivial call, for the Worker's round trip to this object. */
 	async webPing(): Promise<{ t: number }> { return { t: Date.now() }; }
@@ -1847,12 +1966,13 @@ async function viewKey(token: string, what: string): Promise<string> {
  * A traced /vm/<id>/http request (src/otel.ts): the Worker's span is the parent of the DO's. Its arrival, response
  * head and response end (Date.now()) go to the DO once the body is through (webTraceWorker).
  */
-async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext): Promise<Response> {
+async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext, o: { ping?: boolean; publicBase?: string; report?: boolean } = {}): Promise<Response> {
 	// The Worker <-> DO round trip on its own, just before (a trivial RPC; at c=1 the object is idle then): in production
 	// the DO's clock stands still while it computes, so only the Worker can time the DO, and this splits that time.
-	const q0 = Date.now();
-	await stub.webPing().catch(() => null);
-	const pingMs = Date.now() - q0, colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+	// Not for public requests (always traced): there it would add a round trip to every request.
+	let pingMs: number | undefined;
+	if (o.ping !== false) { const q0 = Date.now(); await stub.webPing().catch(() => null); pingMs = Date.now() - q0; }
+	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
 	const start = Date.now();
 	const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$/.exec((req.headers.get("traceparent") ?? "").trim().toLowerCase());
 	const traceId = m?.[1] ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -1860,11 +1980,13 @@ async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: Executi
 	const th = new Headers(req.headers);
 	th.set("traceparent", `00-${traceId}-${span}-01`);
 	th.set("x-uk-w0", String(start));
+	if (o.publicBase) th.set("x-uk-public", "1");
 	const r = await stub.fetch(new Request(req, { headers: th }));
 	const head = Date.now();
 	const out = new Headers(r.headers);
-	out.set("x-uk-trace", `${traceId},${span},${start},${head}`);
-	const report = () => ctx.waitUntil(stub.webTraceWorker(traceId, { start, head, end: Date.now(), pingMs, colo }).catch(() => {}));
+	if (o.publicBase) out.set("x-trace-url", `${o.publicBase}/${traceId}`);
+	else out.set("x-uk-trace", `${traceId},${span},${start},${head}`);
+	const report = () => o.report === false ? undefined : ctx.waitUntil(stub.webTraceWorker(traceId, { start, head, end: Date.now(), pingMs, colo }).catch(() => {}));
 	if (!r.body) { report(); return new Response(null, { status: r.status, headers: out }); }
 	return new Response(r.body.pipeThrough(new TransformStream({ flush: report })), { status: r.status, headers: out });
 }
@@ -1951,7 +2073,8 @@ async function publicHttp(req: Request, env: Env, vm: string, path: string): Pro
 	const ip = req.headers.get("cf-connecting-ip") ?? "local";
 	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 	const h = new Headers(req.headers);
-	for (const k of ["authorization", "cookie", "traceparent", "tracestate"]) h.delete(k);
+	for (const k of ["authorization", "cookie", "traceparent", "tracestate", "x-bench-arm"]) h.delete(k);
+	for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
 	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
 	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 	const cl = req.headers.get("content-length");
@@ -2304,6 +2427,14 @@ export default {
 		// Authorization: Bearer <RUN_TOKEN>, or the read/write view key HMAC(RUN_TOKEN, "http:<id>") given once as ?v=,
 		// which is answered with a redirect that sets it as an HttpOnly cookie (ukv) for this prefix and drops it from
 		// the URL. Never ?t=. Neither the bearer nor the cookie reaches the guest (VM.#webFetch).
+		// /vm/<id>/traces[/<traceId>]: public trace pages of a PUBLIC_HTTP VM (src/trace-page.ts); GET/HEAD, rate limited.
+		const tm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/traces(?:\/([0-9a-f]{32}))?\/?$/.exec(url.pathname);
+		if (tm && Object.hasOwn(PUBLIC_HTTP, tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
+			const ip = req.headers.get("cf-connecting-ip") ?? "local";
+			if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${tm[1]}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+			const p = await ns.get(ns.idFromName(`run-${tm[1]}`)).webTracePage(tm[2] ?? null, `/vm/${tm[1]}/traces`, url.searchParams.get("live") === "1", tm[1]!);
+			return new Response(req.method === "HEAD" ? null : p.html, { status: p.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" } });
+		}
 		const hm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(?:\/.*)?$/.exec(url.pathname);
 		if (hm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
@@ -2319,7 +2450,11 @@ export default {
 				// No credentials: only the public allowlist (PUBLIC_HTTP), else 401 as before.
 				const pub = await publicHttp(req, env, hm[1]!, url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/");
 				if (pub instanceof Response) return pub;
-				return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(pub);
+				// Public requests are traced (no ping RPC) into the public trace ring (/vm/<id>/traces): a share
+				// PUBLIC_TRACE_SAMPLE of them (default 1), the rest go straight through.
+				const rate = Number((env as { PUBLIC_TRACE_SAMPLE?: string }).PUBLIC_TRACE_SAMPLE ?? "1");
+				if (!(Math.random() < rate)) return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(pub);
+				return tracedWeb(pub, ns.get(ns.idFromName(`run-${hm[1]}`)), ctx, { ping: false, publicBase: `${url.origin}/vm/${hm[1]}/traces`, report: (env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
 			}
 			if (!req.headers.has("traceparent")) return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
 			return tracedWeb(req, ns.get(ns.idFromName(`run-${hm[1]}`)), ctx);
