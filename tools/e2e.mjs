@@ -319,7 +319,7 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	// and off. Same pack bytes both ways, stock git's fsck passes, and only the "on" run reaches the host.
 	const root = new URL("..", import.meta.url).pathname, bin = `${root}build/nativefn/git`, mod = `${root}src/nativefn.wasm`;
 	if (!existsSync(bin) || !existsSync(mod) || statSync(mod).size <= 8) return { skip: "not built: run tools/nativefn/build.sh (needs zig 0.16.0)" };
-	const vm = `${tag}-nf`, SHA = "a5a7dc084d4d2b7932e85ca049c5204e50a2c721";
+	const vm = `${tag}-nf`, SHA = "a5a7dc084d4d2b7932e85ca049c5204e50a2c721", OBJECTS = 7640; // objects reachable from SHA
 	const up = await fetch(`${BASE}/run/${vm}/file?path=/home/user/kwgit/git`, { method: "PUT", headers: auth, body: readFileSync(bin) });
 	const uj = await up.json().catch(() => ({}));
 	must(up.ok && uj.code === 0, `upload ${up.status}`, uj);
@@ -327,7 +327,8 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	const j = await run(vm, [
 		// apk over https fails TLS verification inside the local guest: the stage uses the http mirrors.
 		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && git --version",
-		`cd ~ && rm -rf orig && git clone -q https://github.com/tj/commander.js orig && git -C orig rev-parse HEAD`,
+		// master only: upstream's other branches (dependabot, release/*) and tags move the object count.
+		`cd ~ && rm -rf orig && git clone -q --single-branch --no-tags https://github.com/tj/commander.js orig && git -C orig rev-parse HEAD`,
 		repack(1), repack(0),
 	], { memoryMiB: 96, timeoutSec: 900 });
 	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup/clone", brief(j));
@@ -337,11 +338,11 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	const ctx = { on, off, ...brief(j) };
 	must(on.code === 0 && off.code === 0, "repack rc", ctx);
 	must(on.fsck === "fsck_rc=0" && off.fsck === "fsck_rc=0", "fsck", ctx);
-	must(on.n === 7859 && off.n === 7859, `objects ${on.n}/${off.n}, want 7859`, ctx);
+	must(on.n === OBJECTS && off.n === OBJECTS, `objects ${on.n}/${off.n}, want ${OBJECTS}`, ctx);
 	must(/^[0-9a-f]{64}$/.test(on.sha) && on.sha === off.sha, "pack sha256 differs between native on and off", ctx);
 	must(on.nf && on.nf.window > 0 && on.nf.sha1 > 0 && on.nf.crc32 > 0, `host counters with native on: ${JSON.stringify(on.nf)}`, ctx);
 	must(!off.nf, `host reached with native off: ${JSON.stringify(off.nf)}`, ctx);
-	return `pack ${on.sha.slice(0, 12)} both ways, 7859 objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms`;
+	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms`;
 }]);
 
 let failed = 0;
