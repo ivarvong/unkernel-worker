@@ -283,6 +283,8 @@ async function goldenIndex(src: GoldenSource, prefix: string, kib: number): Prom
 }
 
 /** Golden chunks `cs` (all in the index), from the isolate's cache or the source, deduplicating fetches in flight. */
+/** One read that needed golden chunks, for a trace: first chunk, chunks needed, chunks fetched by this read, bytes fetched, ms waited. */
+export type GoldenRead = { first: number; chunks: number; fetched: number; kib: number; bytes: number; ms: number; why: string };
 function goldenChunks(src: GoldenSource, g: LazyGolden, cs: number[], mine?: { r2Chunks: number; r2Bytes: number }): Promise<Map<number, Uint8Array>> {
 	const out = new Map<number, Uint8Array>(), waits: Promise<void>[] = [], want: number[] = [];
 	for (const c of cs) {
@@ -659,6 +661,8 @@ export class SqlStore implements OverlayStore {
 	#saveBytes = SAVE_BYTES;
 	/** Golden chunks read in this session, in first-read order (the next open's prefetch list), and the ones prefetched. */
 	#hot = new Set<number>();
+	/** Called after each read that needed golden chunks (a traced request sets it; trace.ts). */
+	onGoldenRead: ((r: GoldenRead) => void) | null = null;
 	#prefetched = new Set<number>();
 	prefetch = { chunks: 0, ms: 0 };
 	#syncs: number[] = [];
@@ -846,7 +850,10 @@ export class SqlStore implements OverlayStore {
 		}
 		if (fromGolden.length) {
 			for (const c of fromGolden) if (!this.#prefetched.has(c)) this.#hot.add(c);
+			const t = Date.now(), b0 = this.stats.r2Bytes, c0 = this.stats.r2Chunks;
 			for (const [c, v] of await goldenChunks(this.#src!, this.#lazy!, fromGolden, this.stats)) out.set(c, v);
+			// A read that waited on golden chunks (fetched now, or already in flight from a prefetch or another read).
+			this.onGoldenRead?.({ first: fromGolden[0] ?? -1, chunks: fromGolden.length, fetched: this.stats.r2Chunks - c0, kib: this.#lazy!.kib, bytes: this.stats.r2Bytes - b0, ms: Date.now() - t, why });
 			if (why === "rmw") this.stats.rmwGolden += fromGolden.length; else this.stats.goldenReads += fromGolden.length;
 		}
 	}

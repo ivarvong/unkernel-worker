@@ -286,7 +286,15 @@ function tracedIo(io: GatewayIo, tr: { t: Trace; parent: string } | null): Gatew
 	if (!tr) return io;
 	const dec = new TextDecoder();
 	let n = 0;
-	return { ...io, send: async (b) => { n++; tr.t.point("gw.chunk", tr.parent, { n, bytes: b.length, kind: chunkKind(dec.decode(b)) }, "worker-io"); await io.send(b); } };
+	const t0 = Date.now(), firsts = new Set<string>();
+	return { ...io, send: async (b) => {
+		n++;
+		const kind = chunkKind(dec.decode(b));
+		tr.t.point("gw.chunk", tr.parent, { n, bytes: b.length, kind }, "worker-io");
+		// The first chunk of each kind (reasoning, text, tool call), ms since the gateway request began (Worker I/O clock).
+		if (!firsts.has(kind)) { firsts.add(kind); tr.t.point(`gw.first.${kind}`, tr.parent, { ms: Date.now() - t0, n }, "worker-io"); }
+		await io.send(b);
+	} };
 }
 
 async function handleLlm(lines: string[], body: Uint8Array, io0: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats, traceRef: TraceRef = noTrace): Promise<void> {
