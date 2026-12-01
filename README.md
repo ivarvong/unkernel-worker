@@ -168,6 +168,7 @@ A deploy resets every live Durable Object. Jobs replay from their last checkpoin
 | `GITHUB_TOKEN` | secret, optional | unkernel-ci | raises the GitHub API rate limit for the shadow comparison with Actions |
 | CI secrets | `PUT /ci/secrets/<owner>/<name>/<NAME>` | Platform DO | handed to `/run/` jobs as environment and redacted from logs |
 | `EGRESS` | var, optional | unkernel | guest egress. Unset means the strict allowlist (npm, GitHub, Alpine CDN, Node downloads; ports 80/443; gateway GET/HEAD). `open` is for trusted operator Workers only |
+| `LLM_GATEWAY`, `LLM_UPSTREAM`, `LLM_API_KEY`, `LLM_AUTH_HEADER`, `LLM_BUDGET` | var + secrets, optional | unkernel | the LLM gateway, off unless `LLM_GATEWAY=1` with an upstream origin and key: see [LLM gateway](#llm-gateway-optional-off-by-default) |
 | `SWAP_MIB`, `ISOLATE_BUDGET_MIB`, `KPROF_PERIOD` | vars, optional | unkernel | swapfile size (1024), isolate memory budget (110), kprof sample period (off) |
 | `DISK_LAYOUT` | var, optional | unkernel | layout of disks created from now on: `log` (default, 1 MiB segments), `log4`, or in-place chunks `c64` ... `c1024`. Existing disks keep theirs |
 | `NATIVE_FN` | var, optional | unkernel | `1` turns on native functions for git (needs `src/nativefn.wasm`, see below). Off by default |
@@ -268,6 +269,23 @@ and the CI service binding. Any escape from wasm into the host JavaScript is a t
 memory blowup resets the neighbours. The fix is to split out a runner Worker with no secrets and no write
 bindings (VMs get golden data streamed over RPC from the CI Worker) before running untrusted PRs. Until then, run
 only code you would run on your own machine with your tokens in its environment.
+
+## LLM gateway (optional, off by default)
+
+A guest can call an LLM API without ever holding the key. With `LLM_GATEWAY=1`, the secret `LLM_UPSTREAM` (a fixed
+`https://` or `http://` origin) and the secret `LLM_API_KEY`, the guest speaks plain HTTP/1.1 to `192.0.2.81:80`
+(`src/net.ts` `handleLlm`). The Worker allows only `POST /v1/messages`, `POST /v1/chat/completions` and
+`GET /v1/models` (exact origin-form targets: no absolute URIs, CONNECT, queries, encodings or dot segments), caps the
+body at 8 MiB, drops every guest header that could carry a credential (`authorization`, `cookie`, `*api-key`,
+`*auth*`, `*token*`, `proxy-*`, ...), sets `LLM_AUTH_HEADER` (default `authorization: Bearer`; a bare name such as
+`x-api-key` sends the key as the value), sends to the fixed origin (Host rewritten), refuses redirects, keeps only
+`content-type`, `cache-control`, `retry-after`, request ids and rate-limit headers in the answer, streams the body
+back (SSE flows as it arrives) and masks every copy of the key's bytes in it (an upstream that echoes the request).
+`LLM_BUDGET` (default 200) caps requests per kernel boot; past it the answer is 429. One request per connection.
+Stock clients work with a dummy key, for example pi's `models.json`:
+`{"providers":{"gw":{"baseUrl":"http://192.0.2.81/v1","api":"openai-completions","apiKey":"dummy","models":[{"id":"<model>"}]}}}`.
+`./e2e.sh --llmgw --only llmgw` checks injection, the refusals, the budget and that the key is in no reply, log or
+storage, against `tools/llmgw-mock.mjs` with a random key.
 
 ## Experiments in this repository
 
