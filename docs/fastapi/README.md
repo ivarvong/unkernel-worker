@@ -97,7 +97,78 @@ Local and prod rows are with `synchronous_commit=on` (the first run); see the ne
 - Prod c=1 includes the box→edge→DO round trip: `GET /vm/fastapi/web` (Worker + DO, no guest) is p50 **39.9 ms**,
   p90 205 ms from the box ([data/prod-floor.json](data/prod-floor.json)). So prod `/health` at c=1 is ~24 ms of guest
   and bridge on top of the network.
-- One 502 in ~7,300 prod requests (POST c=16, sync-off run 1); not investigated further.
+- One 502 in ~7,300 prod requests (POST c=16, sync-off run 1); see "One request, hop by hop" below.
+
+## One request, hop by hop
+
+Tue Dec 1, 2026 (EST), kernel `worker-kernel-0ae94b94`. Each request traced end to end with OpenTelemetry, client →
+Worker → DO → bridge → guest kernel (kotel) → uvicorn → Postgres on one clock: waterfalls, OTLP JSON, method and
+clock error in [otel/README.md](otel/README.md).
+
+**What the traces showed.** Every `/vm/<id>/http` request opened a new kwtty CONNECT session over vsock, then a guest
+TCP connect, accept and close (`Connection: close`): ~4.1–4.9 ms of bridge setup before the first request byte, plus
+the teardown. In the DO the guest is not idle waiting on the host much; idle is between requests. In prod the biggest
+wait is not in the DO at all: the Worker↔DO round trip, 37–42 ms p50 for a trivial RPC, more than the DO's own time.
+
+**Fix (structural): keep-alive bridge.** `src/guest-http.ts` keeps HTTP/1.1 connections to uvicorn open
+(idle ≤ 4 s, under uvicorn's 5 s keep-alive; at most 16), streams responses by content-length or chunked, and retries
+once on a reused connection that closed before a byte came back. Streaming request bodies, `x-uk-pool: 0` or
+`WEB_POOL=0` use the old path. 0 errors and 0 retries in the runs below (271 reuses in prod).
+
+Local, kotel on, p50 of 30 at c=1 (ms; DO and guest rows on the DO clock, workerd's 1 ms timer):
+
+| hop | health old | health new | get old | get new | post old | post new |
+|---|---:|---:|---:|---:|---:|---:|
+| client total | 24.6 | 22.1 | 36.0 | 29.9 | 40.0 | 33.1 |
+| Worker: arrival → DO response head | 17 | 14 | 28 | 23 | 30 | 25 |
+| DO total | 16.0 | 12.0 | 27.0 | 21.0 | 30.9 | 25.0 |
+| bridge: kwtty CONNECT + TCP connect | 4.5 | 0 | 4.9 | 0 | 4.2 | 0 |
+| bridge: write request | 1.0 | 1.1 | 1.0 | 1.1 | 1.0 | 1.1 |
+| guest: request written → asgi start | 2.3 | 3.3 | 2.2 | 4.0 | 1.7 | 3.8 |
+| guest: FastAPI (asgi → response start) | 3.8 | 4.1 | 14.0 | 12.8 | 16.6 | 16.0 |
+| guest: response start → first byte at DO | 2.1 | 2.3 | 2.0 | 2.2 | 2.4 | 2.9 |
+
+The guest wake-up rows (written → asgi, response → DO) are 2–4 ms either way, within the ±1.1–1.7 ms Python clock
+bracket; keep-alive moves some wake-up into uvicorn's epoll (it was idle) but removes 4–5 ms of setup and the close.
+
+Local A/B, same tree, interleaved, 3 repeats × 300 requests, kotel off (`scripts/fastapi-ab.sh`,
+[data/ab/local.jsonl](data/ab/local.jsonl)):
+
+| case | c | old req/s | new req/s | old p50 ms | new p50 ms |
+|---|---:|---:|---:|---:|---:|
+| GET /health | 1 | 44.3 | 45.8 | 21.42 | 17.73 (−17%) |
+| POST /items | 1 | 22.8 | 27.9 (+22%) | 41.79 | 34.54 (−17%) |
+| POST /items | 8 | 29.9 | 35.5 (+19%) | 254.97 | 223.48 (−12%) |
+
+(Medians of the 3 repeats. The same A/B before rebasing onto kotel, [data/ab/local-pre-rebase.jsonl](data/ab/local-pre-rebase.jsonl):
+health 51.9 → 60.2 req/s, POST c=1 27.7 → 32.4, POST c=8 35.3 → 42.7.)
+
+Prod (`unkernel-redis-poc` version `15a4e152`), kotel off, 3 interleaved repeats × 30 requests at c=1 per arm
+(`docs/fastapi/otel/prod-notel/`); median of the repeats' p50 [min..max], ms, Worker clock unless noted:
+
+| hop | health old | health new | get old | get new | post old | post new |
+|---|---:|---:|---:|---:|---:|---:|
+| Worker: arrival → DO response head | 56 [39..100] | 58 [34..98] | 115 [79..120] | 69 [57..112] | 118 [60..120] | 70 [64..113] |
+| Worker↔DO trivial RPC (ping, just before) | 40 [26..87] | 41 [24..81] | 85 [43..87] | 42 [38..73] | 80 [25..85] | 37 [25..82] |
+| DO time to response head (above − ping) | 12 [12..17] | 14 [7..17] | 31 [26..34] | 26 [20..27] | 37 [33..38] | 30 [28..33] |
+| DO total (guest clock, not wall) | 9.0 | 7.0 | 11.8 | 6.2 | 12.1 | 6.0 |
+| bridge connect (guest clock) | 4.1 | 0 | 4.1 | 0 | 4.1 | 0 |
+
+- In prod the DO's time to response head drops 5–7 ms for get and post (health: no change beyond noise). The
+  DO's clock stands still while it computes, so its own rows are guest-clock (vclock) time, not wall time.
+- **The biggest prod wait is the Worker↔DO hop, set by which colo the request enters.** Ping p50 by ingress colo
+  (this box's requests landed in four): IAD 25 ms (min 7, n=165), DFW 41 (n=135), SEA 75 (n=60), LAX 84 (n=180).
+  The DO lives near IAD; the code can't move an existing DO. The client totals from this box (100–300 ms) are
+  mostly box→edge network today and too noisy for a client-side prod A/B ([data/ab/prod.jsonl](data/ab/prod.jsonl)).
+- **Redis c=1 floor (~84 req/s, ~11 ms/op, LD-3)**: the same hop. Its hop-bench put ~10 ms in Worker↔DO
+  request-reply with 0 ms in the DO ([../redis-prod/REPORT.md](../redis-prod/REPORT.md)); that matches the
+  near-colo ping here (IAD min 7 ms). Pipelining or concurrency amortizes it; the bridge fix does not apply (Redis
+  uses `redisPump`, not kwtty CONNECT).
+- **The 502**: not reproduced: 0 errors in 3,600 prod A/B requests this morning (version `9e7ef994`, [data/ab/prod.jsonl](data/ab/prod.jsonl)) and ~950 traced ones since this deploy. Locally a 502 came from `ensureWeb` failing
+  in a cold boot (`guest boot failed: alpine.erofs … -> 618`, the base image fetch); the earlier prod 502 was likely the
+  same class (boot/eviction during the c=16 run), not the request path. Unconfirmed.
+- The kernel change invalidated the RAM snapshots (`snapshot: saved by another kernel build`): fastapi and redis96
+  cold-booted once (~23–25 s). Redis came back from its AOF: PING → PONG, DBSIZE 102,053.
 
 ## Guest memory (prod, warm, after the matrix)
 
@@ -220,6 +291,11 @@ node scripts/fastapi-wamp.mjs fastapi 300 1 on off nofsync   # local only (guest
 node scripts/fastapi-cpu-split.mjs fastapi 300 health get post  # local only
 curl -H "authorization: Bearer $RUN_TOKEN" "$URL/vm/fastapi/prof.folded?sec=10" > p.folded  # KPROF_PERIOD set locally
 scripts/fastapi-native.sh /tmp/fastapi-native setup && scripts/fastapi-native.sh /tmp/fastapi-native start  # :18080
+scripts/fastapi-ab.sh fastapi out.jsonl 3 300 && python3 scripts/fastapi-ab-summary.py out.jsonl  # keep-alive vs CONNECT
+curl -X POST -H "authorization: Bearer $RUN_TOKEN" -d '{"on":true}' $URL/vm/fastapi/web/telemetry  # kotel on (cold boot)
+node scripts/otel-collect.mjs fastapi out/keepalive local 30 health,get,post 1   # 0: CONNECT per request
+node scripts/otel-render.ts out/keepalive/post.otlp.json post.png "title"      # MPL=/workspace/mpl
+python3 scripts/otel-ab-table.py out/*/summary.json
 ```
 
 ## Gaps

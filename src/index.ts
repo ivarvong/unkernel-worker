@@ -15,6 +15,9 @@ import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, res
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, socketsBackend } from "./net.ts";
 import { vclock } from "../unkernel/js/core/wasi.ts";
+import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
+import { GuestHttpPool } from "./guest-http.ts";
+import { fetchOver } from "../unkernel/js/core/http.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
@@ -23,7 +26,7 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
-import type { Kotel } from "../unkernel/js/core/kotel.ts";
+import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
 
@@ -779,6 +782,11 @@ export class VM extends DurableObject {
 	#webGate: Promise<void> = Promise.resolve();
 	#webFromSnap = false;
 	#hopMarks: HopMark[] = [];
+	/** Traced web requests (src/otel.ts), for GET /vm/<id>/web/traces. */
+	#webTraces: WebTrace[] = [];
+	#webOpen = new Map<string, WebTrace>();
+	/** Keep-alive connections to the web kernel's port 80 (src/guest-http.ts). */
+	#webPool: { vm: KernelInstance; pool: GuestHttpPool } | undefined;
 
 	#pulseOn(): void {
 		if (!this.#webUnpulse) this.#webUnpulse = ioPulse(this.ctx.storage);
@@ -1096,9 +1104,12 @@ export class VM extends DurableObject {
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
 		mark("admitMs");
 		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
-		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1.
-		const ko = kotelOn(this.env);
-		const telem = kp || ko ? { telemetry: { period: kp ?? 100000, keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: 200000, ...(ko ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`) } : {}) } } : {};
+		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1, or per VM with POST
+		// /vm/<id>/web/telemetry (records only, no samples). Either way kotel's traces of requests that carry a
+		// traceparent also join the DO's own trace of them (src/otel.ts, docs/fastapi/otel/README.md).
+		const ko = kotelOn(this.env) || this.#webTelOn();
+		const otel = ko ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: (t: KotelTrace) => this.#kotelTrace(t, vmRef) }) } : {};
+		const telem = kp || ko ? { telemetry: { period: kp ?? (kotelOn(this.env) ? 100000 : 0), keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: kp ? 200000 : 1000, ...otel } } : {};
 		const snap = this.#loadRedisSnap();
 		if (this.#snapSkip) this.#webBootInfo.snapSkip = this.#snapSkip;
 		let vm: KernelInstance;
@@ -1227,6 +1238,24 @@ export class VM extends DurableObject {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
 		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+	}
+	#webTelOn(): boolean {
+		this.#ensureRedisSnap();
+		return this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'webtel'").toArray().length > 0;
+	}
+	/**
+	 * Guest kernel telemetry for this VM's web kernel on or off (docs/fastapi/otel/README.md). kwtel's ring exists only
+	 * if armed at boot: on stops the kernel and drops its RAM snapshot, so the next request boots cold with it; off
+	 * stops it (with a snapshot), and the next restore runs without records.
+	 */
+	async webTelemetry(on: boolean): Promise<Record<string, unknown>> {
+		this.#ensureRedisSnap();
+		const sql = this.ctx.storage.sql;
+		if (on) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('webtel', '1')");
+		else sql.exec("DELETE FROM meta WHERE k = 'webtel'");
+		const stopped = await this.#webStop(on ? "telemetry on" : "telemetry off");
+		if (on && stopped) this.#dropRedisSnap();
+		return { ok: stopped, telemetry: on, next: on ? "cold boot with kwtel" : "restore without kwtel" };
 	}
 	async redisStop(): Promise<Record<string, unknown>> {
 		const ok = await this.#webStop("stop");
@@ -1416,8 +1445,10 @@ export class VM extends DurableObject {
 		if (this.#running || this.#jobs.running()) return new Response("busy: a run or job is using this vm\n", { status: 409 });
 		const cl = req.headers.get("content-length");
 		if (cl !== null && !(Number(cl) <= HTTP_BODY_MAX)) return new Response("request body too large\n", { status: 413 });
+		const tr = beginTrace(req, path);
 		let vm: KernelInstance;
-		try { vm = await this.#ensureWeb(); } catch (e) {
+		try { vm = await this.#ensureWeb(); mark(tr, "ensured"); } catch (e) {
+			if (tr) { tr.error = `ensureWeb: ${String((e as Error)?.message ?? e).slice(0, 180)}`; endTrace(tr, undefined, this.#webDone); finishTrace(tr); }
 			if (e instanceof IsolateBusy) return new Response(`${e.message}\n`, { status: 503, headers: { "retry-after": "10" } });
 			return new Response(`guest boot failed: ${(e as Error).message ?? e}\n`, { status: 502 });
 		}
@@ -1444,12 +1475,49 @@ export class VM extends DurableObject {
 		this.#armKeep();
 		this.#webInflight++;
 		let ended = false;
-		const end = () => { if (ended) return; ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); };
+		const end = (err?: unknown) => {
+			if (ended) return;
+			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep();
+			if (tr) {
+				if (err) tr.error = String((err as Error)?.message ?? err).slice(0, 200);
+				this.#webOpen.set(tr.traceId, tr);
+				endTrace(tr, vm, this.#webDone);
+			}
+		};
 		try {
-			const r = await vm.fetch(`http://localhost${path}${url.search}`, { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+			const target = `${path}${url.search}`;
+			if (tr) h.set("traceparent", guestTraceparent(tr));
+			const pooled = !(body instanceof ReadableStream) && req.headers.get("x-uk-pool") !== "0" && (this.env as { WEB_POOL?: string }).WEB_POOL !== "0";
+			let r: Response;
+			if (pooled) {
+				if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
+				const hs: [string, string][] = [];
+				for (const [k, v] of h) if (!k.startsWith("x-uk-")) hs.push([k, v]);
+				if (!h.has("accept-encoding")) hs.push(["accept-encoding", "identity"]);
+				const pr = await within(this.#webPool.pool.request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
+				if (!pr) throw new DOMException("guest http timed out", "TimeoutError");
+				r = pr;
+			} else {
+				for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
+				const init = { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) } as const;
+				// Traced: the same fetchOver as vm.fetch(), with the bridge's steps marked.
+				r = tr ? await fetchOver(async (port, o) => {
+					mark(tr, "connect");
+					const s = await vm.connect(port, o);
+					mark(tr, "connected");
+					const w = s.writable.getWriter();
+					let reads = 0;
+					return {
+						readable: s.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { if (!reads++) mark(tr, "read0", { bytes: c.byteLength }); ctl.enqueue(c); } })),
+						writable: new WritableStream<Uint8Array>({ write: async (c) => { mark(tr, "write", { bytes: c.byteLength }); await w.write(c); mark(tr, "written"); }, close: () => w.close(), abort: (e) => w.abort(e) }),
+					};
+				}, `http://localhost${target}`, init) : await vm.fetch(`http://localhost${target}`, init);
+				mark(tr, "head", { status: r.status });
+			}
+			if (tr) { const gs = r.headers.get("x-uk-spans"); if (gs) { try { tr.guest = JSON.parse(gs); } catch { tr.guest = gs; } } tr.status = r.status; }
 			const out = new Headers();
 			const rconn = (r.headers.get("connection") ?? "").toLowerCase().split(",").map((x) => x.trim());
-			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie") out.append(k, v);
+			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie" && k !== "x-uk-spans") out.append(k, v);
 			for (const c of r.headers.getSetCookie?.() ?? []) out.append("set-cookie", c);
 			const loc = r.headers.get("location");
 			if (loc?.startsWith("/") && !loc.startsWith("//")) out.set("location", prefix + loc);
@@ -1461,7 +1529,7 @@ export class VM extends DurableObject {
 			}));
 			return new Response(capped, { status: r.status, headers: out });
 		} catch (e) {
-			end();
+			end(e);
 			const timeout = (e as Error).name === "TimeoutError";
 			return new Response(`guest http ${timeout ? "timed out" : `failed: ${(e as Error).message ?? e}`}\n`, { status: timeout ? 504 : 502 });
 		}
@@ -1474,6 +1542,31 @@ export class VM extends DurableObject {
 	 * Local listen ports 16379/16380 map to guest 6379 on the per-tenant VM.
 	 * Production TCP uses guest requirepass.
 	 */
+	/** Traced web requests so far (and forget them), with the keep-alive pool's counters. */
+	webTraces(): { traces: WebTrace[]; pool: GuestHttpPool["stats"] | null } { return { traces: this.#webTraces.splice(0), pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }; }
+	/** kotel's trace of a guest request (its onTrace): onto the DO's trace of the same request, if there is one. */
+	#kotelTrace(t: KotelTrace, vm: KernelInstance | undefined): void {
+		const tr = this.#webOpen.get(t.traceId) ?? this.#webTraces.findLast((x) => x.traceId === t.traceId);
+		if (tr && vm) tr.kotel = kotelSpans(t, vm, tr.bridge);
+	}
+
+	/** A finished trace: out of the open ones, into the ring GET /vm/<id>/web/traces reads. */
+	#webDone = (t: WebTrace): void => {
+		this.#webOpen.delete(t.traceId);
+		this.#webTraces.push(t);
+		if (this.#webTraces.length > 300) this.#webTraces.splice(0, this.#webTraces.length - 300);
+	};
+
+	/** A trivial call, for the Worker's round trip to this object. */
+	async webPing(): Promise<{ t: number }> { return { t: Date.now() }; }
+	/** The Worker's own times for a traced request (it reports them once the response body is through). */
+	webTraceWorker(traceId: string, w: { start: number; head: number; end: number; pingMs?: number; colo?: string }): void {
+		const t = this.#webOpen.get(traceId) ?? this.#webTraces.findLast((x) => x.traceId === traceId);
+		if (!t) return;
+		t.worker = w;
+		finishTrace(t);
+	}
+
 	tcpHopReset(): void { this.#hopMarks.length = 0; }
 	tcpHopStats(): { marks: HopMark[] } { return { marks: this.#hopMarks.slice() }; }
 
@@ -1750,6 +1843,32 @@ async function viewKey(token: string, what: string): Promise<string> {
 	return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(what)))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * A traced /vm/<id>/http request (src/otel.ts): the Worker's span is the parent of the DO's. Its arrival, response
+ * head and response end (Date.now()) go to the DO once the body is through (webTraceWorker).
+ */
+async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext): Promise<Response> {
+	// The Worker <-> DO round trip on its own, just before (a trivial RPC; at c=1 the object is idle then): in production
+	// the DO's clock stands still while it computes, so only the Worker can time the DO, and this splits that time.
+	const q0 = Date.now();
+	await stub.webPing().catch(() => null);
+	const pingMs = Date.now() - q0, colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+	const start = Date.now();
+	const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$/.exec((req.headers.get("traceparent") ?? "").trim().toLowerCase());
+	const traceId = m?.[1] ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const span = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const th = new Headers(req.headers);
+	th.set("traceparent", `00-${traceId}-${span}-01`);
+	th.set("x-uk-w0", String(start));
+	const r = await stub.fetch(new Request(req, { headers: th }));
+	const head = Date.now();
+	const out = new Headers(r.headers);
+	out.set("x-uk-trace", `${traceId},${span},${start},${head}`);
+	const report = () => ctx.waitUntil(stub.webTraceWorker(traceId, { start, head, end: Date.now(), pingMs, colo }).catch(() => {}));
+	if (!r.body) { report(); return new Response(null, { status: r.status, headers: out }); }
+	return new Response(r.body.pipeThrough(new TransformStream({ flush: report })), { status: r.status, headers: out });
+}
+
 /** The view key of /vm/<id>/http/: HMAC-SHA256(RUN_TOKEN, "http:<id>"), 16 bytes hex (as the CI platform's view keys). */
 async function httpKey(token: string, id: string): Promise<string> {
 	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -1954,12 +2073,14 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
 			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
 			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
+			if (wb[2] === "traces") return Response.json(await stub.webTraces());
+			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
 			if (wb[2] === "snapshot") {
 				let hold: "stop" | "continue" = "continue";
@@ -2154,7 +2275,8 @@ export default {
 			}
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukv="))?.slice(4) ?? "";
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
-			return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
+			if (!req.headers.has("traceparent")) return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
+			return tracedWeb(req, ns.get(ns.idFromName(`run-${hm[1]}`)), ctx);
 		}
 		// /vm/<id>/prof.svg|prof.folded|prof.json: the guest's flame graph (kprof.ts) on the run-<id> object (its web
 		// kernel; else <id>'s terminal). Authorization: Bearer <RUN_TOKEN>, or the read-only view key HMAC(RUN_TOKEN,

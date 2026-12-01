@@ -2,6 +2,7 @@
 // Provision the FastAPI + Postgres guest on VM <vm> (docs/fastapi/README.md): writes guest/fastapi/* to /data/app
 // and runs provision.sh as a /job (save-and-resume across 300 s CPU hops). URL and RUN_TOKEN from env, never printed.
 // usage: node scripts/fastapi-provision.mjs <vm> [layout]   (layout: store.ts Layout for a NEW disk, e.g. c64, log4)
+// APP_ONLY=1: only write the files (and /data/web/start.sh); stop the web kernel first (POST /vm/<vm>/web/stop).
 import { readFileSync } from "node:fs";
 
 const { URL: url, RUN_TOKEN: token } = process.env;
@@ -13,7 +14,7 @@ const put = ["app.py", "start.sh", "stop.sh", "pg.conf", "provision.sh"].map((f)
 	`printf %s ${readFileSync(new URL(f, dir)).toString("base64")} | base64 -d > /data/app/${f}`).join(" && ");
 const cmds = [
 	`sudo mkdir -p /data/app && sudo chown user:user /data/app && ${put} && chmod 755 /data/app/*.sh`,
-	"sh /data/app/provision.sh",
+	process.env.APP_ONLY === "1" ? "sudo cp /data/app/start.sh /data/app/stop.sh /data/web/ && echo app_only_ok" : "sh /data/app/provision.sh",
 ];
 const t0 = Date.now();
 const r = await fetch(`${url}/job/${vm}`, {
