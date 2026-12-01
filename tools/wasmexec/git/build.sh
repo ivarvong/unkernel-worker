@@ -8,15 +8,21 @@
 set -eu
 cd "$(dirname "$0")"; D=$PWD
 [ -d zlib-1.3.1 ] || curl -sSL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz | tar xz
+[ -f shim/dlmalloc-2.8.6.c ] || curl -sSfL -o shim/dlmalloc-2.8.6.c https://gee.cs.oswego.edu/pub/misc/malloc.c
 [ -d git-2.54.1 ] || curl -sSL https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.54.1.tar.gz | tar xz
 mkdir -p zw; for f in adler32 crc32 deflate infback inffast inflate inftrees trees zutil compress uncompr; do zig cc -target wasm32-wasi -O2 -c zlib-1.3.1/$f.c -o zw/$f.o; done
 zig ar rcs zw/libz.a zw/*.o; cp zlib-1.3.1/zlib.h zlib-1.3.1/zconf.h zw/
 zig cc -target wasm32-wasi -O2 -c shim/wasi-stubs.c -o zw/wasi-stubs.o; zig ar rcs zw/libwasistubs.a zw/wasi-stubs.o
+# zig 0.16's wasm32 malloc is a power-of-two size-class allocator that never splits or coalesces (a 1 MiB pack window
+# takes a 2 MiB slot, and memory freed in one class is never reused by another), so link dlmalloc as a strong override.
+zig cc -target wasm32-wasi -O2 -c shim/wasm-dlmalloc.c -o zw/dlmalloc.o
+# index-pack reads its input through a 4 KiB buffer: one guest round trip per 4 KiB. Use 128 KiB.
+sed -i.orig 's/^static unsigned char input_buffer\[4096\];/static unsigned char input_buffer[128 * 1024];/' git-2.54.1/builtin/index-pack.c
 cat > git-2.54.1/config.mak <<MK
 CC = zig cc -target wasm32-wasi
 AR = zig ar
 CFLAGS = -O2 -I$D/shim -include $D/shim/wasi-shim.h -I$D/zw -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_GETPID -Wno-error -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types
-LDFLAGS = -lwasistubs -L$D/zw -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-getpid -lwasi-emulated-mman
+LDFLAGS = $D/zw/dlmalloc.o -Wl,-z,stack-size=2097152 -lwasistubs -L$D/zw -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-getpid -lwasi-emulated-mman
 NO_MMAP = YesPlease
 NO_PTHREADS = YesPlease
 NO_CURL = YesPlease

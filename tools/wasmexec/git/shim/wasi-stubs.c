@@ -56,3 +56,7 @@ struct passwd *getpwnam(const char *n) { return getpwuid(1000); }
 static void rnd6(char *x) { static const char a[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; unsigned char r[6]; getentropy(r, 6); for (int i = 0; i < 6; i++) x[i] = a[r[i] % 62]; }
 int mkstemp(char *t) { size_t l = strlen(t); if (l < 6) { errno = EINVAL; return -1; } for (int i = 0; i < 100; i++) { rnd6(t + l - 6); int fd = open(t, O_RDWR | O_CREAT | O_EXCL, 0600); if (fd >= 0 || errno != EEXIST) return fd; } return -1; }
 char *mkdtemp(char *t) { size_t l = strlen(t); if (l < 6) { errno = EINVAL; return NULL; } for (int i = 0; i < 100; i++) { rnd6(t + l - 6); if (!mkdir(t, 0700)) return t; if (errno != EEXIST) return NULL; } return NULL; }
+
+/* wasm pages are 64 KiB, so git rounds core.packedGitWindowSize up to 2*64 KiB = 128 KiB. Under NO_MMAP a window is
+ * a malloc + pread, so report 4 KiB to allow small windows (fewer wasted bytes per random pack access). */
+int getpagesize(void) { return 4096; }
