@@ -1,0 +1,12 @@
+stop: {"ok":true,"stopped":true,"mode":"snapshot","snapshot":{"rows":82,"gen":"2","bytes":85333842}}
+snap first200 200 .973740597
+True {'path': 'snapshot', 'settleRunMs': 0, 'imageMs': 128, 'dataDiskMs': 128, 'admitMs': 128, 'restoreMs': 128, 'startShMs': 129, 'totalMs': 129}
+{"id":1901,"name":"after-restore","price":1.0,"created_at":"2026-12-01T14:05:47.316460+00:00"} 201
+stop: {"ok":true,"stopped":true,"mode":"snapshot","snapshot":{"rows":82,"gen":"3","bytes":85333842}}
+snap first200 200 .704898140
+True {'path': 'snapshot', 'settleRunMs': 0, 'imageMs': 118, 'dataDiskMs': 118, 'admitMs': 118, 'restoreMs': 118, 'startShMs': 119, 'totalMs': 119}
+{"id":1902,"name":"after-restore","price":1.0,"created_at":"2026-12-01T14:05:51.324104+00:00"} 201
+stop: {"ok":true,"stopped":true,"mode":"snapshot","snapshot":{"rows":82,"gen":"4","bytes":85333842}}
+snap first200 200 .721618011
+True {'path': 'snapshot', 'settleRunMs': 0, 'imageMs': 90, 'dataDiskMs': 90, 'admitMs': 90, 'restoreMs': 90, 'startShMs': 91, 'totalMs': 91}
+{"id":1903,"name":"after-restore","price":1.0,"created_at":"2026-12-01T14:05:56.041805+00:00"} 201
