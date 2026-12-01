@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # memprobe.py OUT PAD_MB CALLED TARGET_MIB HOLD: a WASI module that measures what a loaded isolate's memory limit counts.
 # It optionally calls PAD_MB of generated function bodies once (CALLED=1 forces lazy compilation, so the code is
-# resident), grows linear memory in 1 MiB steps (memory.fill touches each step) to TARGET_MIB, then holds it for HOLD
+# resident), grows linear memory in 1 MiB steps (memory.fill touches each step) to TARGET_MIB - 1 MiB (2 pages + whole steps), then holds it for HOLD
 # iterations of ~20 ms of compute plus one 64 KiB stdout write (a host round trip): HOLD=750 is ~20 s on Workers.
 # Exit 0: held. Exit k>0: memory.grow failed at (k+128) MiB. Killed: the host reports the isolate's memory error.
 #   python3 memprobe.py p.wasm 48 1 246 750 && kwrun p.wasm

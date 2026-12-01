@@ -50,7 +50,7 @@ of generated code once. One run per fresh VM, n=1 per cell:
 
 | module | held (survived ~20 s) | killed (`Worker exceeded memory limit`) |
 |---|---|---|
-| 243 B, no code | 249, 250, 251, 252 MiB | 254 MiB, 300 MiB (during growth) |
+| 243 B, no code | 199, 239, 249, 250, 251, 252 MiB | 254, 299 MiB (both within ~1 s, during growth) |
 | 24 MB, called once | 244, 248 MiB | (not probed) |
 | 48 MB, called once | 199, 239, 241, 244, 246 MiB | 249, 254, 299 MiB |
 
