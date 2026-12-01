@@ -46,7 +46,7 @@
  	git_deflate_init(&stream, pack_compression_level);
  	maxsize = git_deflate_bound(&stream, size);
  
-@@ -2942,6 +2949,155 @@
+@@ -2942,6 +2949,158 @@
  	return freed_mem;
  }
  
@@ -54,12 +54,13 @@
 + * Native functions: find_deltas' window step for one target on the host (kw_window in kw-native.c,
 + * replayed by tools/nativefn/host.c). Only used with pack.windowMemory=0: the host decides which
 + * candidates it reaches, so data loading and index memory differ from try_delta's and would change
-+ * window eviction under a memory limit. Only with one delta thread: the host keeps the WINDOW target
-+ * for kw_index_last(), and kw_compressed is per process.
++ * window eviction under a memory limit. With pack.threads > 1 each delta thread has its own
++ * connection (kw-native.c), so the host's last WINDOW target (kw_index_last) and kw_compressed are per
++ * thread, and delta_cache_size is updated under cache_lock() as in try_delta.
 + */
 +unsigned int kw_index_handle(struct delta_index *index);
 +struct delta_index *kw_index_last(const void *buf, unsigned long size);
-+static int kw_compressed;
++static __thread int kw_compressed;
 +static int kw_load(struct unpacked *u, unsigned long *mem_usage)
 +{
 +	enum object_type type;
@@ -160,6 +161,7 @@
 +			/* host did delta_cacheable() and do_compress() (find_deltas' block after the window) */
 +			if (!ws.cacheable)
 +				BUG("native window: compressed delta that is not cacheable");
++			cache_lock();
 +			delta_cache_size += delta_size;
 +			SET_DELTA(trg_entry, array[ci[best]].entry);
 +			SET_DELTA_SIZE(trg_entry, delta_size);
@@ -174,6 +176,7 @@
 +				trg_entry->delta_data = NULL;
 +				trg_entry->z_delta_size = 0;
 +			}
++			cache_unlock();
 +			kw_compressed = 1;
 +			return ci[best];
 +		}
@@ -202,11 +205,11 @@
  static void find_deltas(struct object_entry **list, unsigned *list_size,
  			int window, int depth, unsigned *processed)
  {
-@@ -2998,6 +3154,13 @@
+@@ -2998,6 +3157,13 @@
  				goto next;
  		}
  
-+		if (!window_memory_limit && delta_search_threads <= 1 && kw_native_on()) {
++		if (!window_memory_limit && kw_native_on()) {
 +			int kb = kw_find_window(array, idx, window, n, max_depth, &mem_usage);
 +			if (kb != -2) {
 +				best_base = kb;
@@ -216,7 +219,7 @@
  		j = window;
  		while (--j > 0) {
  			int ret;
-@@ -3015,6 +3178,7 @@
+@@ -3015,6 +3181,7 @@
  				best_base = other_idx;
  		}
  
@@ -224,7 +227,7 @@
  		/*
  		 * If we decided to cache the delta data, then it is best
  		 * to compress it right away.  First because we have to do
-@@ -3029,7 +3193,9 @@
+@@ -3029,7 +3196,9 @@
  		 * instead, as we can afford spending more time compressing
  		 * between writes at that moment.
  		 */
@@ -374,7 +377,7 @@
  	unsigned long avail_in;
 --- a/kw-native.c
 +++ b/kw-native.c
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,431 @@
 +/*
 + * Native functions: run git's hot buffer functions on the host (unkernel-worker's src/nativefn.ts)
 + * over AF_VSOCK, with git's own code as the fallback.
@@ -405,9 +408,15 @@
 +#define KW_SHA1_MIN 1024
 +#define KW_CRC32_MIN 1024
 +
-+static pthread_mutex_t kw_lock = PTHREAD_MUTEX_INITIALIZER;
-+static int kw_fd = -2; /* -2 not tried, -1 off, else connected */
-+static pid_t kw_pid;
++/*
++ * Per-thread channel: every pack-objects delta thread (pack.threads > 1) opens its own connection; the host
++ * serves them all in the VM's isolate, each with its own wasm instance, up to a few at once (src/nativefn.ts
++ * MAX_OPEN; a refused connection reads as EOF and that thread computes locally). Delta index handles are per
++ * connection; a thread only frees indexes it created (find_deltas' window).
++ */
++static __thread pthread_mutex_t kw_lock = PTHREAD_MUTEX_INITIALIZER;
++static __thread int kw_fd = -2; /* -2 not tried, -1 off, else connected */
++static __thread pid_t kw_pid;
 +
 +static void kw_off(void)
 +{
@@ -468,7 +477,9 @@
 +	for (i = 0; i < n; i++)
 +		left += v[i].iov_len;
 +	while (left) {
-+		ssize_t w = writev(kw_fd, v + k, n - k);
++		/* MSG_NOSIGNAL: a host that closed the connection is a channel error, not SIGPIPE. */
++		struct msghdr m = { .msg_iov = v + k, .msg_iovlen = n - k };
++		ssize_t w = sendmsg(kw_fd, &m, MSG_NOSIGNAL);
 +		if (w < 0 && errno == EINTR)
 +			continue;
 +		if (w <= 0)
@@ -525,8 +536,8 @@
 +
 +/* Indexes sent but whose reply (memsize) is not read yet, oldest first; replies come in frame order. */
 +#define KW_PENDING 256
-+static struct kw_idx *kw_pending[KW_PENDING];
-+static unsigned kw_npending;
++static __thread struct kw_idx *kw_pending[KW_PENDING];
++static __thread unsigned kw_npending;
 +
 +static int kw_reply(struct kw_reply *r)
 +{
@@ -576,7 +587,7 @@
 +
 +/* ---- delta index (diff-delta.c) ---- */
 +
-+static unsigned kw_next_handle;
++static __thread unsigned kw_next_handle;
 +
 +/* Ask the host to index buf (op INDEX) or the last WINDOW target (op INDEX_LAST, buf = NULL). 0 = not sent. */
 +int kw_index_send(struct kw_idx *k, const void *buf, unsigned long size)

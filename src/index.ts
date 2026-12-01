@@ -19,7 +19,7 @@ import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
-import { serveNativeFn, nativeFnStats } from "./nativefn.ts";
+import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 
@@ -692,7 +692,7 @@ export class VM extends DurableObject {
 				// `input` (the upload route) is the first command's stdin.
 				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats };
 				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
-				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, k === "srcPeak" ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
+				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, NATIVEFN_PEAKS.has(k) ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;

@@ -6,8 +6,8 @@ the same C as wasm (inflate and crc32: workerd's native `node:zlib`) and sends t
 
 | guest call site (git v2.54.1) | host function | when |
 | --- | --- | --- |
-| `find_deltas` window step (`builtin/pack-objects.c`) | `try_delta` loop + `create_delta` + `delta_cacheable` + `do_compress` | `pack.windowMemory=0`, one delta thread |
-| `create_delta_index`, `create_delta` (`diff-delta.c`) | same | other callers (with a `pack.windowMemory` limit, several threads, `diff --binary`) |
+| `find_deltas` window step (`builtin/pack-objects.c`) | `try_delta` loop + `create_delta` + `delta_cacheable` + `do_compress` | `pack.windowMemory=0` (any `pack.threads`) |
+| `create_delta_index`, `create_delta` (`diff-delta.c`) | same | other callers (with a `pack.windowMemory` limit, `diff --binary`) |
 | `do_compress` (pack-objects) | zlib deflate (wasm zlib 1.3.2; `NATIVE_DEFLATE=1`: native, packs valid but not byte-identical) | always |
 | `unpack_compressed_entry` (`packfile.c`) | native `node:zlib` inflateSync | entries >= 128 B |
 | `git_SHA1DCUpdate` (`sha1dc_git.c`) | sha1dc `SHA1DCUpdate`, collision detection on | updates >= 1 KiB |
@@ -51,10 +51,20 @@ Needs zig 0.16.0 (checked), curl, and on macOS `llvm-strip` (Homebrew `llvm`) fo
    Alpine's). For `clone`/`fetch` over https, link Alpine's `git-remote-https` into that directory (golden.sh does).
    `GIT_KW_NATIVE=0` turns native functions off for one command.
 
-`/run/` reports per-command host counters as `nativeFn` (frames, bytes, per-op calls, host ms).
+`/run/` reports per-command host counters as `nativeFn` (frames, bytes, per-op calls, host ms, `refused`; the
+isolate-wide peaks `srcPeak`, `srcAllPeak`, `openPeak`, `memPeak`).
+
+**Delta threads.** The guest git's default is one delta thread. `git config pack.threads N` (or `-c pack.threads=N`)
+in the guest runs N `find_deltas` threads; each opens its own connection, and the VM's isolate serves all of them,
+each with its own wasm instance. The isolate serves at most 3 connections at once (`MAX_OPEN` in `src/nativefn.ts`;
+`pack-objects` keeps its own open while its threads run, so `pack.threads=2` is the most that are all served) and all open connections together keep at most 32 MiB
+of delta sources (`SRC_CAP_ALL`). A connection past `MAX_OPEN` is closed at once and that thread runs git's own code.
+The host runs every connection on the isolate's one JS thread, so threads only overlap the guest's own work: see
+Measured. Packs with N > 1 are valid but not byte-identical to N = 1 (git splits the object list per thread).
 
 The e2e stage: `./e2e.sh --nativefn --only nativefn` (forced repack of commander.js with native on and off: same pack
-sha256, stock `git fsck --full` rc 0, 7,640 objects reachable from master a5a7dc08, host counters only when on).
+sha256, stock `git fsck --full` rc 0, 7,640 objects reachable from master a5a7dc08, host counters only when on; then
+`pack.threads=2` with native on: rc 0, fsck rc 0, 7,640 objects, 4 connections, none refused, window frames > 0).
 `NATIVE_FN=0 ./e2e.sh --nativefn --only nativefn` shows it failing with the host side off.
 
 ## Measured (local `cf dev`, 96 MiB guest, 2026-11-30)
@@ -70,6 +80,26 @@ Wall ms of the `/run/` command, fresh VM per trial, n=3 each (median, range). "o
 
 Pack sha256 was identical for stock, off and on in every A and B trial; stock `git fsck --full` rc 0 in all.
 
+### Delta threads (local `cf dev`, 96 MiB guest, 2026-12-01)
+
+`repack -a -d -f --depth=50 --window=10` on bare copies of commander.js (7,874 objects) and ivarvong/mpl (4,186
+objects), native on, guest `pack.threads` 1, 2, 4, 8 in one fresh VM per trial (fresh copy per run), n=3, wall ms of the
+`/run/` command, median (runs). 4 and 8 ran with `MAX_OPEN` 4 (since lowered to 3). Host: Apple git 2.50.1 on the
+laptop, median of 3, `pack.threads=1` / default: commander 866 / 345, mpl 1,694 / 571.
+
+| pack.threads | commander.js | pack bytes | ivarvong/mpl | pack bytes | refused |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2,653 (2,552-5,306¹) | 2,870,275 | 3,697 (3,659-3,954) | 26,357,389 | 0 |
+| 2 | 2,576 (2,563-2,580) | 2,870,275 | 3,631 (3,623-3,770) | 26,362,459-26,363,164 | 0 |
+| 4 | 4,540 (4,526-4,552) | 2,870,572-2,877,521 | 7,835 (7,747-7,926) | 26,368,459-26,376,372 | 1 |
+| 8 | 17,742 (17,510-18,215) | 3,277,385-3,340,089 | 24,629 (15,927-24,902) | 26,365,241-26,404,225 | 5 |
+
+Stock `git fsck --full` rc 0 with every object in every run. `pack.threads=1` is byte-identical to Alpine's git in
+the same VM (commander 23,554 ms, mpl 36,740 ms). Two threads save 3% and 2%, inside run-to-run spread; past
+`MAX_OPEN` the refused threads run git's code in the guest and the pack loses deltas.
+
+¹ ran while the laptop was also type-checking this repository.
+
 ## Limits
 
 - Tested on small repositories only (commander.js, ivarvong/mpl). Nothing larger than guest RAM.
@@ -77,7 +107,11 @@ Pack sha256 was identical for stock, off and on in every A and B trial; stock `g
   most 16 MiB of delta sources (`SRC_CAP` in `src/nativefn.ts`); past it the guest indexes those objects itself.
 - The host cache lives outside the kernel snapshot. A checkpoint taken while a git process has an open connection is
   not handled: after a restore that connection is gone and the process falls back to local code. Not tested.
-- Single delta thread for the window path (`pack.threads=1`). Several threads use the per-call path; not tested.
+- Several delta threads are slower than one past 2 (a thread whose connection is refused computes in the guest) and
+  no faster at 2 (see Measured). Each open connection's wasm instance grows to about 37 MiB on these repositories
+  (`memPeak`, measured: 37,617,664 B for one, 81,330,176-102,432,768 B for three, 129,499,136 B for four), which is why
+  `MAX_OPEN` is 3; even 3 is more than a 128 MB isolate that also holds a VM can spare. Keep `pack.threads=1` in
+  production.
 - Any process in the guest can connect to port 5555. The listener only computes on bytes it is sent, but it costs
   host CPU and up to the caps above in memory per connection.
 - While any connection is open the guest clock step is 0.005 ms instead of 0.05 ms (`OPEN_STEP_MS`); `vclock` is
