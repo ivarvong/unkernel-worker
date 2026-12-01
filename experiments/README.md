@@ -28,6 +28,6 @@ These folders stay as they were recorded. What has since landed on `main` in its
 | chunks | yes: log-segment data disk, [#12](https://github.com/ivarvong/unkernel-worker/pull/12) |
 | kprof | yes: `src/kprof.ts`, off unless `KPROF_PERIOD` is set; profiles on restored hops after [unkernel#3](https://github.com/ivarvong/unkernel/pull/3) |
 | swapdrop | yes: `src/swap.ts` (swapfile on the data disk, zswap) |
-| kotel | WordPress SQL capture for one render, [#5](https://github.com/ivarvong/unkernel-worker/pull/5) with [unkernel#2](https://github.com/ivarvong/unkernel/pull/2); live OTLP export is [#1](https://github.com/ivarvong/unkernel-worker/pull/1) / [unkernel#1](https://github.com/ivarvong/unkernel/pull/1) |
+| kotel | yes: kwtel v2 DATA/PATH records and live OTLP export, [#1](https://github.com/ivarvong/unkernel-worker/pull/1) / [unkernel#1](https://github.com/ivarvong/unkernel/pull/1), off unless `KOTEL=1`; the WordPress SQL capture of [#5](https://github.com/ivarvong/unkernel-worker/pull/5) now uses those records |
 | wasmproc, nodeperf, phpwasm | not merged; the host-compiled wasm direction continues in [#17](https://github.com/ivarvong/unkernel-worker/pull/17) (off by default) |
 | kfault, kwaf, kperf, memtier, integ, wp, sec, speed, reliab, platform | records only |
