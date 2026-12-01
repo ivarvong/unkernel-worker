@@ -46,7 +46,8 @@ export const warmPartKey = (sha: string): string => `warm/sha256/${sha}`;
 export const warmGoldenName = (name: string): string => `warm-${name}`;
 /** The golden chunks a clone's first prompts read (POST /warm/<name>/hot), copied into each new clone's rows at clone time. */
 export const warmHotKey = (name: string): string => `warm/${name}/hot.json`;
-export interface WarmHot { version: string; chunks: number[]; from: string; at: string }
+/** kib: the chunk size the list was recorded at (lists without it were recorded at 1024). */
+export interface WarmHot { version: string; kib?: number; chunks: number[]; from: string; at: string }
 
 export async function sha256Hex(b: Uint8Array): Promise<string> {
 	const d = new Uint8Array(await crypto.subtle.digest("SHA-256", b));

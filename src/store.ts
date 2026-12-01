@@ -188,6 +188,8 @@ export interface ChunkIndex {
  */
 export interface GoldenSource {
 	readonly kind: string;
+	/** Chunks after a read to fetch into the isolate's cache without waiting (0: none). */
+	readonly readahead: number;
 	index(prefix: string, kib: number): Promise<ChunkIndex | null>;
 	/** Chunk contents (trailing zeros may be cut off); every requested chunk must be in the index. */
 	chunks(prefix: string, kib: number, cs: number[]): Promise<Array<Uint8Array>>;
@@ -199,6 +201,7 @@ export function chunkKey(prefix: string, kib: number, c: number): string { retur
 export function r2GoldenSource(bucket: R2Bucket): GoldenSource {
 	return {
 		kind: "r2",
+		readahead: 0,
 		async index(prefix, kib) {
 			const o = await bucket.get(`${prefix}k${kib}/index.json`);
 			return o ? await o.json<ChunkIndex>() : null;
@@ -225,6 +228,7 @@ export function r2GoldenSource(bucket: R2Bucket): GoldenSource {
 export function rpcGoldenSource(svc: { goldenIndex(prefix: string, kib: number): Promise<ChunkIndex | null>; goldenChunks(prefix: string, kib: number, cs: number[]): Promise<ArrayBuffer[]> }): GoldenSource {
 	return {
 		kind: "rpc",
+		readahead: 0,
 		index: (prefix, kib) => svc.goldenIndex(prefix, kib),
 		async chunks(prefix, kib, cs) {
 			// One RPC per 32 chunks (at most 8 MiB per reply at 256 KiB), in parallel.
@@ -718,6 +722,8 @@ export class SqlStore implements OverlayStore {
 	/** Called after each read that needed golden chunks (a traced request sets it; trace.ts). */
 	onGoldenRead: ((r: GoldenRead) => void) | null = null;
 	#prefetched = new Set<number>();
+	/** Golden chunks this object holds in read-through rows (loaded at open; read-through adds to it). */
+	#held = new Set<number>();
 	prefetch = { chunks: 0, ms: 0 };
 	#syncs: number[] = [];
 	/** Sync latency percentiles (ms) of this store's saves so far. */
@@ -752,7 +758,7 @@ export class SqlStore implements OverlayStore {
 	/** Bytes of disk data this store holds in memory (its row cache and the save in flight); the isolate's golden cache is apart. */
 	get memBytes(): number { return this.#rows.bytes + this.inflightBytes; }
 	/** Reads and writes so far, for the /run/ reply. */
-	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0 };
+	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
 	/** Test only (E2E_SAVE_DELAY_MS with E2E_HOOKS): extra latency after each chunk's commit, as prod's storage has. */
@@ -806,6 +812,7 @@ export class SqlStore implements OverlayStore {
 			else if (this.#lazy.kib !== this.chunkKiB) throw new Error(`internal: golden layout ${this.#lazy.kib} KiB on a ${this.chunkKiB} KiB disk`);
 			const ix = await goldenIndex(this.#src, this.#lazy.prefix, this.#lazy.kib);
 			this.#gchunks = new Set(ix.chunks);
+			this.#held = new Set(gchkList(sql));
 			for (const c of ix.chunks) addChunk(c);
 			// Prefetch: the chunks this shard's last session read first, up to prefetchMiB, into the isolate's cache.
 			const hot = meta.get("hot");
@@ -885,6 +892,21 @@ export class SqlStore implements OverlayStore {
 	 * The content of chunks `cs` below this object's chunk rows or log (possibly shorter than a
 	 * chunk: the rest is zeros): the legacy rows, the golden, or zeros. Buffers are shared: read only.
 	 */
+	/** Readahead (sources with readahead > 0): the golden chunks after the last one fetched, into the isolate's cache, not awaited. */
+	#readahead(lazy: LazyGolden, fetched: number[]): void {
+		const n = this.#src?.readahead ?? 0;
+		if (!n || !fetched.length) return;
+		const want: number[] = [];
+		for (let c = Math.max(...fetched) + 1, k = 0; k < n * 4 && want.length < n; c++, k++) {
+			if (!this.#gchunks.has(c) || this.#held.has(c)) continue;
+			const key = chunkKey(lazy.prefix, lazy.kib, c);
+			if (!goldenCache.has(key) && !goldenLoading.has(key)) want.push(c);
+		}
+		if (!want.length) return;
+		const own = { r2Chunks: 0, r2Bytes: 0 };
+		void goldenChunks(this.#src!, lazy, want, own).then(() => { this.stats.raChunks += own.r2Chunks; }, () => {});
+	}
+
 	async #lower(cs: number[], why: "read" | "rmw", out: Map<number, Uint8Array>): Promise<void> {
 		const sql = this.#storage.sql, fromGolden: number[] = [];
 		for (const c of cs) {
@@ -918,13 +940,20 @@ export class SqlStore implements OverlayStore {
 			// This read's own fetches (not the store-wide counter's delta: reads overlap, and a delta also counted
 			// the chunks other reads fetched meanwhile, which overstated fetches several times in the earlier traces).
 			const own = { r2Chunks: 0, r2Bytes: 0 };
-			const got = remote.length ? await goldenChunks(this.#src!, lazy, remote, own) : new Map<number, Uint8Array>();
+			const pending = remote.length ? goldenChunks(this.#src!, lazy, remote, own) : null;
+			this.#readahead(lazy, remote);
+			const got = pending ? await pending : new Map<number, Uint8Array>();
 			this.stats.r2Chunks += own.r2Chunks; this.stats.r2Bytes += own.r2Bytes;
 			for (const [c, v] of got) out.set(c, v);
 			const fetched = own.r2Chunks;
 			// Read-through: the chunks this read fetched go into this object's rows (once each; the golden's bytes).
-			if (this.#readThrough && fetched > 0) {
-				for (const [c, v] of got) this.stats.gchkRows += sql.exec("INSERT OR IGNORE INTO gchk (c, d) VALUES (?, ?)", c, v).rowsWritten;
+			// (Also a chunk a readahead put in the isolate's cache: held is what this object has, not what it fetched.)
+			if (this.#readThrough) {
+				for (const [c, v] of got) {
+					if (this.#held.has(c)) continue;
+					this.#held.add(c);
+					this.stats.gchkRows += sql.exec("INSERT OR IGNORE INTO gchk (c, d) VALUES (?, ?)", c, v).rowsWritten;
+				}
 			}
 			// A read that waited on golden chunks (fetched now, or already in flight from a prefetch or another read).
 			this.onGoldenRead?.({ first: fromGolden[0] ?? -1, chunks: fromGolden.length, fetched, kib: lazy.kib, bytes: own.r2Bytes, ms: Date.now() - t, why, held: held.size });
@@ -1149,6 +1178,7 @@ export class SqlStore implements OverlayStore {
 		sql.exec("DELETE FROM seg");
 		sql.exec("DELETE FROM gchk");
 		sql.exec("DELETE FROM meta");
+		this.#held.clear();
 		this.#rows.clear();
 		this.#ix.clear(); this.#live.clear();
 	}
