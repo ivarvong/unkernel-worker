@@ -1641,6 +1641,7 @@ export class VM extends DurableObject {
 		this.#webLast = Date.now();
 		this.#pulseOn();
 		this.#armKeep();
+		this.#armBridgeKeep();
 		this.#webInflight++;
 		this.httpOrigin++;
 		const dh = req.headers.get("x-uk-defer"), noDefer = dh === "0", forceDefer = dh === "1";
@@ -1650,7 +1651,7 @@ export class VM extends DurableObject {
 		let ended = false;
 		const end = (err?: unknown) => {
 			if (ended) return;
-			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep();
+			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); this.#armBridgeKeep();
 			this.#httpInflight--;
 			if (noDefer) this.#httpNoDefer--;
 			if (forceDefer) this.#httpForceDefer--;
