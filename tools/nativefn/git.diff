@@ -12,7 +12,15 @@
  LIB_OBJS += diff-no-index.o
 --- a/builtin/index-pack.c
 +++ b/builtin/index-pack.c
-@@ -145,8 +145,8 @@
+@@ -2,6 +2,7 @@
+ #define DISABLE_SIGN_COMPARE_WARNINGS
+ 
+ #include "builtin.h"
++#include "kw-native.h"
+ #include "config.h"
+ #include "delta.h"
+ #include "environment.h"
+@@ -145,8 +146,8 @@
  
  static struct progress *progress;
  
@@ -23,6 +31,79 @@
  static unsigned int input_offset, input_len;
  static off_t consumed_bytes;
  static off_t max_input_size;
+@@ -337,11 +338,12 @@
+ 	return input_buffer;
+ }
+ 
+-static void use(int bytes)
++static void use_crc(int bytes, int crc)
+ {
+ 	if (bytes > input_len)
+ 		die(_("used more bytes than were available"));
+-	input_crc32 = crc32(input_crc32, input_buffer + input_offset, bytes);
++	if (crc)
++		input_crc32 = crc32(input_crc32, input_buffer + input_offset, bytes);
+ 	input_len -= bytes;
+ 	input_offset += bytes;
+ 
+@@ -357,6 +359,11 @@
+ 	}
+ }
+ 
++static void use(int bytes)
++{
++	use_crc(bytes, 1);
++}
++
+ static const char *open_pack_file(const char *pack_name)
+ {
+ 	if (from_stdin) {
+@@ -492,6 +499,25 @@
+ 	else
+ 		buf = xmallocz(size);
+ 
++	/* Inflate, crc32 and hash on the host (kw-native): the inflated bytes of a delta never come back. */
++	if (buf != fixed_buf && the_hash_algo->format_id == GIT_SHA1_FORMAT_ID && kw_site_on("GIT_KW_ZSCAN") && kw_native_on()) {
++		unsigned char *in = fill(1), h[20];
++		unsigned long n;
++		unsigned int crc;
++		/* zlib's stored-block worst case bounds the compressed length: send no more than that. */
++		unsigned long bound = size + (size >> 10) + 64, avail = input_len < bound ? input_len : bound;
++		if (kw_zscan(in, avail, size, type, input_crc32, buf, h, &n, &crc)) {
++			use_crc(n, 0);
++			input_crc32 = crc;
++			if (oid)
++				oidread(oid, h, the_hash_algo);
++			if (!is_delta_type(type))
++				return buf;
++			free(buf);
++			return NULL;
++		}
++	}
++
+ 	memset(&stream, 0, sizeof(stream));
+ 	git_inflate_init(&stream);
+ 	stream.next_out = buf;
+@@ -596,6 +622,19 @@
+ 	git_zstream stream;
+ 	int status;
+ 
++	/* Whole-object inflate on the host (kw-native): one round trip instead of interpreted zlib. */
++	if (!consume && obj->size >= 128 && obj->size <= (3u << 20) && len <= (3 << 20) && kw_site_on("GIT_KW_IPINFLATE") && kw_native_on()) {
++		unsigned char *zin = xmalloc(len);
++		if (pread_in_full(get_thread_data()->pack_fd, zin, len, from) == len) {
++			data = xmallocz(obj->size);
++			if (kw_inflate(zin, (unsigned long)len, (unsigned long)obj->size, data)) {
++				free(zin);
++				return data;
++			}
++			free(data);
++		}
++		free(zin);
++	}
+ 	data = xmallocz(consume ? 64*1024 : obj->size);
+ 	inbuf = xmalloc((len < 64*1024) ? (int)len : 64*1024);
+ 
 --- a/builtin/pack-objects.c
 +++ b/builtin/pack-objects.c
 @@ -20,6 +20,7 @@
@@ -377,7 +458,7 @@
  	unsigned long avail_in;
 --- a/kw-native.c
 +++ b/kw-native.c
-@@ -0,0 +1,431 @@
+@@ -0,0 +1,465 @@
 +/*
 + * Native functions: run git's hot buffer functions on the host (unkernel-worker's src/nativefn.ts)
 + * over AF_VSOCK, with git's own code as the fallback.
@@ -459,6 +540,13 @@
 +		return 0;
 +	}
 +	return kw_fd >= 0;
++}
++
++/* Per-call-site switch for measurements: GIT_KW_<name>=0 turns that site off (default on). */
++int kw_site_on(const char *name)
++{
++	const char *e = getenv(name);
++	return !(e && !strcmp(e, "0"));
 +}
 +
 +int kw_native_on(void)
@@ -722,6 +810,33 @@
 +	return ok;
 +}
 +
++/*
++ * index-pack's first pass (unpack_entry_data) for one entry: the host inflates from the bytes the guest has
++ * buffered until the zlib stream ends, and returns the bytes consumed, crc32(crc_in, consumed bytes) and, for a
++ * non-delta type (1-4), SHA-1 of "<type> <size>\0" + data (sha1dc; a collision is a host error, so the guest's
++ * own code runs and dies) and the data into out. Deltas return no data: the first pass only needs their length.
++ * 1 = done; 0 = not done (the stream does not end inside avail, a bad stream, or a channel error): the caller
++ * inflates locally from the same, unconsumed, input.
++ */
++int kw_zscan(const void *in, unsigned long avail, unsigned long size, int type, unsigned int crc_in,
++	     void *out, unsigned char *oid, unsigned long *consumed, unsigned int *crc_out)
++{
++	struct { uint64_t size; uint32_t type, crc; } q = { size, (uint32_t)type, crc_in };
++	struct kw_reply r;
++	int ok = 0, plain = type >= 1 && type <= 4;
++	if (avail > KW_MAX_FRAME - sizeof(q) || size > KW_MAX_FRAME - 64)
++		return 0;
++	pthread_mutex_lock(&kw_lock);
++	if (kw_call(KW_OP_ZSCAN, &q, sizeof(q), in, avail, NULL, 0, &r) == 0 && r.status == 0 && r.a <= avail &&
++	    kw_payload(oid, 20) == 0 && (!plain || kw_payload(out, size) == 0)) {
++		*consumed = r.a;
++		*crc_out = (unsigned int)r.b;
++		ok = 1;
++	}
++	pthread_mutex_unlock(&kw_lock);
++	return ok;
++}
++
 +/* ---- SHA-1 (sha1dc_git.c) and crc32 (git-zlib.h) ---- */
 +
 +/* The part of SHA1_CTX that lives between updates; same layout as tools/nativefn/host.c. */
@@ -811,7 +926,7 @@
 +}
 --- a/kw-native.h
 +++ b/kw-native.h
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,55 @@
 +#ifndef KW_NATIVE_H
 +#define KW_NATIVE_H
 +/* Native functions over AF_VSOCK to the unkernel-worker host; see kw-native.c. */
@@ -826,9 +941,11 @@
 +	KW_OP_INFLATE = 7,    /* [u64 size][zdata] -> [st][0][u64 size][size bytes] */
 +	KW_OP_SHA1 = 8,       /* [112-byte SHA1DC state][data] -> [st][0][0][state] */
 +	KW_OP_CRC32 = 9,      /* [u32 crc][u32 0][data] -> [st][u32 crc][0] */
++	KW_OP_ZSCAN = 10,     /* [u64 size][u32 type][u32 crc][zdata...] -> [st][u32 consumed][u64 crc][20 B oid][size bytes if type 1-4] */
 +};
 +
 +int kw_native_on(void);
++int kw_site_on(const char *name);
 +
 +/* A delta index whose bytes the host holds (handle != 0) or not; `local` is built on demand. */
 +struct delta_index;
@@ -861,6 +978,8 @@
 +
 +int kw_deflate(const void *in, unsigned long size, int level, void **out, unsigned long *out_size);
 +int kw_inflate(const void *in, unsigned long n, unsigned long size, void *out);
++int kw_zscan(const void *in, unsigned long avail, unsigned long size, int type, unsigned int crc_in,
++	     void *out, unsigned char *oid, unsigned long *consumed, unsigned int *crc_out);
 +int kw_sha1_update(void *sha1dc_ctx, const void *data, unsigned long len);
 +#endif
 --- a/packfile.c

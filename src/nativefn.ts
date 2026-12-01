@@ -45,7 +45,7 @@ const SRC_CAP_ALL = 32 << 20;
  */
 const OPEN_STEP_MS = 0.005;
 
-const OP = { INDEX: 1, FREE: 2, INDEX_LAST: 3, DELTA: 4, WINDOW: 5, DEFLATE: 6, INFLATE: 7, SHA1: 8, CRC32: 9 } as const;
+const OP = { INDEX: 1, FREE: 2, INDEX_LAST: 3, DELTA: 4, WINDOW: 5, DEFLATE: 6, INFLATE: 7, SHA1: 8, CRC32: 9, ZSCAN: 10 } as const;
 type OpName = keyof typeof OP;
 const OP_NAME = new Map<number, OpName>(Object.entries(OP).map(([k, v]) => [v, k as OpName]));
 const ERR = -2;
@@ -65,8 +65,11 @@ interface Exports {
 	kw_window(trg: number, n: number, cnt: number, cand: number, maxDepth: number, st: number): number;
 	kw_wout(): number;
 	kw_sha1(state: number, p: number, n: number): void;
+	kw_sha1_init(state: number): void;
+	kw_sha1_final(state: number, out: number): number;
+	kw_inflate(p: number, n: number, size: number): number;
 }
-const REQUIRED: (keyof Exports)[] = ["memory", "kw_malloc", "kw_free", "kw_index", "kw_index_memsize64", "kw_free_index", "kw_delta", "kw_outsz", "kw_deflate", "kw_zout", "kw_window", "kw_wout", "kw_sha1"];
+const REQUIRED: (keyof Exports)[] = ["memory", "kw_malloc", "kw_free", "kw_index", "kw_index_memsize64", "kw_free_index", "kw_delta", "kw_outsz", "kw_deflate", "kw_zout", "kw_window", "kw_wout", "kw_sha1", "kw_sha1_init", "kw_sha1_final", "kw_inflate"];
 
 /** The built module is present (not fetch-kernel.sh's empty placeholder). */
 export const nativeFnBuilt: boolean = (() => {
@@ -84,6 +87,8 @@ export const nativeFnBuilt: boolean = (() => {
 export const nativeFnStats = {
 	conns: 0, refused: 0, frames: 0, bytesIn: 0, bytesOut: 0, errors: 0, ms: 0, srcPeak: 0, srcAllPeak: 0, openPeak: 0, memPeak: 0,
 	...Object.fromEntries(Object.keys(OP).map((k) => [k.toLowerCase(), 0])) as Record<Lowercase<OpName>, number>,
+	/** Frame body bytes per op. */
+	...Object.fromEntries(Object.keys(OP).map((k) => [`${k.toLowerCase()}Bytes`, 0])) as Record<`${Lowercase<OpName>}Bytes`, number>,
 };
 export type NativeFnStats = typeof nativeFnStats;
 /** Stats that are isolate-wide peaks (not differenced per command). */
@@ -311,8 +316,41 @@ function run(s: Session, op: number, body: Uint8Array): Uint8Array | null {
 	case OP.CRC32: {
 		return reply(0, zcrc32(body.subarray(8), bd.getUint32(0, true)) >>> 0, 0);
 	}
+	case OP.ZSCAN: return zscan(s, bd, body);
 	default: throw new Error(`unknown op ${op}`);
 	}
+}
+
+const TYPE_NAME: Readonly<Record<number, string>> = { 1: "commit", 2: "tree", 3: "blob", 4: "tag" };
+const enc = new TextEncoder();
+
+/**
+ * index-pack's first pass for one entry (kw_zscan in the guest): [u64 size][u32 type][u32 crc][zdata]. zlib 1.3.2
+ * (wasm, which reports the bytes consumed) inflates until the stream ends; status -1 = the stream does not end
+ * inside zdata or is bad (the guest inflates itself and reports it). Reply [0][consumed][crc32(crc, consumed
+ * bytes)][20 B SHA-1 of "<type> <size>\0" + data, zero for deltas][data for types 1-4]. A SHA-1 collision is ERR.
+ */
+function zscan(s: Session, bd: DataView, body: Uint8Array): Uint8Array {
+	const size = Number(bd.getBigUint64(0, true)), type = bd.getUint32(8, true), crcIn = bd.getUint32(12, true);
+	if (size > MAX_FRAME) return reply(ERR, 0, 0);
+	const x = s.x, z = body.subarray(16), p = s.put(z);
+	const o = x.kw_inflate(p, z.length, size);
+	x.kw_free(p);
+	if (!o) return reply(-1, 0, 0);
+	const used = x.kw_zout(), crc = zcrc32(z.subarray(0, used), crcIn) >>> 0, name = TYPE_NAME[type];
+	if (!name) { x.kw_free(o); return reply(0, used, crc, null, 20); }
+	const hdr = enc.encode(`${name} ${size}\0`), st = x.kw_malloc(112 + 20 + hdr.length);
+	if (!st) { x.kw_free(o); throw new HostError("wasm malloc failed"); }
+	s.mem().set(hdr, st + 132);
+	x.kw_sha1_init(st);
+	x.kw_sha1(st, st + 132, hdr.length);
+	x.kw_sha1(st, o, size);
+	const coll = x.kw_sha1_final(st, st + 112);
+	const out = coll ? reply(ERR, 0, 0) : reply(0, used, crc, null, 20 + size);
+	if (!coll) { out.set(s.mem().subarray(st + 112, st + 132), 16); out.set(s.mem().subarray(o, o + size), 36); }
+	x.kw_free(st);
+	x.kw_free(o);
+	return out;
 }
 
 async function handle(conn: VsockConnection): Promise<void> {
@@ -359,7 +397,7 @@ async function handle(conn: VsockConnection): Promise<void> {
 				nativeFnStats.frames++;
 				nativeFnStats.bytesIn += 8 + len;
 				nativeFnStats.ms += performance.now() - t0;
-				if (name) nativeFnStats[name.toLowerCase() as Lowercase<OpName>]++;
+				if (name) { const k = name.toLowerCase() as Lowercase<OpName>; nativeFnStats[k]++; nativeFnStats[`${k}Bytes`] += len; }
 				off += 8 + len;
 			}
 			if (off) { buf.copyWithin(0, off, have); have -= off; }
