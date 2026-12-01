@@ -21,6 +21,8 @@ import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
+import type { Kotel } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
 
@@ -561,7 +563,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -617,7 +619,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string; otel?: boolean }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -657,6 +659,9 @@ export class VM extends DurableObject {
 				vmRef?.dispose({ reason: "storage reset" });
 			} });
 			if (failSaveAt > 0 && this.#diskStore) this.#diskStore.failAt = failSaveAt;
+			// LOCAL kotel only (KOTEL=1 and telemetry.otel): per-request trace summaries for the reply.
+			const traceLog = new TraceLog(5, (tgid) => kotelOf()?.comm.get(tgid) ?? "?");
+			const kotelOf = (): Kotel | undefined => (vmRef as unknown as { kernel?: { telemetry?: { kotel?: Kotel } | null } } | undefined)?.kernel?.telemetry?.kotel;
 			// Isolate memory (isolate.ts): stop idle web kernels here, else shrink this guest (min 64 MiB), else refuse (503).
 			const adm = await admit("run", this.ctx.id.toString().slice(0, 8), memoryMiB, { canShrink: true, budget: budgetMiB || isolateBudget(this.env) });
 			admitted = adm.token;
@@ -667,7 +672,8 @@ export class VM extends DurableObject {
 				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
-				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
+				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
+				...(tel ? { telemetry: { period: tel.period ?? 100000, ...(tel.otel && kotelOn(this.env) ? { otel: kotelOptions(this.env, `run-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: traceLog.add }) } : {}) } } : {}),
 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
 				log: (m) => { if (logs.length < 40) logs.push(m.startsWith("[host] block") ? `${m.slice(0, 200)} isolate=${JSON.stringify(isolateInfo())}` : m.slice(0, 200)); },
 			}) as KernelInstance;
@@ -703,7 +709,19 @@ export class VM extends DurableObject {
 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
 			}
 			if (reset) throw new Error(`storage reset: ${reset}`);
-			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+			if (tel) {
+				const ko = kotelOf();
+				if (ko) {
+					(vm as unknown as { kernel?: { telemetry?: { drain(): void } | null } }).kernel?.telemetry?.drain();
+					await within(ko.close(), 30000);
+					const k = { stats: ko.stats(), rows: traceLog.rows, texts: traceLog.texts, first: traceLog.first };
+					const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+					const name = `kprof/${(tel.key ?? `run-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, "_")}.kotel.json`;
+					if (bucket) await bucket.put(name, JSON.stringify(k));
+					out.kotel = { stats: k.stats, requests: k.rows.length, object: name, first: k.first };
+				}
+				out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+			}
 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
 			await within(vm.exec("/bin/sync"), 60000);
 			if (reset) throw new Error(`storage reset: ${reset}`);
@@ -1075,7 +1093,9 @@ export class VM extends DurableObject {
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
 		mark("admitMs");
 		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
-		const telem = kp ? { telemetry: { period: kp, keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: 200000 } } : {};
+		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1.
+		const ko = kotelOn(this.env);
+		const telem = kp || ko ? { telemetry: { period: kp ?? 100000, keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: 200000, ...(ko ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`) } : {}) } } : {};
 		const snap = this.#loadRedisSnap();
 		if (this.#snapSkip) this.#webBootInfo.snapSkip = this.#snapSkip;
 		let vm: KernelInstance;
@@ -1538,7 +1558,8 @@ export class VM extends DurableObject {
 			return Response.json({ rc: res.exitCode, out: (res.stdout + res.stderr).slice(0, EXEC_MAX) });
 		}
 		// LOCAL only (KOTEL_LOCAL=1): /vm/<id>/kotel?path=/x — one guest HTTP GET bracketed by kwtel; returns the
-		// kwtel log (base64) and the raw_copy_from_user payloads captured during it (scripts/patch-kwtel-copy.mjs).
+		// kwtel log (base64). With KOTEL=1 on a kwtel v2 kernel the log carries DATA records: the first
+		// KOTEL_DATA_CAP bytes of every socket read and write (scripts/decode-kotel.mjs reassembles the SQL).
 		// /vm/<id>/kotel-verify?path=/x — the same GET, with MariaDB general_log + STATUS (+ InnoDB) taken on
 		// a separate root admin connection immediately before and after (sql_log_off=1 so admin is not logged).
 		const ko = /^\/vm\/([A-Za-z0-9_-]{1,64})\/kotel(-verify)?$/.exec(url.pathname);
@@ -1546,7 +1567,7 @@ export class VM extends DurableObject {
 			const path = url.searchParams.get("path") ?? "/";
 			const boot = (this.#web ??= this.#webBoot());
 			const vm = await boot;
-			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; clear(): void; log(): Uint8Array[]; stats(): unknown; copies: { ts: number; n: number; ret: number; bytes: Uint8Array; truncated: boolean }[]; copiesDropped: number } | null } }).kernel?.telemetry;
+			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; clear(): void; log(): Uint8Array[]; stats(): unknown } | null } }).kernel?.telemetry;
 			if (!t) return new Response("no telemetry (KPROF_PERIOD unset?)\n", { status: 409 });
 			const verify = !!ko[2];
 			const sh = (c: string, ms = 30000) => within(vm.exec("/bin/sh", ["-c", c], { maxBuffer: EXEC_MAX }), ms);
@@ -1572,13 +1593,11 @@ SHOW GLOBAL STATUS LIKE 'Innodb%';
 			const wallMs = Date.now() - t0;
 			await new Promise((res) => setTimeout(res, 50));
 			t.drain();
-			// Snapshot the kwtel log and copy payloads NOW, before post-SQL admin work
+			// Snapshot the kwtel log NOW, before post-SQL admin work
 			// (those run on the same kernel and would otherwise append to this window).
 			const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 			const logParts = t.log(); const nLog = logParts.reduce((a, x) => a + x.length, 0); const log = new Uint8Array(nLog); let o = 0; for (const x of logParts) { log.set(x, o); o += x.length; }
-			const copiesSnap = t.copies.map((c) => ({ ts: c.ts, n: c.n, ret: c.ret, truncated: c.truncated, b: b64(c.bytes) }));
 			const statsSnap = t.stats();
-			const droppedSnap = t.copiesDropped;
 			let post: { rc: number; out: string; os?: string } | undefined;
 			if (verify) {
 				const rpost = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
@@ -1603,8 +1622,8 @@ SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM
 				const rpos2 = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; true");
 				if (post) post.os = rpos2 ? (rpos2.stdout + rpos2.stderr).slice(0, 8000) : "os timed out";
 			}
-			return Response.json({ status: r.status, wallMs, bodyBytes: body.length, bodyHead: new TextDecoder().decode(body.subarray(0, 400)), stats: statsSnap, copiesDropped: droppedSnap,
-				log: b64(log), copies: copiesSnap,
+			return Response.json({ status: r.status, wallMs, bodyBytes: body.length, bodyHead: new TextDecoder().decode(body.subarray(0, 400)), stats: statsSnap,
+				log: b64(log),
 				...(verify ? { verify: true, pre, post } : {}) });
 		}
 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
@@ -1854,7 +1873,7 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -1863,7 +1882,7 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
