@@ -77,6 +77,8 @@ function exportRun(summary, goldens, goldenName, triggerMs, endMs) {
 	const glog = g ? (typeof g.log === "string" ? JSON.parse(g.log) : g.log ?? []) : [];
 	for (const [i, e] of glog.entries()) {
 		const t0 = typeof e.t0 === "number" ? e.t0 : Date.parse(e.at) - (e.ms ?? 0);
+		// A golden built for an earlier run (reused here) is not part of this run.
+		if (triggerMs !== undefined && t0 < triggerMs) continue;
 		runStart = Math.min(runStart, t0);
 		spans.push({ traceId, spanId: hex(`${summary.id}/g/${i}`, 16), parentSpanId: rootId, name: `golden ${e.step}`, kind: 1, startTimeUnixNano: ns(t0), endTimeUnixNano: ns(t0 + (e.ms ?? 0)),
 			attributes: attr({ "ci.lane": "golden", "ci.phase": "golden", "ci.step": e.step, "ci.ok": e.ok, "ci.tries": e.tries, "ci.boot_ms": e.bootMs, "ci.cmd_ms": e.cmdMs, "ci.rows_written": e.rows, "ci.image_source": e.imageSource, "ci.packed_bytes": e.packed }) });
