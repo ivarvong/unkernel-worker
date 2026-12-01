@@ -22,7 +22,9 @@ const learned = new Map<string, { op: string; path: string }[]>();
 /** Content cache: file bytes by path, valid while the guest's stat (dev, ino, size, mtime, ctime) is unchanged. */
 const content = new Map<string, { key: string; data: Uint8Array }>();
 let contentBytes = 0;
-const CONTENT_MAX = 64 << 20;
+// 8 MiB: the VM DO isolate shares its 128 MB limit with the guest's wasm memory (128 MiB guest + 64 MiB cache reset the
+// isolate in production while saving disk blocks, 2026-12-01).
+const CONTENT_MAX = 8 << 20;
 const statKey = (v: unknown) => (Array.isArray(v) ? `${v[10]}:${v[3]}:${v[1]}:${v[2]}:${v[8]}` : "");
 
 class Chan {
@@ -284,7 +286,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 				const d = r.data.slice(); fsv.read[m.path] = d;
 				if (m.op === "module") mods.set(m.path, dec.decode(d));
 				const k = statKey(fsv.stat[m.path]);
-				if (k && d.length < (8 << 20)) { const old = content.get(m.path); if (old) contentBytes -= old.data.length; content.set(m.path, { key: k, data: d }); contentBytes += d.length; while (contentBytes > CONTENT_MAX) { const [p0, v0] = content.entries().next().value!; content.delete(p0); contentBytes -= v0.data.length; } }
+				if (k && d.length < (1 << 20)) { const old = content.get(m.path); if (old) contentBytes -= old.data.length; content.set(m.path, { key: k, data: d }); contentBytes += d.length; while (contentBytes > CONTENT_MAX) { const [p0, v0] = content.entries().next().value!; content.delete(p0); contentBytes -= v0.data.length; } }
 			}
 			else if (m.op === "stat" || m.op === "lstat") fsv[m.op][m.path] = dec.decode(r.data).split(" ").map(Number);
 			else if (m.op === "readdir") fsv.readdir[m.path] = parseDir(r.data);
