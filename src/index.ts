@@ -32,7 +32,7 @@ import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
-import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
+import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
@@ -1309,12 +1309,18 @@ export class VM extends DurableObject {
 			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		} else {
 			trackFree(vm!);
-			// Per-clone hygiene (warm.ts): a restored machine shares the image's RNG state, machine-id and hostname.
-			const hooks = this.env as { E2E_HOOKS?: string; WARM_NO_RESEED?: string };
-			const reseed = !(hooks.E2E_HOOKS === "1" && hooks.WARM_NO_RESEED === "1");
-			const hy = await within(vm!.exec("/bin/sh", ["-c", hygieneScript(crypto.getRandomValues(new Uint8Array(64)), `vm-${this.ctx.id.toString().slice(0, 12)}`, reseed)], { user: "root", maxBuffer: 1 << 16 }), 30000);
-			this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
-			mark("hygieneMs");
+			// Per-clone hygiene (warm.ts): a warm clone shares the image's RNG state, machine-id and hostname. Only the
+			// first restore of a clone (warmClone sets warm_hygiene; it is cleared once the step exits 0); every other
+			// restore is unchanged.
+			const sql = this.ctx.storage.sql;
+			if (sql.exec("SELECT v FROM meta WHERE k = 'warm_hygiene'").toArray().length) {
+				const hooks = this.env as { E2E_HOOKS?: string; WARM_NO_RESEED?: string };
+				const reseed = !(hooks.E2E_HOOKS === "1" && hooks.WARM_NO_RESEED === "1");
+				const hy = await within(vm!.exec("/bin/sh", ["-c", hygieneScript(crypto.getRandomValues(new Uint8Array(HYGIENE_SEED_BYTES)), `vm-${this.ctx.id.toString().slice(0, 12)}`, reseed)], { user: "root", maxBuffer: 1 << 16 }), 30000);
+				this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
+				if (hy && hy.exitCode === 0) sql.exec("DELETE FROM meta WHERE k = 'warm_hygiene'");
+				mark("hygieneMs");
+			}
 			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
 			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
 			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
@@ -1510,6 +1516,8 @@ export class VM extends DurableObject {
 		}
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
+		// The next restore is this clone's first: it runs the per-clone hygiene (#webBoot).
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('warm_hygiene', ?)", name);
 		await this.ctx.storage.sync();
 		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, isolate: isolateInfo() };
 	}
