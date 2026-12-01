@@ -22,6 +22,13 @@ FLAGS=(-trimpath "-ldflags=-s -w -X github.com/microsoft/typescript-go/internal/
 cd "$SRC"
 CGO_ENABLED=0 GOOS=wasip1 GOARCH=wasm go build "${FLAGS[@]}" -o "$OUT/tsgo.wasm" ./cmd/tsgo
 CGO_ENABLED=0 go build "${FLAGS[@]}" -o "$OUT/tsgo-native" ./cmd/tsgo
+# Optional size pass (binaryen wasm-opt >= 116): 47.7 -> 44.8 MB, identical output on mpl; ~75 s, ~6.6 GB RSS.
+# It does not change peak memory (see README); off unless WASM_OPT=1.
+if [ "${WASM_OPT:-0}" = 1 ]; then
+  wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
+    "$OUT/tsgo.wasm" -o "$OUT/tsgo-oz.wasm"
+  ls -l "$OUT/tsgo-oz.wasm"; shasum -a 256 "$OUT/tsgo-oz.wasm"
+fi
 cp LICENSE "$OUT/tsgo.LICENSE"   # Apache-2.0: ship it with the module
 ls -l "$OUT/tsgo.wasm" "$OUT/tsgo-native"
 shasum -a 256 "$OUT/tsgo.wasm"
