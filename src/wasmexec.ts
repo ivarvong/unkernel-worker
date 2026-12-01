@@ -7,7 +7,7 @@
 // program stays synchronous. Clocks, random, args and environ are served on the host; stdout/stderr writes are
 // buffered (64 KiB) and sent in one WRITEV; small read-only files arrive whole with their open reply.
 //
-// Off unless the env has a LOADER binding (Worker Loader) and WASM_EXEC is not "0".
+// Off by default: on only when the env has a LOADER binding (Worker Loader) and WASM_EXEC is "1".
 import type { KernelInstance } from "../unkernel/js/core/instance.ts";
 import type { VsockConnection } from "../unkernel/js/core/vsock.ts";
 
@@ -16,14 +16,14 @@ export const WASMEXEC_PORT = 5556;
 const MAX_WASM = 64 << 20;
 
 interface Loader { get(id: string, cb: () => unknown): { getEntrypoint(): { run(a: unknown): Promise<RunResult> } } }
-interface RunResult { code: number; trap: string | null; calls: number; frames: number; ms: { total: number; sys: number } }
+interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
 
 /** Per-isolate counters; index.ts may report the per-command difference. */
 export const wasmExecStats = { conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, loads: 0, loadMs: 0, runs: [] as unknown[] };
 
 export function serveWasmExec(vm: KernelInstance, env: unknown): boolean {
 	const e = env as { LOADER?: Loader; WASM_EXEC?: string } | undefined;
-	if (!e?.LOADER || e.WASM_EXEC === "0" || !vm.vsock) return false;
+	if (!e?.LOADER || e.WASM_EXEC !== "1" || !vm.vsock) return false;
 	const loader = e.LOADER;
 	vm.vsock.listen(WASMEXEC_PORT, (conn) => { void handle(conn, loader).catch((x) => console.log(`[wasmexec] ${String(x)}`)); });
 	return true;
@@ -77,7 +77,7 @@ async function handle(conn: VsockConnection, loader: Loader): Promise<void> {
 		const id = "wx-" + await sha256hex(wasm) + "-" + SHIM.length.toString(36);
 		const entry = loader.get(id, () => {
 			wasmExecStats.loads++;
-			return { compatibilityDate: "2026-11-23", mainModule: "main.js", modules: { "main.js": SHIM, "prog.wasm": { wasm: wasm.buffer } }, globalOutbound: null };
+			return { compatibilityDate: "2026-11-23", compatibilityFlags: ["nodejs_compat"], mainModule: "main.js", modules: { "main.js": SHIM, "prog.wasm": { wasm: wasm.buffer } }, globalOutbound: null };
 		}).getEntrypoint();
 		// One request at a time: the shim awaits each reply before it sends the next request.
 		const sys = async (frame: Uint8Array): Promise<Uint8Array> => {
@@ -89,12 +89,13 @@ async function handle(conn: VsockConnection, loader: Loader): Promise<void> {
 			vsMs += performance.now() - t;
 			if (!r) throw new Error("guest closed");
 			wasmExecStats.bytesIn += r.length;
+			runIn += r.length; runOut += frame.length;
 			return r;
 		};
-		let vsMs = 0;
+		let vsMs = 0, runIn = 0, runOut = 0;
 		const res = await entry.run({ argv, environ, sys });
 		wasmExecStats.loadMs += performance.now() - t0 - res.ms.total;
-		wasmExecStats.runs.push({ argv0: argv[0], bytes: wlen, ...res, vsockMs: Math.round(vsMs), hostMs: performance.now() - t0 });
+		wasmExecStats.runs.push({ argv0: argv[0], bytes: wlen, ...res, vsockMs: Math.round(vsMs), hostMs: Math.round(performance.now() - t0), runBytesIn: runIn, runBytesOut: runOut });
 		if (wasmExecStats.runs.length > 20) wasmExecStats.runs.shift();
 		const ex = new Uint8Array(12), ev = new DataView(ex.buffer);
 		ev.setUint32(0, 8, true); ev.setUint32(4, 1, true); ev.setUint32(8, res.code, true);
@@ -107,6 +108,8 @@ async function handle(conn: VsockConnection, loader: Loader): Promise<void> {
 // The loaded isolate's main module: a WASI preview1 shim over the sys() relay. Plain JS (a Loader module source).
 const SHIM = String.raw`import { WorkerEntrypoint } from "cloudflare:workers";
 import mod from "./prog.wasm";
+import zlib from "node:zlib";
+import { createHash } from "node:crypto";
 const OP = { EXIT: 1, WRITEV: 2, READ: 3, PREAD: 4, PWRITE: 5, OPENAT: 6, CLOSE: 7, SEEK: 8, FSTAT: 9, FSTATAT: 10, GETDENTS: 11, MKDIRAT: 12, UNLINKAT: 13, RENAMEAT: 14, GETFL: 15, READLINKAT: 16, FTRUNCATE: 17, FSYNC: 18, BATCH: 19 };
 // Linux errno -> WASI errno
 const EMAP = { 1: 63, 2: 44, 5: 29, 9: 8, 11: 6, 12: 48, 13: 2, 16: 10, 17: 20, 18: 75, 20: 54, 21: 31, 22: 28, 24: 33, 25: 59, 27: 22, 28: 51, 29: 70, 30: 69, 31: 34, 32: 64, 36: 37, 38: 52, 39: 55, 40: 32, 95: 58, 110: 73 };
@@ -134,10 +137,24 @@ function wasi(st) {
 		await flushOut();
 		return callRaw(op, fields, tail);
 	}
-	async function callRaw(op, fields, tail) {
+	// Sequential read-ahead (env KWRA=1): after a full READ of a regular read-only file, the next READ of the same
+	// size is sent at once, so the guest reads while the program computes. ra = { fd, p: pending reply | null,
+	// left: bytes received but not yet given to the program }. Any other request first settles ra: it waits for the
+	// pending reply and seeks the fd back over every byte the program has not consumed, so file positions are exact.
+	const RA = st.environ.includes("KWRA=1");
+	const raFiles = new Set();
+	let ra = null;
+	async function settleRa() {
+		const a = ra; ra = null;
+		let back = a.left ? a.left.length : 0;
+		if (a.p) { const r = await a.p; if (r.ret > 0) back += r.data.length; }
+		if (back) await callRaw(OP.SEEK, [a.fd, 1, BigInt(-back)]);
+	}
+	async function callRaw(op, fields, tail, bg) {
+		if (ra && !bg) await settleRa();
 		const t = performance.now();
 		const r = await sys(req(op, fields, tail));
-		st.calls++; st.sysMs += performance.now() - t;
+		st.calls++; if (!bg) st.sysMs += performance.now() - t;
 		const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
 		return { ret: v.getInt32(0, true), data: r.subarray(4) };
 	}
@@ -169,6 +186,21 @@ function wasi(st) {
 	// under it to fd 4 and everything else to "/"; "." as a name made old wasi-libc resolve absolute paths against it.
 	const pwd = (st.environ.find((e) => e.startsWith("PWD=")) ?? "PWD=.").slice(4);
 	const preopen = { 3: "/", 4: st.environ.includes("KWDOT=1") ? "." : pwd };
+	async function readAhead(fd, ip, n, want, nr) {
+		if (ra && ra.fd !== fd) await settleRa();
+		if (!ra) { await flushOut(); ra = { fd, p: null, left: null }; ra.p = callRaw(OP.READ, [fd, want], null, true); }
+		let data = ra.left;
+		if (!data) {
+			const t = performance.now(); const r = await ra.p; st.sysMs += performance.now() - t; st.raWaits++;
+			if (r.ret <= 0) { ra = null; if (r.ret < 0) return werr(r.ret); dv().setUint32(nr, 0, true); return 0; }
+			data = r.data;
+		}
+		const k = scatter(ip, n, data);
+		ra.left = k < data.length ? data.subarray(k) : null;
+		ra.p = ra.left ? null : (data.length >= want ? callRaw(OP.READ, [fd, want], null, true) : null);
+		if (!ra.p && !ra.left) ra = null;
+		dv().setUint32(nr, k, true); return 0;
+	}
 	const S = (f) => { f.isAsync = true; return f; }; // wrapped in WebAssembly.Suspending by run()
 	const imp = {
 		args_sizes_get(c, s) { const d = dv(); d.setUint32(c, st.argv.length, true); d.setUint32(s, st.argv.reduce((a, x) => a + enc.encode(x).length + 1, 0), true); return 0; },
@@ -194,6 +226,7 @@ function wasi(st) {
 		fd_read: S(async (fd, ip, n, nr) => {
 			const w = whole.get(fd), want = iovLen(ip, n);
 			if (w) { const k = scatter(ip, n, w.data.subarray(w.pos)); w.pos += k; dv().setUint32(nr, k, true); return 0; }
+			if (RA && raFiles.has(fd) && want >= 65536) return readAhead(fd, ip, n, Math.min(want, 4 << 20), nr);
 			const r = await call(OP.READ, [fd, Math.max(Math.min(want, 4 << 20), 0)]);
 			if (r.ret < 0) return werr(r.ret);
 			dv().setUint32(nr, scatter(ip, n, r.data), true); return 0;
@@ -213,7 +246,7 @@ function wasi(st) {
 			dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0;
 		}),
 		fd_tell: S(async (fd, p) => { const w = whole.get(fd); if (w) { dv().setBigUint64(p, BigInt(w.pos), true); return 0; } const r = await call(OP.SEEK, [fd, 1, 0n]); if (r.ret < 0) return werr(r.ret); dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0; }),
-		fd_close: S(async (fd) => { whole.delete(fd); dirs.delete(fd); const r = await call(OP.CLOSE, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
+		fd_close: S(async (fd) => { whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); const r = await call(OP.CLOSE, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_filestat_get: S(async (fd, p) => { const w = whole.get(fd); if (w) { stat64(dv(), p, w.stat); return 0; } const r = await call(OP.FSTAT, [fd]); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
 		fd_fdstat_get: S(async (fd, p) => {
 			const d0 = dv();
@@ -254,6 +287,7 @@ function wasi(st) {
 			if (r.ret < 0) return werr(r.ret);
 			if (r.data.length > 64 || (r.data.length === 64 && (rw || 1) === 1 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
 				whole.set(r.ret, { stat: r.data.slice(0, 64), data: r.data.slice(64), pos: 0 });
+			else if (RA && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) raFiles.add(r.ret);
 			dv().setUint32(fdp, r.ret, true); return 0;
 		}),
 		path_filestat_get: S(async (dirfd, lk, pp, pl, p) => { const r = await call(OP.FSTATAT, [dirfd, lk], cstr(str(pp, pl))); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
@@ -266,19 +300,30 @@ function wasi(st) {
 		fd_filestat_set_times() { return 0; },
 		poll_oneoff() { return 52; },
 	};
-	return { imp, str, setMem: (m) => { mem = m; }, flushOut, exit: async (code) => { await flushOut(); } };
+	// "kwhost" imports: native host code for hot pure functions (node:crypto SHA-256, node:zlib deflate/inflate);
+	// synchronous, they touch only wasm memory.
+	const hashes = new Map(); let hid = 0;
+	const host = {
+		sha_new() { hashes.set(++hid, createHash("sha256")); return hid; },
+		sha_update(h, p, n) { hashes.get(h).update(u8().subarray(p, p + n)); },
+		sha_final(h, o) { u8().set(hashes.get(h).digest(), o); hashes.delete(h); },
+		deflate(p, n, d, cap, level) { const z = zlib.deflateSync(u8().subarray(p, p + n), { level }); if (z.length > cap) return -1; u8().set(z, d); return z.length; },
+		inflate(p, n, d, cap) { try { const z = zlib.inflateSync(u8().subarray(p, p + n)); if (z.length > cap) return -1; u8().set(z, d); return z.length; } catch { return -1; } },
+	};
+	const drain = async () => { if (ra && ra.p) { const p = ra.p; ra = null; await p; } };
+	return { imp, host, str, drain, setMem: (m) => { mem = m; }, flushOut, exit: async (code) => { await flushOut(); } };
 }
 
 export default class extends WorkerEntrypoint {
 	async run({ argv, environ, sys }) {
-		const st = { argv, environ, sys, calls: 0, sysMs: 0, mono: 0 };
+		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, mono: 0 };
 		const w = wasi(st);
 		const imports = {};
 		const trace = environ.includes("KWTRACE=1") ? [] : null;
 		for (const im of WebAssembly.Module.imports(mod)) {
 			if (im.kind !== "function") continue;
 			imports[im.module] ??= {};
-			const g = (im.module === "wasi_snapshot_preview1" && w.imp[im.name]) || (() => 52), name = im.name;
+			const g = (im.module === "wasi_snapshot_preview1" && w.imp[im.name]) || (im.module === "kwhost" && w.host[im.name]) || (() => 52), name = im.name;
 			let f = g;
 			if (trace) f = g.isAsync ? Object.assign(async (...a) => { const r = await g(...a); if (trace.length >= 400) trace.shift(); trace.push(name + "(" + a.join(",") + (name.startsWith("path_") ? " " + JSON.stringify(w.str(...(name === "path_create_directory" || name === "path_unlink_file" || name === "path_remove_directory" || name === "path_readlink" || name === "path_rename" ? [a[1], a[2]] : [a[2], a[3]]))) : "") + ")=" + r); return r; }, { isAsync: true })
 				: (...a) => { const r = g(...a); if (trace.length >= 400) trace.shift(); trace.push(name + "(" + a.join(",") + ")=" + r); return r; };
@@ -291,10 +336,11 @@ export default class extends WorkerEntrypoint {
 		let code = 0, trap = null;
 		try { await WebAssembly.promising(inst.exports._start)(); }
 		catch (e) { if (e instanceof Exit) code = e.code; else { trap = String(e && e.stack || e); code = 134; } }
-		try { await w.flushOut(); } catch {}
+		try { await w.drain(); await w.flushOut(); } catch {}
 		if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 			const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
-		return { code, trap, trace, calls: st.calls, frames: st.calls, ms: { total: performance.now() - t0, sys: st.sysMs } };
+		const total = performance.now() - t0;
+		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
 	}
 }
 `;
