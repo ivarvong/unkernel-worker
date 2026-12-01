@@ -85,7 +85,13 @@ export class ResTrace {
 		const sum = (f: (s: ResSample) => number) => ss.reduce((a, s) => a + f(s), 0);
 		const swapUsed = (s: ResSample) => get(s, "mem", "SwapTotal") - get(s, "mem", "SwapFree");
 		const ticks = sum(cpu("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"));
-		const pct = (f: (s: ResSample) => number) => ticks ? +(100 * sum(f) / ticks).toFixed(1) : 0;
+		// CPU shares weighted by each sample's GUEST interval, not by tick counts: in production a CPU-bound guest's tick
+		// accounting falls behind (10-15 ticks in a 1.4 s interval, measured), so summed ticks under-count busy time.
+		const pct = (f: (s: ResSample) => number) => {
+			let num = 0, den = 0;
+			for (let i = 1; i < ss.length; i++) { const s = ss[i], p = ss[i - 1], t = s && p ? cpu("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")(s) : 0; if (!s || !p || t <= 0) continue; const w = s.gt - p.gt; num += w * f(s) / t; den += w; }
+			return den ? +(100 * num / den).toFixed(1) : 0;
+		};
 		return {
 			samples: ss.length, dropped: this.dropped, bad: this.bad,
 			guestMs: last.gt - first.gt, hostMs: last.ht - first.ht,
