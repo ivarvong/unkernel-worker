@@ -59,3 +59,22 @@ the host clock is frozen: their order and nesting are right, their widths are no
 (and client's) clocks give wall time in prod, hence "DO time to response head (Worker clock − ping)". In prod PNGs
 the gap between the Worker's "DO stub fetch → response head" and the DO's own spans is that hidden compute plus the
 network.
+
+## Public traces
+
+Every public request to `/vm/fastapi/http/` (no credentials) is traced end to end and kept, sanitized, in a ring of
+the last 500 in the DO's SQLite (table `pub_traces`, written when no guest HTTP request is in flight or 32 are
+waiting, so the write doesn't hold a response). No D1, no KV.
+
+- https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi/traces — the most recent ~20, one row each, click to expand
+  (server-rendered HTML + SVG, no script); `?live=1` refreshes every 10 s.
+- `/vm/fastapi/traces/<32 hex traceId>` — one trace's waterfall and span table; every public response carries it as
+  `x-trace-url`.
+
+Lanes: Worker, DO host (incl. `storage.sync` disk saves), bridge (keep-alive or new kwtty CONNECT), guest kernel
+(kotel when armed, else the guest's idle periods), uvicorn / python (`asgi`, `handler`), postgres (`pg <verb>`).
+Stored per span: lane, name, start, duration and an allowlist of attributes (status code, method, path without its
+query string, SQL text with placeholders, idle wake reason). Never stored: headers, cookies, tokens, client
+addresses, query strings, bodies. The pages are GET/HEAD only, `PUBLIC_RL`-limited, `no-store`, with a CSP that
+allows nothing external; only VMs in `PUBLIC_HTTP` have them, and the admin trace record
+(`/vm/<id>/web/traces`) still needs the bearer. Cost: within ~±1 ms locally (see ../README.md "Tracing cost").

@@ -23,6 +23,11 @@ dropped from public requests. Per-IP limits (Workers rate-limit bindings `PUBLIC
 `/run` and `/job` still need RUN_TOKEN. FastAPI's `root_path` comes from the `X-Forwarded-Prefix` the DO sets, so
 `/docs` loads `/vm/fastapi/http/openapi.json`.
 
+**Live traces:** https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi/traces (the most recent public requests,
+click a row for its waterfall; `?live=1` refreshes every 10 s) and a permalink per request,
+`/vm/fastapi/traces/<traceId>`, which every public response names in its `x-trace-url` header. See
+[otel/README.md](otel/README.md#public-traces).
+
 ## What runs
 
 | | version |
@@ -290,6 +295,127 @@ soft TLB is 4 KiB-granular (1024-entry direct-mapped data TLBs, 512-entry exec T
 TLB counters need the `kernel/build.sh stats` kernel and are read through the JIT emit buffer, which a JIT-off kernel
 never allocates. No A/B was run and nothing was changed. Doing it means 2 MiB leaves in the arch page tables, the walker
 and the TLB fill (plus `CONFIG_TRANSPARENT_HUGEPAGE`), and a stats readout that does not need the JIT.
+
+## Speed (Tuesday, December 1, 2026, 12:10 PM–1:15 PM EST)
+
+What changed, in order of what it bought, each A/B'd in the same process (header `x-bench-arm`) and kept only if it
+won:
+
+1. **orjson responses + no asyncpg reset on release** (PR #27). FastAPI's `jsonable_encoder` walk is replaced by
+   `orjson.dumps` (Alpine `py3-orjson` 3.11.9); asyncpg's pool ran `pg_advisory_unlock_all; CLOSE ALL; UNLISTEN *;
+   RESET ALL` on every release, one extra round trip to Postgres per request; the app sets no session state, so the
+   pool's `reset` is a no-op (open transactions are still rolled back). Arm `x-bench-arm: old` is the code before.
+2. **ASGI fast path** (PR #32). `GET /health`, `GET /items/{id}` and `POST /items` are answered straight from ASGI on
+   their success path, without FastAPI's middleware stack, routing, dependency solving and response building. Anything
+   else (a bad or missing id, an invalid body, another content type, a query string, `/docs`) goes to FastAPI, so error
+   bodies and validation messages are FastAPI's own; POST bodies go through the same pydantic model
+   (`model_validate_json`). Arm `nofast` turns it off.
+3. **One persistent Postgres connection** for the hot queries (PR #32), queries queued on a lock, reconnect once if
+   Postgres drops it; asyncpg's prepared-statement cache already applies (each query is one Bind/Execute round trip).
+   Arm `pool` uses the pool instead. Each request is already one query, so there is nothing to merge.
+4. uvloop + httptools + `--no-access-log` were already on (`start.sh`); Python 3.14, pydantic 2.12.5, FastAPI 0.136.1.
+
+Not kept: **deferring the disk save** (PRs #27, #29, #30). A guest disk flush could wait (until no guest HTTP request
+is in flight, 2 more finish, or 100 ms) before its DO SQLite save, so the save's write doesn't hold a response at the
+output gate. It was within noise locally and in prod (table below), so it is off: per VM with
+`POST /vm/<id>/web/defer {"on":true}` (DO meta `diskdefer`), for all VMs with `DISK_DEFER=1`, per request with
+`x-uk-defer: 1|0`. No VM has it on.
+
+### Prod, Worker's clock (no client network)
+
+`POST /vm/fastapi/web/bench` (admin) sends n requests at concurrency c from the Worker to the DO's `/http` and times
+them on the Worker's clock (it advances at every response), so the box's Internet path is out of the numbers; the
+Worker <-> DO round trip is in them (the bench Worker runs in the colo nearest the caller, the DO where it was
+created; that round trip moved between ~40 and ~100 ms during the runs, which dominates c=1). c=8 req/s is the
+number to read. Version `d5d8f600-235e-4213-8fd6-dda712ddfbc1`, 12:59 PM–1:10 PM EST, 3 repeats × 100 requests,
+arms interleaved ([data](data/speed/prod-py-wbench.jsonl)). old = before PR #27; nofast = #27 + one connection;
+pool = #27 + fast path; new = all.
+
+| case | c | old p50 ms | nofast p50 ms | pool p50 ms | new p50 ms | old req/s | nofast req/s | pool req/s | new req/s | non-2xx |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| health | 1 | 104 | 105 | 90 | 108 | 9.5 | 9.4 (-1%) | 11 (+16%) | 9.2 (-3%) | 0 |
+| get | 1 | 44 | 54 | 55 | 56 | 21.5 | 17.6 (-18%) | 17.8 (-17%) | 17.5 (-19%) | 0 |
+| post | 1 | 120 | 109 | 59 | 55 | 7.9 | 9 (+14%) | 16.2 (+105%) | 17.6 (+123%) | 0 |
+| health | 8 | 114 | 114 | 72 | 73 | 64.7 | 62.1 (-4%) | 106.8 (+65%) | 104.4 (+61%) | 0 |
+| get | 8 | 202 | 123 | 187 | 112 | 36.3 | 62.2 (+71%) | 39.3 (+8%) | 63.3 (+74%) | 0 |
+| post | 8 | 237 | 157 | 137 | 126 | 30 | 45.3 (+51%) | 53.1 (+77%) | 59.5 (+98%) | 0 |
+
+3 repeats, medians; n per run 100.
+
+### Local, Worker's clock
+
+Same bench on `cf dev` (Worker and DO in one process, so no Worker <-> DO network), 1:12 PM EST, 1 repeat × 100
+([data](data/speed/local-py-wbench.jsonl)):
+
+| case | c | old p50 ms | nofast p50 ms | pool p50 ms | new p50 ms | old req/s | nofast req/s | pool req/s | new req/s | non-2xx |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| health | 1 | 12 | 10 | 7 | 6 | 82.2 | 92.9 (+13%) | 134 (+63%) | 152.9 (+86%) | 0 |
+| get | 1 | 20 | 14 | 12 | 10 | 47.8 | 67.3 (+41%) | 82.5 (+73%) | 95.1 (+99%) | 0 |
+| post | 1 | 22 | 17 | 14 | 12 | 44 | 55.6 (+26%) | 70.3 (+60%) | 78.7 (+79%) | 0 |
+| health | 8 | 64 | 58 | 34 | 31 | 120.3 | 136.6 (+14%) | 231.5 (+92%) | 248.1 (+106%) | 0 |
+| get | 8 | 155 | 111 | 77 | 61 | 48.1 | 74.6 (+55%) | 92.2 (+92%) | 122.2 (+154%) | 0 |
+| post | 8 | 155 | 124 | 97 | 86 | 50.6 | 64.7 (+28%) | 79.2 (+57%) | 93.7 (+85%) | 0 |
+
+1 repeats, medians; n per run 100.
+
+Where the local time went before (traced, c=1, median): uvicorn parse to ASGI 2.6–4.6 ms, FastAPI around the handler
+3–5 ms, the pg span 5.3 ms (get) / 6.2 ms (post), response start to first byte at the DO 2.3–2.9 ms. Python, not
+Postgres, was the main guest cost (Postgres CPU 2.5–4.2 ms per request in kprof).
+
+Earlier client-side local A/B of step 1 and the deferral (`scripts/fastapi-ab4.sh`, 3 repeats × 200, 12:00 PM EST;
+base = old app + no deferral) ([data](data/speed/local.jsonl)):
+
+| case | c | base req/s | defer req/s | app req/s | both req/s | base p50 ms | defer p50 ms | app p50 ms | both p50 ms | errors |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| health | 1 | 62.5 | 60.4 (-3%) | 60.6 (-3%) | 64.4 (+3%) | 15.0 | 15.6 (+4%) | 15.2 (+1%) | 15.0 (-0%) | 0 |
+| get | 1 | 37.0 | 37.5 (+1%) | 43.3 (+17%) | 44.7 (+21%) | 25.9 | 25.7 (-1%) | 21.4 (-17%) | 21.5 (-17%) | 0 |
+| post | 1 | 32.8 | 33.2 (+1%) | 38.6 (+18%) | 37.3 (+14%) | 29.5 | 28.9 (-2%) | 24.8 (-16%) | 25.6 (-13%) | 0 |
+| health | 8 | 88.9 | 91.5 (+3%) | 96.7 (+9%) | 97.7 (+10%) | 92.4 | 90.5 (-2%) | 87.1 (-6%) | 87.3 (-6%) | 0 |
+| get | 8 | 47.5 | 47.5 | 58.2 (+23%) | 61.4 (+29%) | 155.5 | 167.1 (+7%) | 139.3 (-10%) | 134.5 (-13%) | 0 |
+| post | 8 | 43.1 | 43.6 (+1%) | 52.1 (+21%) | 51.8 (+20%) | 187.0 | 173.2 (-7%) | 159.3 (-15%) | 155.0 (-17%) | 0 |
+
+3 repeats, medians of repeats; n per run 200.
+
+A first client-side prod run from the box (1 repeat × 80, 12:15 PM EST, deferral still on by default then) is in
+[prod.jsonl](data/speed/prod.jsonl); the box's Internet path (~40–270 ms round trips) swamps it, which is why the
+Worker-side bench above exists.
+
+### Disk-save deferral, prod (not kept)
+
+Worker's clock, 3 repeats × 100, `x-uk-defer: 0` vs `1`, 12:45 PM EST ([data](data/speed/prod-defer-wbench.jsonl);
+an in-DO run with traced requests is in [prod-defer-do.jsonl](data/speed/prod-defer-do.jsonl), same answer):
+
+| case | c | off p50 ms | on p50 ms | off req/s | on req/s | non-2xx |
+|---|---:|---:|---:|---:|---:|---:|
+| post | 1 | 109 | 105 | 9 | 9 (+0%) | 0 |
+| post | 8 | 193 | 188 | 38 | 38.6 (+2%) | 0 |
+| get | 8 | 259 | 267 | 29.4 | 28.5 (-3%) | 0 |
+
+3 repeats, medians; n per run 100.
+
+Why it doesn't pay: in steady state most requests have no disk save in their DO window at all (median 0 ms of
+`storage.sync` per request; mean 2–8 ms, except 19–50 ms in the first repeat right after a snapshot restore; the ~20 ms save on some POST traces is the WAL writer's periodic flush
+landing in that request). The flush is asynchronous in the guest (only the flushing task waits), so it rarely sits on
+a response path to begin with.
+
+### Durability
+
+Unchanged by all of the above: Postgres runs `fsync=on`, `full_page_writes=on`, `synchronous_commit=off`. A commit is
+acknowledged before its WAL is flushed; the WAL writer flushes within ~3 × `wal_writer_delay` (≈ 600 ms), and a guest
+flush completes only once its DO SQLite save is durable, so a crash of the DO can lose roughly the last 600 ms of
+acknowledged writes and never corrupts the database (WAL ordering holds). With the deferral on (per VM, off
+everywhere) the save of a flush may start up to `DEFER_MAX_MS` (100 ms) later, widening that window to ~700 ms; the
+flush still completes only when durable, so a request that itself fsyncs (e.g. `synchronous_commit=on`) would wait
+up to 100 ms more, and nothing becomes corruptible.
+
+### Tracing cost
+
+Public requests are traced always (`PUBLIC_TRACE_SAMPLE`, default 1): locally, sampling 0 vs 1, guest spans off, and
+the Worker report off were all within ~±1 ms of each other ([data](data/speed/trace-overhead-local.jsonl)). The guest
+kernel lane (kotel, from kwtel records) costs more: locally health 16.5 → 18.2 ms (+10%), get 23.6 → 26.0 ms (+10%),
+post 29.2 → 29.3 ms ([data](data/speed/kotel-overhead-local.jsonl)), and kwtel's ring can only be armed at boot, not
+per request, so it can't be sampled. It is off for `fastapi` (`POST /vm/fastapi/web/telemetry {"on":false}`); the
+guest kernel lane on the public pages then shows the guest's idle periods only.
 
 ## Reproduce
 
