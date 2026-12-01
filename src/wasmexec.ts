@@ -328,7 +328,25 @@ function wasi(st) {
 		path_readlink: S(async (dirfd, pp, pl, bp, bl, used) => { const r = await call(OP.READLINKAT, [dirfd], cstr(str(pp, pl))); if (r.ret < 0) return werr(r.ret); const k = Math.min(bl, r.data.length); u8().set(r.data.subarray(0, k), bp); dv().setUint32(used, k, true); return 0; }),
 		path_filestat_set_times() { return 0; },
 		fd_filestat_set_times() { return 0; },
-		poll_oneoff() { return 52; },
+		// Clock subscriptions (Go's runtime polls a clock at every GC and usleep): the earliest fires at once and advances
+		// the monotonic offset by its relative timeout. fd subscriptions report ready; the proxied fds are blocking.
+		poll_oneoff(inp, outp, n, neventsp) {
+			const d = dv();
+			const subs = Array.from({ length: n }, (_, i) => ({ at: inp + i * 48, tag: d.getUint8(inp + i * 48 + 8) }));
+			const fds = subs.filter((s) => s.tag !== 0);
+			const clocks = subs.filter((s) => s.tag === 0).map((s) => ({ ...s, ns: (d.getUint16(s.at + 40, true) & 1) === 1 ? 0n : d.getBigUint64(s.at + 24, true) }));
+			const earliest = clocks.reduce((a, s) => (a === null || s.ns < a.ns ? s : a), null);
+			const fire = fds.length > 0 ? fds : earliest === null ? [] : [earliest];
+			if (fds.length === 0 && earliest !== null) st.mono += Number(earliest.ns) / 1e6;
+			fire.forEach((s, i) => {
+				const o = outp + i * 32;
+				u8().fill(0, o, o + 32);
+				d.setBigUint64(o, d.getBigUint64(s.at, true), true);
+				d.setUint8(o + 10, s.tag);
+			});
+			d.setUint32(neventsp, fire.length, true);
+			return 0;
+		},
 	};
 	// "kwhost" imports: native host code for hot pure functions (node:crypto SHA-256, node:zlib deflate/inflate);
 	// synchronous, they touch only wasm memory.
