@@ -133,10 +133,12 @@ wait is not in the DO at all: the Worker↔DO round trip, 37–42 ms p50 for a t
 once on a reused connection that closed before a byte came back. Streaming request bodies, `x-uk-pool: 0` or
 `WEB_POOL=0` use the old path. 0 errors and 0 retries in the runs below (271 reuses in prod).
 
-The pool's idle window is 4 s, under uvicorn's 5 s keep-alive, so a request after ~5 s of idle still paid a
-new kwtty CONNECT (p50 4.35 ms in 6/6 after-idle prod traces). A 3 s in-DO `GET /health` on the pool, which
-does not reset the 5-minute VM idle clock, plus an eager open at restore, closes that gap
-([t100u report](data/traces/t100u/REPORT.md)).
+With uvicorn's default 5 s keep-alive (and the pool's 4 s idle under it), a request after ~5 s of idle paid a new
+kwtty CONNECT (p50 4.35 ms in 6/6 after-idle prod traces, [t100u report](data/traces/t100u/REPORT.md)). A 3 s
+heartbeat papered over that for a day; since t104u the cause is fixed instead: uvicorn runs with
+`--timeout-keep-alive 600`, the pool keeps idle connections for 330 s (`POOL_IDLE_MS`, above the 5-minute VM idle
+stop), and one connection is opened at boot or restore (`GuestHttpPool.prewarm`). The host closes its connections
+before a RAM snapshot so a restored guest holds no orphaned sockets.
 
 Local, kotel on, p50 of 30 at c=1 (ms; DO and guest rows on the DO clock, workerd's 1 ms timer):
 
@@ -322,6 +324,13 @@ won:
    Postgres drops it; asyncpg's prepared-statement cache already applies (each query is one Bind/Execute round trip).
    Arm `pool` uses the pool instead. Each request is already one query, so there is nothing to merge.
 4. uvloop + httptools + `--no-access-log` were already on (`start.sh`); Python 3.14, pydantic 2.12.5, FastAPI 0.136.1.
+
+The A/B arms (`x-bench-arm: old|nofast|pool`, the second pool, `PG_ONE_CON`) were deleted on December 1, 2026
+(t104u) after one last prod check on the Worker's clock at c=8, 3 repeats × 160, mostly DFW: the fast path is
++36–54% req/s over FastAPI alone (health 88–101 vs 63–87, get 60–80 vs 43–50, post 52–58 vs 37–42), so it stays.
+`app.py` now writes the domain (SQL and JSON) once; FastAPI and the fast path are two adapters over it, and the fast
+path's routes are one declared table (`FAST_ROUTES`). `guest/fastapi/test_app.py` checks that both adapters answer
+the same bytes and that everything else falls through to FastAPI's errors.
 
 Not kept: **deferring the disk save** (PRs #27, #29, #30). A guest disk flush could wait (until no guest HTTP request
 is in flight, 2 more finish, or 100 ms) before its DO SQLite save, so the save's write doesn't hold a response at the
@@ -539,7 +548,7 @@ Tuesday, December 1, 2026, afternoon ET. 83 unique public traces plus a Worker-c
 round-trip counts, verdicts, and numbers: [data/traces/t100u/REPORT.md](data/traces/t100u/REPORT.md).
 
 **Fewer round trips.** Public `webPing` was already off (0/83). The leftover RT was the after-idle kwtty
-CONNECT (p50 4.35 ms). Prod now keeps the guest HTTP bridge warm (3 s heartbeat, default on). Worker-clock
+CONNECT (p50 4.35 ms). Prod kept the guest HTTP bridge warm with a 3 s heartbeat (replaced in t104u by a 600 s uvicorn keep-alive; see "One request, hop by hop"). Worker-clock
 A/B, 3 repeats, n=6, idleMs=5200, DO IAD: every `off` run opened 6 connections; every `on` run opened 0 and
 reused 13. Matched DFW Worker p50 was flat (~51–53 ms) because the Worker→DO RPC dominates; the reconnect is
 still gone. Kept. Waterfalls (also written to `/workspace/`):
