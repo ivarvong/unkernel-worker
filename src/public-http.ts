@@ -4,6 +4,8 @@
 // everything else is 401. Pure (no Workers APIs beyond Headers/Request/Response), so test/public-http.test.ts runs it
 // under plain Node.
 
+import { UK_PREFIX } from "./headers.ts";
+
 /** A path under /vm/<vm>/http: always starts with "/", query string excluded. */
 export type PublicPath = string & { readonly __brand: "PublicPath" };
 export function publicPath(afterPrefix: string): PublicPath {
@@ -61,7 +63,7 @@ export function cacheControl(cache: CacheClass, status: number): string {
 export function sanitizeHeaders(from: Headers): Headers {
 	const h = new Headers(from);
 	for (const k of ["authorization", "cookie", "traceparent", "tracestate"]) h.delete(k);
-	for (const k of Array.from(h.keys())) if (k.startsWith("x-uk-")) h.delete(k); // delete while iterating: copy the keys
+	for (const k of Array.from(h.keys())) if (k.startsWith(UK_PREFIX)) h.delete(k); // delete while iterating: copy the keys
 	return h;
 }
 

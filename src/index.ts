@@ -22,7 +22,7 @@ import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, 
 import { GuestHttpPool } from "./guest-http.ts";
 import { checkDeclaredBody, matchPublic, publicPath, publicPolicy, publicResponse, sanitizeHeaders, type PublicPath, type PublicRoute } from "./public-http.ts";
 import { WEB_PATH, parseWebAdmin, vmId, type BenchSpec, type VmId } from "./web-admin.ts";
-import { fetchOver } from "../unkernel/js/core/http.ts";
+import { UK, UK_PREFIX } from "./headers.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
@@ -575,6 +575,9 @@ export class VM extends DurableObject {
 		const before = this.ctx.storage.sql.databaseSize;
 		await this.ctx.storage.deleteAlarm();
 		await this.ctx.storage.deleteAll();
+		// The reply waits on the output gate until the delete is durable; abort only after that, or the caller gets an
+		// error for a wipe that happened (seen in prod: 1101 on a 337 MB wipe that did complete).
+		await this.ctx.storage.sync();
 		// In-memory disk caches describe the old disk: drop this instance once the reply is out.
 		setTimeout(() => this.ctx.abort("wiped"), 50);
 		return { wiped: true, freedBytes: before };
@@ -1493,14 +1496,14 @@ export class VM extends DurableObject {
 	 * snapshot) and stream its stdout as it comes: one JSON line first (boot path and times), then the bytes, then
 	 * one JSON line with the exit.
 	 */
-	async #webExec(req0: Request): Promise<Response> {
-		const req = new Request(req0, { headers: new Headers([...req0.headers, ["x-trace-do-in", String(Date.now())]]) });
+	async #webExec(req: Request): Promise<Response> {
+		const doIn = Date.now();
 		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown };
 		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
-		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject);
+		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
 		const t0 = Date.now(), was = !!this.#web;
 		const vm = await this.#ensureWeb();
 		const readyMs = Date.now() - t0;
@@ -1537,7 +1540,7 @@ export class VM extends DurableObject {
 	 * written as it happens, so the caller's arrival times time the CPU-bound phases. One request at a time per VM
 	 * (a second traced request waits on the gate, and the wait is its own span).
 	 */
-	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown): Promise<Response> {
+	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown, doIn: number): Promise<Response> {
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 		const w = writable.getWriter();
@@ -1548,8 +1551,8 @@ export class VM extends DurableObject {
 		const inj = typeof inject === "object" && inject !== null ? inject as Record<string, unknown> : {};
 		this.#traceInject = { hygieneSleepS: hooks.E2E_HOOKS === "1" ? Math.min(5, Math.max(0, Number(inj.hygieneSleepS) || 0)) : 0 };
 		// The Worker stamps its Date.now() when it forwards: Worker -> DO delivery and queueing (two clocks; same machine as a rule).
-		const wAt = Number(req.headers.get("x-trace-worker-at")), doIn = Number(req.headers.get("x-trace-do-in"));
-		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 && doIn > 0 ? doIn - wAt : -1, doInToTraceMs: doIn > 0 ? Date.now() - doIn : -1 });
+		const wAt = Number(req.headers.get(UK.workerAt));
+		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 ? doIn - wAt : -1, doInToTraceMs: Date.now() - doIn });
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
 			try {
@@ -1799,7 +1802,7 @@ export class VM extends DurableObject {
 		const cl = req.headers.get("content-length");
 		if (cl !== null && !(Number(cl) <= HTTP_BODY_MAX)) return new Response("request body too large\n", { status: 413 });
 		const tr = beginTrace(req, path);
-		if (tr && req.headers.get("x-uk-public") === "1") tr.public = true;
+		if (tr && req.headers.get(UK.public) === "1") tr.public = true;
 		let vm: KernelInstance;
 		try { vm = await this.#ensureWeb(); mark(tr, "ensured"); } catch (e) {
 			if (tr) { tr.error = `ensureWeb: ${String((e as Error)?.message ?? e).slice(0, 180)}`; endTrace(tr, undefined, this.#webDone); finishTrace(tr); }
@@ -1845,37 +1848,26 @@ export class VM extends DurableObject {
 		try {
 			const target = `${path}${url.search}`;
 			if (tr && (this.env as { TRACE_GUEST?: string }).TRACE_GUEST !== "0") h.set("traceparent", guestTraceparent(tr));
-			const pooled = !(body instanceof ReadableStream) && req.headers.get("x-uk-pool") !== "0" && (this.env as { WEB_POOL?: string }).WEB_POOL !== "0";
 			let r: Response;
-			if (pooled) {
-				const pool = this.#ensurePool(vm);
+			if (!(body instanceof ReadableStream)) {
+				// The keep-alive bridge (src/guest-http.ts): every request with a known body.
 				const hs: [string, string][] = [];
-				for (const [k, v] of h) if (!k.startsWith("x-uk-")) hs.push([k, v]);
+				for (const [k, v] of h) if (!k.startsWith(UK_PREFIX)) hs.push([k, v]);
 				if (!h.has("accept-encoding")) hs.push(["accept-encoding", "identity"]);
-				const pr = await within(pool.request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
+				const pr = await within(this.#ensurePool(vm).request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
 				if (!pr) throw new DOMException("guest http timed out", "TimeoutError");
 				r = pr;
 			} else {
-				for (const k of Array.from(h.keys())) if (k.startsWith("x-uk-")) h.delete(k); // delete while iterating: copy the keys
-				const init = { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) } as const;
-				// Traced: the same fetchOver as vm.fetch(), with the bridge's steps marked.
-				r = tr ? await fetchOver(async (port, o) => {
-					mark(tr, "connect");
-					const s = await vm.connect(port, o);
-					mark(tr, "connected");
-					const w = s.writable.getWriter();
-					let reads = 0;
-					return {
-						readable: s.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { if (!reads++) mark(tr, "read0", { bytes: c.byteLength }); ctl.enqueue(c); } })),
-						writable: new WritableStream<Uint8Array>({ write: async (c) => { mark(tr, "write", { bytes: c.byteLength }); await w.write(c); mark(tr, "written"); }, close: () => w.close(), abort: (e) => w.abort(e) }),
-					};
-				}, `http://localhost${target}`, init) : await vm.fetch(`http://localhost${target}`, init);
+				// A streamed request body of unknown length: one kwtty CONNECT for this request (vm.fetch).
+				for (const k of Array.from(h.keys())) if (k.startsWith(UK_PREFIX)) h.delete(k); // delete while iterating: copy the keys
+				mark(tr, "connect");
+				r = await vm.fetch(`http://localhost${target}`, { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
 				mark(tr, "head", { status: r.status });
 			}
-			if (tr) { const gs = r.headers.get("x-uk-spans"); if (gs) { try { tr.guest = JSON.parse(gs); } catch { tr.guest = gs; } } tr.status = r.status; }
+			if (tr) { const gs = r.headers.get(UK.spans); if (gs) { try { tr.guest = JSON.parse(gs); } catch { tr.guest = gs; } } tr.status = r.status; }
 			const out = new Headers();
 			const rconn = (r.headers.get("connection") ?? "").toLowerCase().split(",").map((x) => x.trim());
-			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie" && k !== "x-uk-spans") out.append(k, v);
+			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie" && k !== UK.spans) out.append(k, v);
 			for (const c of r.headers.getSetCookie?.() ?? []) out.append("set-cookie", c);
 			const loc = r.headers.get("location");
 			if (loc?.startsWith("/") && !loc.startsWith("//")) out.set("location", prefix + loc);
@@ -2362,20 +2354,20 @@ async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: Executi
 	// Not for public requests (always traced): there it would add a round trip to every request.
 	let pingMs: number | undefined;
 	if (o.ping !== false) { const q0 = Date.now(); await stub.webPing().catch(() => null); pingMs = Date.now() - q0; }
-	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? req.headers.get("x-uk-colo") ?? "?");
+	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? req.headers.get(UK.colo) ?? "?");
 	const start = Date.now();
 	const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$/.exec((req.headers.get("traceparent") ?? "").trim().toLowerCase());
 	const traceId = m?.[1] ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	const span = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	const th = new Headers(req.headers);
 	th.set("traceparent", `00-${traceId}-${span}-01`);
-	th.set("x-uk-w0", String(start));
-	if (o.publicBase) th.set("x-uk-public", "1");
+	th.set(UK.workerAt, String(start));
+	if (o.publicBase) th.set(UK.public, "1");
 	const r = await stub.fetch(new Request(req, { headers: th }));
 	const head = Date.now();
 	const out = new Headers(r.headers);
 	if (o.publicBase) out.set("x-trace-url", `${o.publicBase}/${traceId}`);
-	else out.set("x-uk-trace", `${traceId},${span},${start},${head}`);
+	else out.set(UK.trace, `${traceId},${span},${start},${head}`);
 	const report = () => o.report === false ? undefined : ctx.waitUntil(stub.webTraceWorker(traceId, { start, head, end: Date.now(), pingMs, colo }).catch(() => {}));
 	if (!r.body) { report(); return new Response(null, { status: r.status, headers: out }); }
 	return new Response(r.body.pipeThrough(new TransformStream({ flush: report })), { status: r.status, headers: out });
@@ -2814,7 +2806,7 @@ export default {
 		if (wx || wm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
+			if (wx) { const h = new Headers(req.headers); h.set(UK.workerAt, String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown };
@@ -2946,7 +2938,7 @@ export default {
 					const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
 					const hPub = new Headers(pub.headers);
 					const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");
-					if (colo) hPub.set("x-uk-colo", colo);
+					if (colo) hPub.set(UK.colo, colo);
 					const r = await api.fetch(new Request(pub, { headers: hPub }));
 					const h = new Headers(r.headers);
 					const st = (h.get("cf-cache-status") ?? "").toUpperCase();

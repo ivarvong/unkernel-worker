@@ -4,12 +4,12 @@
 // (a W3C traceparent from this client), reads the DO's records (GET /vm/<vm>/web/traces), puts every hop on one
 // clock and writes, per kind, the median request as OTLP JSON (<kind>.otlp.json) and every request's hop breakdown
 // (summary.json). URL and RUN_TOKEN from env, never printed.
-// HDR='{"k":"v"}': extra request headers (A/B arms).
-// usage: node scripts/otel-collect.mjs <vm> <outdir> <label> [n=30] [kinds=health,get,post] [pool=1]
+// HDR='{"k":"v"}': extra request headers.
+// usage: node scripts/otel-collect.mjs <vm> <outdir> <label> [n=30] [kinds=health,get,post]
 import { mkdirSync, writeFileSync } from "node:fs";
 
-const [vm = "fastapi", outdir = "docs/fastapi/otel/local", label = "local", n0 = "30", kinds0 = "health,get,post", pool0 = "1"] = process.argv.slice(2);
-const n = Number(n0), kinds = kinds0.split(","), pool = pool0 !== "0";
+const [vm = "fastapi", outdir = "docs/fastapi/otel/local", label = "local", n0 = "30", kinds0 = "health,get,post"] = process.argv.slice(2);
+const n = Number(n0), kinds = kinds0.split(",");
 const { URL: base, RUN_TOKEN: tok } = process.env;
 const auth = { authorization: `Bearer ${tok}` };
 const now = () => performance.timeOrigin + performance.now(); // epoch ms, sub-ms
@@ -21,7 +21,7 @@ async function one(kind, i) {
 	const [u, o] = kind === "post"
 		? [`${base}/vm/${vm}/http/items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `otel-${i}`, price: 2.5 }) }]
 		: [`${base}/vm/${vm}/http/${kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "health"}`, { headers: {} }];
-	o.headers = { ...o.headers, ...auth, traceparent: `00-${traceId}-${span}-01`, ...(pool ? {} : { "x-uk-pool": "0" }), ...(process.env.HDR ? JSON.parse(process.env.HDR) : {}) };
+	o.headers = { ...o.headers, ...auth, traceparent: `00-${traceId}-${span}-01`, ...(process.env.HDR ? JSON.parse(process.env.HDR) : {}) };
 	const start = now();
 	const r = await fetch(u, o);
 	const head = now();
@@ -157,7 +157,7 @@ for (const kind of kinds) {
 	mkdirSync(outdir, { recursive: true });
 	writeFileSync(`${outdir}/${kind}.otlp.json`, JSON.stringify(otlp(c.traceId, spans, label)));
 	const statuses = rows.reduce((acc, r) => ((acc[r.status] = (acc[r.status] ?? 0) + 1), acc), {});
-	all.push({ kind, n, pool, statuses, poolStats, clock: { D_ms: D, bracket_ms: [lo, hi], halfWidth_ms: (hi - lo) / 2, leadMs_max: Math.max(...ok.map((r) => r.leadMs)) }, p50, mean: avg, picked: pick.traceId, rows });
+	all.push({ kind, n, statuses, poolStats, clock: { D_ms: D, bracket_ms: [lo, hi], halfWidth_ms: (hi - lo) / 2, leadMs_max: Math.max(...ok.map((r) => r.leadMs)) }, p50, mean: avg, picked: pick.traceId, rows });
 	console.log(kind, JSON.stringify({ statuses, poolStats, D_ms: +D.toFixed(3), halfWidth_ms: +((hi - lo) / 2).toFixed(3) }));
 	console.table(Object.fromEntries(keys.map((k) => [k, { p50: p50[k], mean: avg[k] }])));
 }

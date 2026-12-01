@@ -130,8 +130,8 @@ wait is not in the DO at all: the Worker↔DO round trip, 37–42 ms p50 for a t
 
 **Fix (structural): keep-alive bridge.** `src/guest-http.ts` keeps HTTP/1.1 connections to uvicorn open
 (idle ≤ 4 s, under uvicorn's 5 s keep-alive; at most 16), streams responses by content-length or chunked, and retries
-once on a reused connection that closed before a byte came back. Streaming request bodies, `x-uk-pool: 0` or
-`WEB_POOL=0` use the old path. 0 errors and 0 retries in the runs below (271 reuses in prod).
+once on a reused connection that closed before a byte came back. Only a streamed request body of unknown length
+uses one CONNECT per request (the `x-uk-pool: 0` / `WEB_POOL=0` A/B switches were deleted in t104u). 0 errors and 0 retries in the runs below (271 reuses in prod).
 
 With uvicorn's default 5 s keep-alive (and the pool's 4 s idle under it), a request after ~5 s of idle paid a new
 kwtty CONNECT (p50 4.35 ms in 6/6 after-idle prod traces, [t100u report](data/traces/t100u/REPORT.md)). A 3 s
@@ -156,7 +156,7 @@ Local, kotel on, p50 of 30 at c=1 (ms; DO and guest rows on the DO clock, worker
 The guest wake-up rows (written → asgi, response → DO) are 2–4 ms either way, within the ±1.1–1.7 ms Python clock
 bracket; keep-alive moves some wake-up into uvicorn's epoll (it was idle) but removes 4–5 ms of setup and the close.
 
-Local A/B, same tree, interleaved, 3 repeats × 300 requests, kotel off (`scripts/fastapi-ab.sh`,
+Local A/B, same tree, interleaved, 3 repeats × 300 requests, kotel off (`scripts/fastapi-ab.sh`, deleted in t104u with the switch;
 [data/ab/local.jsonl](data/ab/local.jsonl)):
 
 | case | c | old req/s | new req/s | old p50 ms | new p50 ms |
@@ -583,9 +583,8 @@ node scripts/fastapi-wamp.mjs fastapi 300 1 on off nofsync   # local only (guest
 node scripts/fastapi-cpu-split.mjs fastapi 300 health get post  # local only
 curl -H "authorization: Bearer $RUN_TOKEN" "$URL/vm/fastapi/prof.folded?sec=10" > p.folded  # KPROF_PERIOD set locally
 scripts/fastapi-native.sh /tmp/fastapi-native setup && scripts/fastapi-native.sh /tmp/fastapi-native start  # :18080
-scripts/fastapi-ab.sh fastapi out.jsonl 3 300 && python3 scripts/fastapi-ab-summary.py out.jsonl  # keep-alive vs CONNECT
 curl -X POST -H "authorization: Bearer $RUN_TOKEN" -d '{"on":true}' $URL/vm/fastapi/web/telemetry  # kotel on (cold boot)
-node scripts/otel-collect.mjs fastapi out/keepalive local 30 health,get,post 1   # 0: CONNECT per request
+node scripts/otel-collect.mjs fastapi out/keepalive local 30 health,get,post
 node scripts/otel-render.ts out/keepalive/post.otlp.json post.png "title"      # MPL=/workspace/mpl
 python3 scripts/otel-ab-table.py out/*/summary.json
 ```
