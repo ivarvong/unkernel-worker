@@ -64,7 +64,11 @@ export const nativeFnBuilt: boolean = (() => {
 	return REQUIRED.every((n) => names.has(n));
 })();
 
-/** Per-isolate counters (index.ts reports the per-command difference). ms are performance.now() in the handler. */
+/**
+ * Per-isolate counters (index.ts reports the per-command difference). ms: performance.now() around the handler
+ * (workerd advances it only at I/O, so indicative). srcPeak: the largest source cache of any connection in this
+ * isolate so far, bytes (not per command).
+ */
 export const nativeFnStats = {
 	conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, errors: 0, ms: 0, srcPeak: 0,
 	...Object.fromEntries(Object.keys(OP).map((k) => [k.toLowerCase(), 0])) as Record<Lowercase<OpName>, number>,
