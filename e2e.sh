@@ -74,7 +74,7 @@ mkdir -p "$WRANGLER_REGISTRY_PATH"
 RUN_TOKEN=$(openssl rand -hex 24) VM_TOKEN=$(openssl rand -hex 24)
 ( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars" )
 free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
-PORT=$(free_port) IPORT=$(free_port)
+PORT=${E2E_PORT:-$(free_port)} IPORT=${E2E_IPORT:-$(free_port)}
 if [ $LLMAI = 1 ]; then
 	( umask 077; printf 'LLM_GATEWAY=1\nLLM_UPSTREAM=binding\nLLM_FAKE_AI=1\nLLM_BUDGET=12\nLLM_TOKEN_BUDGET=700\nLLM_MAX_TOKENS=1024\nLLM_REASONING_MAX=low\n' >> "$W/.dev.vars" )
 fi

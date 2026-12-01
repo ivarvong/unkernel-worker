@@ -11,7 +11,7 @@ import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redi
 import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../unkernel/js/core/block.ts";
 import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
-import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
+import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, fillGolden, gchkList, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
@@ -33,7 +33,7 @@ import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
-import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
+import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
@@ -54,6 +54,8 @@ function dirtyMaxBytes(env: unknown): number | null {
 	const n = Number((env as { DIRTY_MAX?: unknown } | undefined)?.DIRTY_MAX);
 	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) * 4096 : null;
 }
+/** /warm/<name>/clone options: a trace, an artificial part delay (E2E_HOOKS), and two measurement switches (default on): copy the image's hot list at clone time, keep fetched golden chunks in the vm's rows. */
+type WarmCloneOpts = { trace: boolean; partDelayMs: number; fill: boolean; readThrough: boolean };
 /** CowDisk readahead knobs (unkernel/js/core/block.ts statics). Defaults: RA_MIN 8, RA_MAX 128, AHEAD_MAX 1024. */
 function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadMax: number } {
 	const e = env as { COW_RA_MIN?: unknown; COW_RA_MAX?: unknown; COW_AHEAD_MAX?: unknown };
@@ -233,7 +235,7 @@ export class VM extends DurableObject {
 		const tpl = decodeKwsparse(await gunzipIfNeeded(gz));
 		const base = new ZeroBase(tpl.size);
 		base.identity = `kwdata:${tpl.size}`;
-		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB });
+		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB, readThrough: !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'gchk_off'").toArray().length });
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
@@ -522,7 +524,7 @@ export class VM extends DurableObject {
 		const h = new DiskHasher();
 		for await (const part of diskBlocks(this.ctx.storage, this.#goldenSource())) for (const [n, d] of part) await h.add(n, d);
 		return { blocks: h.blocks, sha256: await h.hex(), gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, fmt: meta.fmt ?? null, chunkKiB: meta.chunk_kib ?? null,
-			poolRows: poolRows(sql), chunkRows: sql.exec("SELECT count(*) AS c FROM chk").one().c, segRows: sql.exec("SELECT count(*) AS c FROM seg").one().c, legacyRows: sql.exec("SELECT count(*) AS c FROM blk").one().c, ms: Date.now() - t0 };
+			poolRows: poolRows(sql), chunkRows: sql.exec("SELECT count(*) AS c FROM chk").one().c, segRows: sql.exec("SELECT count(*) AS c FROM seg").one().c, gchkRows: sql.exec("SELECT count(*) AS c FROM gchk").one().c, legacyRows: sql.exec("SELECT count(*) AS c FROM blk").one().c, ms: Date.now() - t0 };
 	}
 	/** Rows written by this instance so far, and the pool journal's size. */
 	async acct(): Promise<Record<string, unknown>> {
@@ -1529,16 +1531,16 @@ export class VM extends DurableObject {
 	}
 
 	/** Start this (new) vm from warm image `name`: its disk golden under this vm's disk, the snapshot into this vm's rows; the next web request restores it. */
-	async warmClone(name: string, opt: { trace: boolean; partDelayMs: number } = { trace: false, partDelayMs: 0 }): Promise<Record<string, unknown>> {
+	async warmClone(name: string, opt: WarmCloneOpts = { trace: false, partDelayMs: 0, fill: true, readThrough: true }): Promise<Record<string, unknown>> {
 		// Traced (trace.ts): every span here ends right after an awaited R2 or storage call, so the Worker clock is valid.
 		const t = opt.trace ? new Trace(() => {}) : null, root = t ? t.begin("warm.clone", null, { name }) : "";
-		const r = await this.#warmClone(name, t ? { t, parent: root } : null, opt.partDelayMs);
+		const r = await this.#warmClone(name, t ? { t, parent: root } : null, opt);
 		if (!t) return r;
 		t.end(root, { ok: r.ok === true });
 		return { ...r, trace: t.otlp("unkernel-vm") };
 	}
 
-	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, partDelayMs: number): Promise<Record<string, unknown>> {
+	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, { partDelayMs, fill, readThrough }: WarmCloneOpts): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		const sm = tr?.t.begin("warm.manifest", tr.parent) ?? "";
@@ -1555,6 +1557,15 @@ export class VM extends DurableObject {
 		if (typeof prep.failed === "string") return { failed: `disk golden: ${prep.failed}` };
 		const sql = this.ctx.storage.sql, gen = storedGen(sql);
 		if (String(gen) !== m.disk.gen) return { failed: `the prepared disk is at generation ${gen}, the image at ${m.disk.gen}` };
+		// Read-through off (a measurement switch: the lazy disk as before, golden chunks only in the isolate's cache).
+		if (readThrough) sql.exec("DELETE FROM meta WHERE k = 'gchk_off'"); else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gchk_off', '1')");
+		// The image's hot list (the golden chunks a clone's first prompts read): into this vm's rows now, so the first
+		// prompt reads them locally instead of from R2 while the guest waits.
+		const sf = tr?.t.begin("warm.fill", tr.parent) ?? "";
+		const hot = fill && readThrough ? await bucket.get(warmHotKey(name)).then((o) => o ? o.json<WarmHot>() : null) : null;
+		const src = this.#goldenSource();
+		const filled = hot && src && hot.version === m.disk.version ? await fillGolden(this.ctx.storage, src, hot.chunks) : null;
+		tr?.t.end(sf, { hot: hot?.chunks.length ?? 0, chunks: filled?.chunks ?? 0, bytes: filled?.bytes ?? 0 });
 		const prepareMs = Date.now() - t0, tc = Date.now();
 		this.#dropRedisSnap();
 		let i = 0;
@@ -1574,7 +1585,25 @@ export class VM extends DurableObject {
 		// The next restore is this clone's first: it runs the per-clone hygiene (#webBoot).
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('warm_hygiene', ?)", name);
 		await this.ctx.storage.sync();
-		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, isolate: isolateInfo() };
+		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, fill: filled ?? { hot: hot?.chunks.length ?? null }, readThrough, isolate: isolateInfo() };
+	}
+
+	/**
+	 * Record warm image `name`'s hot list from this vm (a clone of it that has run the prompts to warm for): the golden
+	 * chunks it holds in read-through rows, which are exactly the ones its guest has read. Later clones copy them at
+	 * clone time (#warmClone). Replaces any earlier list.
+	 */
+	async warmHot(name: string, from: string): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		const m = await warmManifest(bucket, name);
+		if (!m) return { failed: `no warm image ${name}` };
+		const pool = poolOf(this.ctx.storage.sql);
+		if (pool?.lazy?.version !== m.disk.version) return { failed: `this vm's disk is not a clone of warm image ${name}` };
+		const chunks = gchkList(this.ctx.storage.sql);
+		const h: WarmHot = { version: m.disk.version, chunks, from, at: new Date().toISOString() };
+		await bucket.put(warmHotKey(name), JSON.stringify(h), { httpMetadata: { contentType: "application/json" } });
+		return { ok: true, name, chunks: chunks.length, mib: chunks.length * pool.lazy.kib / 1024 };
 	}
 
 	/**
@@ -3028,19 +3057,20 @@ export default {
 		// /vm/<id>/web/exec: a command on the web kernel, its output streamed (VM.#webExec). Behind RUN_TOKEN.
 		// /warm/<name> POST {vm}: make warm image <name> from vm's web kernel; /warm/<name>/clone POST {vm}: start vm from it (warm.ts).
 		const wx = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web\/exec$/.exec(url.pathname);
-		const wm = /^\/warm\/([A-Za-z0-9_.-]{1,64})(\/clone)?$/.exec(url.pathname);
+		const wm = /^\/warm\/([A-Za-z0-9_.-]{1,64})(\/clone|\/hot)?$/.exec(url.pathname);
 		if (wx || wm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
 			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown };
+			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown; fill?: unknown; readThrough?: unknown };
 			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (typeof b.vm !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return new Response("vm: [A-Za-z0-9_-]{1,64}\n", { status: 400 });
 			const stub = ns.get(ns.idFromName(`run-${b.vm}`));
 			const name = wm[1] ?? "", tamper = (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && b.tamperKernelSha === true;
-			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name, { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0 }) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
+			const cloneOpts: WarmCloneOpts = { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0, fill: b.fill !== false, readThrough: b.readThrough !== false };
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] === "/clone" ? await stub.warmClone(name, cloneOpts) : wm[2] === "/hot" ? await stub.warmHot(name, b.vm) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.

@@ -21,6 +21,12 @@
 //      Its untouched chunks are read on demand from the golden's chunk objects in R2
 //      (golden.ts, `<export prefix>k<kib>/<c>`), through a small cache; only chunks the
 //      guest writes get a row here, so resetting a shard is deleting its rows;
+//      Read-through (table `gchk`): a golden chunk fetched once is kept in this object's own rows
+//      (chunk c of the golden layout, exactly the golden's bytes), so it is never fetched twice, and
+//      a warm clone can be given the chunks its first prompt reads before that prompt (fillGolden).
+//      These rows are the golden, not writes: a pool reset keeps them (the disk is the golden either
+//      way), a new golden or a cleared disk drops them (startLazy, open, clear). At most one row per
+//      chunk of the golden's index.
 //   4. zeros.
 //
 // Log-structured format (format "log"): instead of rewriting chunks in place, a flush's
@@ -90,6 +96,8 @@ const ROW_CACHE_BYTES = 4 << 20;
 const GOLDEN_CACHE_BYTES = 12 << 20;
 /** Golden chunk fetches in flight at once. */
 const GOLDEN_FETCH_PAR = 16;
+/** Golden chunks fetched (and held in memory) at once by fillGolden. */
+const FILL_PAR = 16;
 
 /**
  * Keep workerd's clock and timers moving under a CPU-bound guest. workerd's clock (Date.now,
@@ -142,6 +150,7 @@ export function ensureDiskTables(sql: SqlStorage): void {
 	sql.exec("CREATE TABLE IF NOT EXISTS chk (c INTEGER PRIMARY KEY, d BLOB NOT NULL)");
 	sql.exec("CREATE TABLE IF NOT EXISTS chk_undo (c INTEGER PRIMARY KEY, d BLOB)");
 	sql.exec("CREATE TABLE IF NOT EXISTS seg (s INTEGER PRIMARY KEY, m BLOB NOT NULL, d BLOB NOT NULL)");
+	sql.exec("CREATE TABLE IF NOT EXISTS gchk (c INTEGER PRIMARY KEY, d BLOB NOT NULL)");
 }
 
 function metaGet(sql: SqlStorage, k: string): string | undefined {
@@ -235,6 +244,7 @@ class ChunkLru {
 	bytes = 0;
 	peak = 0;
 	constructor(public cap: number) {}
+	has(k: string): boolean { return this.#m.has(k); }
 	get(k: string): Uint8Array | undefined {
 		const v = this.#m.get(k);
 		if (v === undefined) return undefined;
@@ -286,7 +296,7 @@ async function goldenIndex(src: GoldenSource, prefix: string, kib: number): Prom
 }
 
 /** One read that needed golden chunks, for a trace: first chunk, chunks needed, chunks fetched by this read, bytes fetched, ms waited. */
-export type GoldenRead = { first: number; chunks: number; fetched: number; kib: number; bytes: number; ms: number; why: string };
+export type GoldenRead = { first: number; chunks: number; fetched: number; kib: number; bytes: number; ms: number; why: string; held: number };
 /** Golden chunks `cs` (all in the index), from the isolate's cache or the source, deduplicating fetches in flight. */
 function goldenChunks(src: GoldenSource, g: LazyGolden, cs: number[], mine?: { r2Chunks: number; r2Bytes: number }): Promise<Map<number, Uint8Array>> {
 	const out = new Map<number, Uint8Array>(), waits: Promise<void>[] = [], want: number[] = [];
@@ -321,6 +331,46 @@ function goldenChunks(src: GoldenSource, g: LazyGolden, cs: number[], mine?: { r
 		});
 	}
 	return waits.length ? Promise.all(waits).then(() => out) : Promise.resolve(out);
+}
+
+/** Read-through rows (gchk) of golden chunks `cs`: those this object holds. */
+function gchkRows(sql: SqlStorage, cs: number[]): Map<number, Uint8Array> {
+	const out = new Map<number, Uint8Array>();
+	for (let i = 0; i < cs.length; i += 32) {
+		const part = cs.slice(i, i + 32);
+		for (const r of sql.exec(`SELECT c, d FROM gchk WHERE c IN (${part.map(() => "?").join(",")})`, ...part)) out.set(r.c as number, new Uint8Array(r.d as ArrayBuffer));
+	}
+	return out;
+}
+
+/** Golden chunks this object holds in read-through rows (gchk), ascending. */
+export function gchkList(sql: SqlStorage): number[] {
+	ensureDiskTables(sql);
+	return sql.exec("SELECT c FROM gchk ORDER BY c").toArray().map((r) => r.c as number);
+}
+
+/**
+ * Copy golden chunks `cs` (those in the golden's index and not held yet) into this lazy disk's read-through rows,
+ * FILL_PAR fetches at a time (at most FILL_PAR x chunk size in memory), each batch one transaction then sync.
+ * A warm clone does this with its image's hot list, off the prompt path (index.ts #warmClone).
+ */
+export async function fillGolden(storage: DurableObjectStorage, src: GoldenSource, cs: number[]): Promise<{ chunks: number; bytes: number; held: number; ms: number }> {
+	const sql = storage.sql, t0 = Date.now();
+	ensureDiskTables(sql);
+	const lazy = metaGet(sql, "lazy");
+	if (!lazy) throw new Error("this disk does not read a golden disk");
+	const g = JSON.parse(lazy) as LazyGolden;
+	const ix = new Set((await goldenIndex(src, g.prefix, g.kib)).chunks);
+	const have = new Set(gchkList(sql));
+	const want = [...new Set(cs)].filter((c) => ix.has(c) && !have.has(c));
+	let bytes = 0;
+	for (let i = 0; i < want.length; i += FILL_PAR) {
+		const part = want.slice(i, i + FILL_PAR);
+		const bufs = await src.chunks(g.prefix, g.kib, part);
+		storage.transactionSync(() => { bufs.forEach((d, k) => { sql.exec("INSERT OR IGNORE INTO gchk (c, d) VALUES (?, ?)", part[k], d); bytes += d.length; }); });
+		await storage.sync();
+	}
+	return { chunks: want.length, bytes, held: have.size, ms: Date.now() - t0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -379,7 +429,7 @@ export function dropLegacy(sql: SqlStorage): number {
 }
 
 /** Delete every row of a chunk table in batches (each its own transaction, then sync). */
-async function deleteAllRows(storage: DurableObjectStorage, t: "chk" | "chk_undo" | "seg", after?: number): Promise<number> {
+async function deleteAllRows(storage: DurableObjectStorage, t: "chk" | "chk_undo" | "seg" | "gchk", after?: number): Promise<number> {
 	const sql = storage.sql, k = t === "seg" ? "s" : "c", w = after === undefined ? "" : ` WHERE ${k} > ${Math.floor(after)}`;
 	let n = 0;
 	for (;;) {
@@ -450,6 +500,8 @@ export async function startLazy(storage: DurableObjectStorage, g: LazyGolden, la
 	const dropped = dropLegacy(sql);
 	const chunks = await deleteAllRows(storage, "chk") + await deleteAllRows(storage, "seg");
 	await deleteAllRows(storage, "chk_undo");
+	// Read-through rows of the old golden (a different one, or none).
+	await deleteAllRows(storage, "gchk");
 	storage.transactionSync(() => {
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('fmt', ?)", isLog(layout) ? "log" : "chunk");
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('seg_blocks', ?)", String(segBlocks(layout)));
@@ -636,6 +688,8 @@ export interface SqlStoreOptions {
 	rowCacheBytes?: number;
 	goldenCacheBytes?: number;
 	prefetchMiB?: number;
+	/** Keep golden chunks fetched from R2 in this object's rows (gchk); default true. */
+	readThrough?: boolean;
 	journal?: boolean;
 	/** Layout for a disk this open creates (or a legacy disk it upgrades); an existing disk keeps its own (meta fmt, chunk_kib). */
 	layout?: Layout;
@@ -675,6 +729,7 @@ export class SqlStore implements OverlayStore {
 		return { n: a.length, p50: q(0.5), p99: q(0.99), max: a.at(-1) ?? 0 };
 	}
 	#prefetchMiB = 0;
+	#readThrough = true;
 	/** The log: block -> where its newest copy is; live data slots per segment; the next segment number. */
 	#ix = new Map<number, LogRef>();
 	#live = new Map<number, number>();
@@ -682,7 +737,8 @@ export class SqlStore implements OverlayStore {
 	#segBlocks = SEG_BLOCKS;
 	/** Chunk or segment buffers held by the save in flight (the dirty gate in index.ts counts them). */
 	inflightBytes = 0;
-	constructor(storage: DurableObjectStorage, seed: () => Map<number, Uint8Array>, { journal = false, layout = DEFAULT_LAYOUT, golden = null, saveBytes, rowCacheBytes, goldenCacheBytes, prefetchMiB }: SqlStoreOptions = {}) {
+	constructor(storage: DurableObjectStorage, seed: () => Map<number, Uint8Array>, { journal = false, layout = DEFAULT_LAYOUT, golden = null, saveBytes, rowCacheBytes, goldenCacheBytes, prefetchMiB, readThrough }: SqlStoreOptions = {}) {
+		if (readThrough !== undefined) this.#readThrough = readThrough;
 		if (saveBytes !== undefined) this.#saveBytes = saveBytes;
 		if (rowCacheBytes !== undefined) this.#rows.cap = rowCacheBytes;
 		if (goldenCacheBytes !== undefined) goldenCache.cap = goldenCacheBytes;
@@ -699,7 +755,7 @@ export class SqlStore implements OverlayStore {
 	/** Bytes of disk data this store holds in memory (its row cache and the save in flight); the isolate's golden cache is apart. */
 	get memBytes(): number { return this.#rows.bytes + this.inflightBytes; }
 	/** Reads and writes so far, for the /run/ reply. */
-	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0 };
+	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
 	/** Test only (E2E_SAVE_DELAY_MS with E2E_HOOKS): extra latency after each chunk's commit, as prod's storage has. */
@@ -721,7 +777,7 @@ export class SqlStore implements OverlayStore {
 			this.#setLayout(this.#want);
 			sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('identity', ?)", `clearing:${identity}`);
 			dropLegacy(sql);
-			for (const t of ["chk", "chk_undo", "seg"] as const) await deleteAllRows(this.#storage, t);
+			for (const t of ["chk", "chk_undo", "seg", "gchk"] as const) await deleteAllRows(this.#storage, t);
 			sql.exec("DELETE FROM meta WHERE k IN ('pool', 'pool_gen', 'pool_resetting', 'lazy', 'gen', 'golden', 'undo_seg', 'runbase')");
 			this.#writeMeta();
 			meta.delete("gen");
@@ -853,10 +909,28 @@ export class SqlStore implements OverlayStore {
 		}
 		if (fromGolden.length) {
 			for (const c of fromGolden) if (!this.#prefetched.has(c)) this.#hot.add(c);
-			const t = Date.now(), b0 = this.stats.r2Bytes, c0 = this.stats.r2Chunks;
-			for (const [c, v] of await goldenChunks(this.#src!, this.#lazy!, fromGolden, this.stats)) out.set(c, v);
+			const t = Date.now(), lazy = this.#lazy!;
+			// The isolate's cache first (no copy), then this object's read-through rows, then R2.
+			const remote: number[] = [], local: number[] = [];
+			for (const c of fromGolden) (goldenCache.has(chunkKey(lazy.prefix, lazy.kib, c)) ? remote : local).push(c);
+			const held = local.length ? gchkRows(sql, local) : new Map<number, Uint8Array>();
+			for (const c of local) {
+				const v = held.get(c);
+				if (v) { out.set(c, v); goldenCache.set(chunkKey(lazy.prefix, lazy.kib, c), v); this.stats.gchkReads++; } else remote.push(c);
+			}
+			// This read's own fetches (not the store-wide counter's delta: reads overlap, and a delta also counted
+			// the chunks other reads fetched meanwhile, which overstated fetches several times in the earlier traces).
+			const own = { r2Chunks: 0, r2Bytes: 0 };
+			const got = remote.length ? await goldenChunks(this.#src!, lazy, remote, own) : new Map<number, Uint8Array>();
+			this.stats.r2Chunks += own.r2Chunks; this.stats.r2Bytes += own.r2Bytes;
+			for (const [c, v] of got) out.set(c, v);
+			const fetched = own.r2Chunks;
+			// Read-through: the chunks this read fetched go into this object's rows (once each; the golden's bytes).
+			if (this.#readThrough && fetched > 0) {
+				for (const [c, v] of got) this.stats.gchkRows += sql.exec("INSERT OR IGNORE INTO gchk (c, d) VALUES (?, ?)", c, v).rowsWritten;
+			}
 			// A read that waited on golden chunks (fetched now, or already in flight from a prefetch or another read).
-			this.onGoldenRead?.({ first: fromGolden[0] ?? -1, chunks: fromGolden.length, fetched: this.stats.r2Chunks - c0, kib: this.#lazy!.kib, bytes: this.stats.r2Bytes - b0, ms: Date.now() - t, why });
+			this.onGoldenRead?.({ first: fromGolden[0] ?? -1, chunks: fromGolden.length, fetched, kib: lazy.kib, bytes: own.r2Bytes, ms: Date.now() - t, why, held: held.size });
 			if (why === "rmw") this.stats.rmwGolden += fromGolden.length; else this.stats.goldenReads += fromGolden.length;
 		}
 	}
@@ -1077,6 +1151,7 @@ export class SqlStore implements OverlayStore {
 		sql.exec("DELETE FROM chk");
 		sql.exec("DELETE FROM chk_undo");
 		sql.exec("DELETE FROM seg");
+		sql.exec("DELETE FROM gchk");
 		sql.exec("DELETE FROM meta");
 		this.#rows.clear();
 		this.#ix.clear(); this.#live.clear();
@@ -1176,7 +1251,7 @@ export async function* diskBlocks(storage: DurableObjectStorage, src: GoldenSour
 	const identity = metaGet(sql, "identity");
 	if (!identity) throw new Error("this object has no data disk");
 	// A store opened on the disk as it is (journal on: opening writes nothing).
-	const store = new SqlStore(storage, () => new Map(), { journal: true, golden: src });
+	const store = new SqlStore(storage, () => new Map(), { journal: true, golden: src, readThrough: false });
 	const keys = await store.keys(identity);
 	for (let i = 0; i < keys.length; i += batch) {
 		const part = keys.slice(i, i + batch);
