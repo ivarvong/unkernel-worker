@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Drive 3 warm + 1 cold kotel-verify captures against the local web kernel.
-import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { analyze, markdown } from "./analyze-verify.mjs";
 
 import { dirname, resolve } from "node:path";

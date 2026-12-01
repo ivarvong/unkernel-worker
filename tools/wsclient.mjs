@@ -8,7 +8,8 @@ ws.onmessage = (e) => { if (typeof e.data !== "string") { const s = dec.decode(e
 ws.onclose = (e) => { console.log(`\n[close ${e.code} ${e.reason} ${Date.now() - t0}ms]`); process.exit(0); };
 ws.onerror = (e) => console.log("[error]", e.message);
 let i = 0, sent = 0;
-const iv = setInterval(() => {
-  if (i < cmds.length && /[#$⇒] $/.test(out.slice(sent).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, ""))) { sent = out.length; console.log(`\n[prompt ${Date.now() - t0}ms]`); ws.send(new TextEncoder().encode(cmds[i++] + "\n")); }
+setInterval(() => {
+  // oxlint-disable-next-line no-control-regex -- strips ANSI escape sequences (ESC is the point)
+  if (i < cmds.length && /[#$⇒] $/.test(out.slice(sent).replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, ""))) { sent = out.length; console.log(`\n[prompt ${Date.now() - t0}ms]`); ws.send(new TextEncoder().encode(cmds[i++] + "\n")); }
 }, 200);
 setTimeout(() => { console.log(`\n[done ${Date.now() - t0}ms]`); process.exit(0); }, Number(secs) * 1000);

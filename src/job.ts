@@ -106,6 +106,9 @@ export interface JobSpec {
 	telemetry?: { period?: number; key?: string };
 }
 
+/** The phases of the one job this runner is driving (#active). */
+type JobPhase = "booting" | "running" | "finishing" | "snapshotting";
+interface ActiveJob { id: string; vm?: KernelInstance; started: number; idle0: number; phase: JobPhase }
 interface Hop { n: number; kind: string; phase: string; startedAt: number; version?: string }
 interface Job {
 	id: string; vm: string; cmds: string[]; memoryMiB: number; budgetMs: number; timeoutSec: number; maxHops: number; outMax?: number; swap?: number;
@@ -158,7 +161,7 @@ function b64(s: string): string {
 export class JobRunner {
 	#d: JobDeps;
 	/** The hop running in this instance (its kernel is the object's only one). */
-	#active: { id: string; vm?: KernelInstance; started: number; idle0: number; phase: string } | null = null;
+	#active: ActiveJob | null = null;
 	#log: string[] = [];
 
 	constructor(d: JobDeps) { this.#d = d; }
@@ -368,7 +371,7 @@ export class JobRunner {
 		const ctx = this.#d.ctx, sql = this.#sql;
 		const t0 = Date.now();
 		vclock.reset();
-		const a = (this.#active = { id: j.id, started: t0, idle0: vclock.idleNow(), phase: "booting" as string });
+		const a: ActiveJob = (this.#active = { id: j.id, started: t0, idle0: vclock.idleNow(), phase: "booting" });
 		const rows0 = this.#d.rowsWritten?.() ?? 0, rowsNow = () => (this.#d.rowsWritten?.() ?? 0) - rows0;
 		j.rowsWritten ??= 0;
 		this.#log = [];

@@ -198,7 +198,7 @@ export function r2GoldenSource(bucket: R2Bucket): GoldenSource {
 			return o ? await o.json<ChunkIndex>() : null;
 		},
 		async chunks(prefix, kib, cs) {
-			const out: Uint8Array[] = new Array(cs.length);
+			const out: Uint8Array[] = Array.from({ length: cs.length });
 			let next = 0;
 			const worker = async () => {
 				for (;;) {
@@ -600,7 +600,7 @@ export const DISK_DEFAULTS: DiskConfig = {
 
 /** A config from defaults, then `base` (the VM Worker's env DISK_CONFIG), then `over` (the request), clamped. */
 export function diskConfig(over?: unknown, base?: Partial<DiskConfig>): DiskConfig {
-	const o = { ...DISK_DEFAULTS, ...(base ?? {}), ...(over && typeof over === "object" ? over as Partial<DiskConfig> : {}) };
+	const o = { ...DISK_DEFAULTS, ...base, ...(over && typeof over === "object" ? over as Partial<DiskConfig> : {}) };
 	const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : d);
 	const D = DISK_DEFAULTS;
 	return {

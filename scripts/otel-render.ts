@@ -20,7 +20,7 @@ for (const rs of j.resourceSpans) {
 	const lane = rs.resource.attributes.find((a: { key: string }) => a.key === "service.name").value.stringValue;
 	for (const ss of rs.scopeSpans) for (const sp of ss.spans) {
 		const attrs: S["attrs"] = {};
-		for (const a of sp.attributes ?? []) attrs[a.key] = a.value.stringValue ?? Number(a.value.intValue ?? a.value.doubleValue) ?? a.value.boolValue;
+		for (const a of sp.attributes ?? []) attrs[a.key] = a.value.stringValue ?? a.value.boolValue ?? Number(a.value.intValue ?? a.value.doubleValue);
 		spans.push({ lane, name: sp.name, s: Number(BigInt(sp.startTimeUnixNano)) / 1e6, e: Number(BigInt(sp.endTimeUnixNano)) / 1e6, id: sp.spanId, parent: sp.parentSpanId, attrs });
 	}
 }
