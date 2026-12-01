@@ -428,6 +428,25 @@ if (process.env.E2E_LLMGW_AI === "1") stages.push(["llmgw/ai", async () => {
 	return `text "${content}" 27/148, tool bash ${args} 105/66, json 17/64, refusals ${codes.join()}, caps 1024/low, ledger ${seq} then 429 after reboot, vm ${spent} tokens $${j.llm.vm.costUsd}`;
 }]);
 
+if (process.env.E2E_RESTRACE === "1") stages.push(["restrace", async () => {
+	// Resource traces (src/restrace.ts): a 150 MiB incompressible hog (the sampler binary's own `hog` mode) in a 96 MiB
+	// guest. The samples must show anon climbing to the limit and swap-out matching the guest's own /proc/vmstat
+	// (read before and after, independently of the sampler), so a broken parser (e.g. a misspelt vmstat key) fails.
+	const MIB = 150, vm = `${tag}-rt`;
+	const vmstat = "grep -E '^(pswpout|zswpout) ' /proc/vmstat | tr '\\n' ' '";
+	const j = await run(vm, [`echo BEFORE $(${vmstat}); sleep 2; /run/restrace hog ${MIB} 3; echo rc=$?; echo AFTER $(${vmstat}); sleep 2`], { memoryMiB: 96, timeoutSec: 300, restrace: { periodMs: 1000, inline: true } });
+	const out = String(res(j, 0).out ?? ""), rt = j.restrace ?? {};
+	const num = (tag, k) => Number(new RegExp(`${tag}[^\\n]*?${k} (\\d+)`).exec(out)?.[1] ?? NaN);
+	const guestOut = num("AFTER", "pswpout") - num("BEFORE", "pswpout");
+	must(/rc=0/.test(out) && j.restraceStart?.ok, `hog or sampler start failed: ${out.slice(-300)} ${JSON.stringify(j.restraceStart)}`, brief(j));
+	must(rt.samples >= 5 && rt.bad === 0, `samples ${rt.samples} bad ${rt.bad}`, rt);
+	must(rt.peakAnonKB >= 0.5 * rt.memTotalKB, `anon peak ${rt.peakAnonKB} kB did not reach half of MemTotal ${rt.memTotalKB} kB`, rt);
+	must(rt.peakAnonKB + rt.peakSwapUsedKB >= 0.8 * MIB * 1024, `anon + swap peak ${rt.peakAnonKB + rt.peakSwapUsedKB} kB < 80% of ${MIB} MiB`, rt);
+	must(guestOut > 0.5 * (MIB * 256 - rt.memTotalKB / 4) && Math.abs(rt.pswpout - guestOut) <= Math.max(256, 0.1 * guestOut), `sampled pswpout ${rt.pswpout} vs guest /proc/vmstat ${guestOut} pages`, { rt, out });
+	must(typeof rt.ndjson === "string" && rt.ndjson.split("\n").filter((l) => l.includes('"seq"')).length === rt.samples, "inline ndjson", rt);
+	return `${rt.samples} samples, anon peak ${Math.round(rt.peakAnonKB / 1024)} MiB of ${Math.round(rt.memTotalKB / 1024)}, swap peak ${Math.round(rt.peakSwapUsedKB / 1024)} MiB, pswpout sampled ${rt.pswpout} vs guest ${guestOut} pages, sampler CPU ${rt.selfCpuMs} ms`;
+}]);
+
 if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
 	// kprof (KPROF_PERIOD set): the web kernel samples; /vm/<id>/prof.* and their auth (as kprof's smoke-on.sh).
 	const vm = `${tag}-kp`, u = `${BASE}/vm/${vm}`;
