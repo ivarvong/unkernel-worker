@@ -528,11 +528,33 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	must(a.uuid !== b.uuid, "uuid is the same in both clones", ctx);
 	must(/^[0-9a-f]{32}$/.test(a.machine_id) && a.machine_id !== b.machine_id, "machine-id is the same in both clones", ctx);
 	must(clones.every((x) => Math.abs(Number(x.date) - x.hostNow) <= 2), "the guest clock is not the host's", ctx);
+	// Read-through and the hot list (store.ts gchk, fillGolden): clone a holds the golden chunks its guest read; a new
+	// clone gets exactly those at clone time; its disk is then the golden, block for block (logical digest), and still
+	// is after a pool reset that keeps the read-through rows (the prepare of the same golden again).
+	const json = async (r) => ({ status: r.status, j: await r.json() });
+	const hot = await warm(`${img}/hot`, { vm: `${tag}-wa` });
+	must(hot.status === 200 && hot.j.ok && hot.j.chunks > 0, `hot list ${hot.status}`, hot.j);
+	const fc = `${tag}-wf`, fk = await warm(img, { vm: fc }, true);
+	must(fk.status === 200 && fk.j.ok && fk.j.fill?.chunks === hot.j.chunks, `fill clone: want ${hot.j.chunks} chunks`, fk.j);
+	const gd = await json(await fetch(`${BASE}/ci/golden/warm-${img}/digest`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ vm: `${tag}-wd` }) }));
+	const digest = async () => json(await fetch(`${BASE}/ci/vm/${fc}/digest`, { headers: auth }));
+	const d0 = await digest();
+	must(gd.status === 200 && /^[0-9a-f]{64}$/.test(gd.j.sha256 ?? "") && d0.j.sha256 === gd.j.sha256 && d0.j.gchkRows === hot.j.chunks, "a filled clone's disk is not the golden", { golden: gd.j, clone: d0.j });
+	const fp = await ex(fc, probe);
+	must(fp.start.boot?.path === "snapshot" && kv(fp.out).secret === secret, "the filled clone did not restore", fp.start);
+	const st = await fetch(`${BASE}/vm/${fc}/web/stop`, { method: "POST", headers: auth });
+	must(st.ok, `stop ${st.status}`);
+	const d1 = await digest();
+	must(d1.j.sha256 !== gd.j.sha256, "the clone's run changed nothing on its disk (the reset check would prove nothing)", d1.j);
+	const again = await warm(img, { vm: fc }, true);
+	must(again.status === 200 && again.j.ok && again.j.prepare?.reused === true, `re-clone ${again.status}`, again.j);
+	const d2 = await digest();
+	must(d2.j.sha256 === gd.j.sha256 && d2.j.gchkRows >= hot.j.chunks && d2.j.segRows === 0, "after a reset the disk is not the golden", { golden: gd.j.sha256, before: d1.j, after: d2.j });
 	const t = await warm(bad, { vm: `${tag}-wa`, tamperKernelSha: true }); // from clone a (its web kernel is up)
 	must(t.status === 200 && t.j.ok, `tampered create ${t.status}`, t.j);
 	const r = await warm(bad, { vm: `${tag}-wr` }, true);
 	must(r.status === 409 && r.j.refused === true && /kernel/.test(r.j.failed), `a mismatched kernel sha was not refused: ${r.status}`, r.j);
-	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
+	return `hot list ${hot.j.chunks} chunks; fill clone digest = golden (${d0.j.blocks} blocks), changed by a run, = golden again after reset (gchk rows kept ${d2.j.gchkRows}); image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
 }]);
 
 let failed = 0;

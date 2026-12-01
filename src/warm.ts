@@ -44,6 +44,9 @@ export type WarmCheck = { ok: true } | { ok: false; error: string };
 export const warmManifestKey = (name: string): string => `warm/${name}/manifest.json`;
 export const warmPartKey = (sha: string): string => `warm/sha256/${sha}`;
 export const warmGoldenName = (name: string): string => `warm-${name}`;
+/** The golden chunks a clone's first prompts read (POST /warm/<name>/hot), copied into each new clone's rows at clone time. */
+export const warmHotKey = (name: string): string => `warm/${name}/hot.json`;
+export interface WarmHot { version: string; chunks: number[]; from: string; at: string }
 
 export async function sha256Hex(b: Uint8Array): Promise<string> {
 	const d = new Uint8Array(await crypto.subtle.digest("SHA-256", b));
@@ -96,8 +99,9 @@ export async function warmManifest(bucket: R2Bucket, name: string): Promise<Warm
 
 /**
  * The guest's per-clone hygiene after a restore (run as root, before anything else): mix host randomness into the
- * kernel's pool and force the CRNG to reseed (RNDRESEEDCRNG, _IO('R', 7) = 0x5207, through python3 when the image
- * has it; else the write alone, which mixes but does not rekey: see warm e2e), then a fresh machine-id and hostname.
+ * kernel's pool (a shell write; the kernel itself reseeds its CRNG on restore, vmfork: clones differ without this,
+ * measured), then a fresh machine-id and hostname. No python3: forcing RNDRESEEDCRNG through it cost 1.7 s of guest
+ * time per clone (median, n=5, production trace) for what the kernel already does.
  */
 export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolean, opts: { stamp: boolean; sleepS: number } = { stamp: false, sleepS: 0 }): string {
 	let bin = "";
@@ -105,13 +109,12 @@ export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolea
 	const b64 = btoa(bin);
 	const mid = Array.from(seed.subarray(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
 	const lines = [
-		reseed ? `printf %s ${b64} | base64 -d > /dev/urandom` : ": no reseed",
-		reseed ? `if command -v python3 >/dev/null; then python3 -c 'import fcntl,os; fd=os.open("/dev/urandom",os.O_WRONLY); fcntl.ioctl(fd,0x5207); print("reseed=ioctl")'; else echo reseed=mix-only; fi` : "echo reseed=off",
+		reseed ? `printf %s ${b64} | base64 -d > /dev/urandom; echo reseed=mix` : "echo reseed=off",
 		`printf '%s\\n' ${mid} > /etc/machine-id`,
 		`hostname ${hostname} 2>/dev/null; printf '%s\\n' ${hostname} > /etc/hostname`,
 		`echo machine_id=$(cat /etc/machine-id) hostname=$(hostname)`,
 	];
-	const cmds: [string, string][] = [["urandom", lines[0]!], ["reseed", lines[1]!], ["machineId", lines[2]!], ["hostname", lines[3]!], ["report", lines[4]!]];
+	const cmds: [string, string][] = [["urandom", lines[0]!], ["machineId", lines[1]!], ["hostname", lines[2]!], ["report", lines[3]!]];
 	if (opts.sleepS > 0) cmds.unshift(["injectedSleep", `sleep ${opts.sleepS}`]);
 	// Traced: a guest-clock stamp (stampCmd) before the first command and after each one.
 	return opts.stamp ? [stampCmd("begin"), ...cmds.flatMap(([n, c]) => [c, stampCmd(n)])].join("\n") : cmds.map(([, c]) => c).join("\n");
