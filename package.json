@@ -17,7 +17,9 @@
     "deploy": "cf deploy",
     "typecheck": "node scripts/typecheck.mjs",
     "e2e": "./e2e.sh",
-    "lint": "oxlint --deny-warnings src scripts tools ci-worker",
-    "check": "npm run typecheck && npm run lint"
+    "lint": "oxlint --deny-warnings src test scripts tools ci-worker",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "test": "node --test test/*.test.ts",
+    "test:guest": "python3 -m unittest guest/fastapi/test_app.py"
   }
 }

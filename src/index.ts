@@ -20,6 +20,8 @@ import { vclock, starve } from "../unkernel/js/core/wasi.ts";
 import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
 import { GuestHttpPool } from "./guest-http.ts";
+import { checkDeclaredBody, matchPublic, publicPath, publicPolicy, publicResponse, sanitizeHeaders, type PublicPath, type PublicRoute } from "./public-http.ts";
+import { WEB_PATH, parseWebAdmin, vmId, type BenchSpec, type VmId } from "./web-admin.ts";
 import { fetchOver } from "../unkernel/js/core/http.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
@@ -2311,116 +2313,34 @@ async function viewKey(token: string, what: string): Promise<string> {
  * head and response end (Date.now()) go to the DO once the body is through (webTraceWorker).
  */
 /**
- * POST /vm/<id>/web/bench {kind: health|get|post, c, n, headers}: n requests at concurrency c from this Worker to the
- * VM's /http (the same stub.fetch the /http route does, no client network in the numbers), timed on the Worker's
- * clock (it advances at each response): p50/p90 to the end of the body, and req/s over the whole run (docs/fastapi/
- * README.md "Speed"). Admin only (the /web routes need the bearer).
+ * POST /vm/<id>/web/bench (BenchSpec, src/web-admin.ts): requests from this Worker to the VM's /http (the same
+ * stub.fetch the /http route does, no client network in the numbers), timed on the Worker's clock (it advances at
+ * each response): p50/p90/p99 to the end of the body and req/s over the run, plus the guest pool's connection
+ * counters (opened vs reused). Admin only (docs/fastapi/README.md "Speed").
  */
-/**
- * Worker-clock A/B of request collapsing: n GET requests at concurrency c, all for the same URL,
- * through PublicFastApi (Workers Caching in front). collapse=false sets cache: "no-store" so each
- * request is its own origin fetch. Reports DO origin hits (httpOrigin delta) vs requests.
- */
-async function collapseBench(ctx: ExecutionContext, stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; collapse?: boolean; workerColo?: string }): Promise<Record<string, unknown>> {
-	const kind = b.kind === "get" ? "get" : "health";
-	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 8))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 64)));
-	const collapse = b.collapse !== false;
-	const path = kind === "get" ? "/items/1" : "/health";
-	const u = `https://bench/vm/${vm}/http${path}`;
-	const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
-	const originOf = async () => { const s = await stub.webStats() as { httpOrigin?: number }; return Number(s.httpOrigin ?? 0); };
-	const one = async (): Promise<[number, number, string, string]> => {
-		const t0 = Date.now();
-		const r = await api.fetch(new Request(u, { method: "GET", ...(collapse ? {} : { cache: "no-store" }) }));
-		await r.arrayBuffer();
-		return [r.status, Date.now() - t0, r.headers.get("x-cache") ?? "", r.headers.get("cf-cache-status") ?? ""];
-	};
-	for (let i = 0; i < c; i++) await one(); // warm (and, if collapse, leave a stale max-age=0 entry)
-	await new Promise((r) => setTimeout(r, 20)); // let the stale fill expire so the timed run starts clean
-	const origin0 = await originOf();
-	const res: Array<[number, number, string, string]> = [];
-	let next = 0;
-	const t0 = Date.now();
-	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { next++; res.push(await one()); } }));
-	const wall = Date.now() - t0;
-	const originHits = await originOf() - origin0;
-	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
-	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
-	const codes: Record<string, number> = {};
-	const xcache: Record<string, number> = {};
-	const cfst: Record<string, number> = {};
-	for (const [st, , xc, cf] of res) {
-		codes[st] = (codes[st] ?? 0) + 1;
-		xcache[xc || "(none)"] = (xcache[xc || "(none)"] ?? 0) + 1;
-		cfst[cf || "(none)"] = (cfst[cf || "(none)"] ?? 0) + 1;
-	}
-	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
-	return { case: kind, c, n, sameUrl: true, collapse, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), originHits, originPerReq: +(originHits / n).toFixed(3), xcache, cfCacheStatus: cfst, workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc };
-}
-
-
-/**
- * Worker-clock after-idle A/B: n GETs of one URL, each preceded by idleMs of sleep
- * (default 5200, above the 4 s guest-pool / 5 s uvicorn idle). Reports p50 and the
- * DO pool's connect vs reuse counters. Does not go through Workers Caching (stub.fetch).
- */
-async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; n?: number; idleMs?: number; workerColo?: string }): Promise<Record<string, unknown>> {
-	const kind = b.kind === "get" ? "get" : "health";
-	const n = Math.max(1, Math.min(20, Math.floor(Number(b.n) || 6)));
-	const idleMs = Math.max(0, Math.min(15_000, Math.floor(Number(b.idleMs) || 5200)));
-	const path = kind === "get" ? "/items/1" : "/health";
-	const u = `https://bench/vm/${vm}/http${path}`;
-	const stats0 = await stub.webStats() as { pool?: GuestHttpPool["stats"] | null };
-	const one = async (): Promise<[number, number]> => {
-		const t0 = Date.now();
-		const r = await stub.fetch(new Request(u, { method: "GET" }));
-		await r.arrayBuffer();
-		return [r.status, Date.now() - t0];
-	};
-	await one(); // warm, so the first timed request is after a real idle, not a boot
-	const res: Array<[number, number]> = [];
-	const t0 = Date.now();
-	for (let i = 0; i < n; i++) {
-		await new Promise((r) => setTimeout(r, idleMs));
-		res.push(await one());
-	}
-	const wall = Date.now() - t0;
-	const ms = res.map((r) => r[1]).sort((a, b) => a - b);
-	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
-	const codes: Record<string, number> = {};
-	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
-	const stats1 = await stub.webStats() as { pool?: GuestHttpPool["stats"] | null };
-	const p0: Partial<GuestHttpPool["stats"]> = stats0.pool ?? {}, p1: Partial<GuestHttpPool["stats"]> = stats1.pool ?? {};
-	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
-	return {
-		case: kind, c: 1, n, idleMs, codes,
-		p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99),
-		wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1),
-		opened: (p1.opened ?? 0) - (p0.opened ?? 0),
-		reused: (p1.reused ?? 0) - (p0.reused ?? 0),
-		retried: (p1.retried ?? 0) - (p0.retried ?? 0),
-		closedIdle: (p1.closedIdle ?? 0) - (p0.closedIdle ?? 0),
-		workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc,
-	};
-}
-
-async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; workerColo?: string }): Promise<Record<string, unknown>> {
-	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
-	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
+async function webBench(stub: DurableObjectStub<VM>, vm: VmId, spec: BenchSpec, workerColo: string): Promise<Record<string, unknown>> {
 	const one = async (i: number): Promise<[number, number]> => {
-		const u = `https://bench/vm/${vm}/http/${kind === "health" ? "health" : kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "items"}`;
-		const init: RequestInit = kind === "post" ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : {};
+		const path = spec.case === "health" ? "health" : spec.case === "get" ? `items/${1 + (Math.abs(i * 37) % 1000)}` : "items";
+		const init: RequestInit = spec.case === "post" ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : {};
 		const t0 = Date.now();
-		const r = await stub.fetch(new Request(u, init));
+		const r = await stub.fetch(new Request(`https://bench/vm/${vm}/http/${path}`, init));
 		await r.arrayBuffer();
 		return [r.status, Date.now() - t0];
 	};
-	for (let i = 0; i < c; i++) await one(-1 - i); // warm the keep-alive connections
+	const pool = async (): Promise<Partial<GuestHttpPool["stats"]>> => ((await stub.webStats()) as { pool?: GuestHttpPool["stats"] | null }).pool ?? {};
+	const c = spec.mode === "load" ? spec.c : 1;
+	for (let i = 0; i < c; i++) await one(-1 - i); // warm the keep-alive connections (and boot, if needed)
+	const p0 = await pool();
 	const res: Array<[number, number]> = [];
-	let next = 0;
 	const t0 = Date.now();
-	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { const i = next++; res.push(await one(i)); } }));
+	if (spec.mode === "load") {
+		let next = 0;
+		await Promise.all(Array.from({ length: c }, async () => { while (next < spec.n) { const i = next++; res.push(await one(i)); } }));
+	} else {
+		for (let i = 0; i < spec.n; i++) { await new Promise((r) => setTimeout(r, spec.idleMs)); res.push(await one(i)); }
+	}
 	const wall = Date.now() - t0;
+	const p1 = await pool();
 	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
 	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
 	const codes: Record<string, number> = {};
@@ -2428,7 +2348,12 @@ async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: str
 	const tPing = Date.now();
 	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
 	const pingMs = Date.now() - tPing;
-	return { case: kind, c, n, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc, pingMs };
+	const d = (k: "opened" | "reused" | "retried" | "closedIdle") => (p1[k] ?? 0) - (p0[k] ?? 0);
+	return {
+		...spec, c, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(spec.n / (wall / 1000)).toFixed(1),
+		opened: d("opened"), reused: d("reused"), retried: d("retried"), closedIdle: d("closedIdle"),
+		workerColo, doColo: here.colo, doLoc: here.loc, pingMs,
+	};
 }
 
 async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext, o: { ping?: boolean; publicBase?: string; report?: boolean } = {}): Promise<Response> {
@@ -2510,67 +2435,32 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 }
 
 
-/** Placement for VMs that should not inherit the first caller's colo (docs/fastapi/README.md "Nearby DO").
- * A hint is only honoured on the first get() of that object; later gets may omit it, but we always pass it. */
-const VM_HINTS: Readonly<Record<string, DurableObjectLocationHint>> = { "fastapi-enam": "enam" };
 function vmOf(ns: DurableObjectNamespace<VM>, id: string | undefined): DurableObjectStub<VM> {
 	if (!id) throw new Error("no vm id");
-	const hint = VM_HINTS[id];
-	return ns.get(ns.idFromName(`run-${id}`), hint ? { locationHint: hint } : undefined);
+	return ns.get(ns.idFromName(`run-${id}`));
 }
 
 /**
- * Public (no bearer, no cookie) routes of /vm/<id>/http/, per VM id: an explicit allowlist, not an auth bypass.
- * Everything else (other VMs, other paths and methods, /vm/<id>/web, /run, /job, Redis) still needs RUN_TOKEN.
+ * An unauthenticated /vm/<vm>/http<path> request (src/public-http.ts): the request to forward (credentials, cookies,
+ * tracing and x-uk-* headers dropped) and its route if PUBLIC_HTTP allows it, else the answer (401 not allowed,
+ * 411/413 body, 429 rate limited). Everything else (other VMs, paths, methods, /web, /run, /job, Redis) needs RUN_TOKEN.
  */
-interface PublicRoute { method: "GET" | "HEAD" | "POST"; path: RegExp }
-interface PublicHttpPolicy { routes: readonly PublicRoute[]; bodyMax: number }
-const GET_HEAD = (path: RegExp): PublicRoute[] => [{ method: "GET", path }, { method: "HEAD", path }];
-const FASTAPI_PUBLIC: PublicHttpPolicy = {
-	// The FastAPI demo (guest/fastapi/app.py): index, health, items, Swagger UI and its OpenAPI document. Not /_sys.
-	bodyMax: 4096,
-	routes: [
-		...GET_HEAD(/^\/$/), ...GET_HEAD(/^\/health$/), ...GET_HEAD(/^\/items$/), ...GET_HEAD(/^\/items\/[0-9]{1,18}$/),
-		...GET_HEAD(/^\/docs$/), ...GET_HEAD(/^\/redoc$/), ...GET_HEAD(/^\/openapi\.json$/),
-		{ method: "POST", path: /^\/items$/ },
-	],
-};
-/** Public VMs: fastapi is the original (its DO lives near IAD); fastapi-enam is a point-in-time copy
- * of that disk, first created with locationHint "enam". They do not share or replicate Postgres. */
-const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
-	fastapi: FASTAPI_PUBLIC,
-	"fastapi-enam": FASTAPI_PUBLIC,
-};
-
-/**
- * Public GET/HEAD paths whose concurrent identical requests may collapse (Workers Caching, max-age=0).
- * /items includes ?limit=; the cache key is the full URL, so each limit is its own key.
- */
-function publicCachePath(path: string): boolean {
-	return path === "/health" || path === "/docs" || path === "/openapi.json" || path === "/items" || /^\/items\/[0-9]{1,18}$/.test(path);
-}
-
-/**
- * An unauthenticated /vm/<vm>/http<path> request: the request to forward (credentials, cookies and tracing headers
- * dropped) if PUBLIC_HTTP allows it, else the answer (401 not allowed, 413/411 body, 429 rate limited).
- */
-async function publicHttp(req: Request, env: Env, vm: string, path: string): Promise<Request | Response> {
-	const pol = Object.hasOwn(PUBLIC_HTTP, vm) ? PUBLIC_HTTP[vm] : undefined;
-	if (!pol || !pol.routes.some((r) => r.method === req.method && r.path.test(path))) return new Response("unauthorized\n", { status: 401 });
+async function publicHttp(req: Request, env: Env, vm: string, path: PublicPath): Promise<{ req: Request; route: PublicRoute } | Response> {
+	const pol = publicPolicy(vm);
+	const route = pol && matchPublic(pol, req.method, path);
+	if (!pol || !route) return new Response("unauthorized\n", { status: 401 });
 	const ip = req.headers.get("cf-connecting-ip") ?? "local";
-	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
-	const h = new Headers(req.headers);
-	for (const k of ["authorization", "cookie", "traceparent", "tracestate"]) h.delete(k);
-	for (const k of Array.from(h.keys())) if (k.startsWith("x-uk-")) h.delete(k); // delete while iterating: copy the keys
-	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
-	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
-	const cl = req.headers.get("content-length");
-	if (cl === null) return new Response("content-length required\n", { status: 411 });
-	if (!(Number(cl) <= pol.bodyMax)) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
+	const limited = () => new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return limited();
+	const h = sanitizeHeaders(req.headers);
+	if (req.method !== "POST") return { req: new Request(req.url, { method: req.method, headers: h }), route };
+	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return limited();
+	const declared = checkDeclaredBody(req.headers.get("content-length"), pol.bodyMax);
+	if (!declared.ok) return new Response(declared.message, { status: declared.status });
 	const body = await req.arrayBuffer();
 	if (body.byteLength > pol.bodyMax) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
 	h.set("content-length", String(body.byteLength));
-	return new Request(req.url, { method: "POST", headers: h, body });
+	return { req: new Request(req.url, { method: "POST", headers: h, body }), route };
 }
 
 interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
@@ -2599,18 +2489,10 @@ export class PublicFastApi extends WorkerEntrypoint<Env> {
 		if (!ns) return new Response("no VM namespace\n", { status: 500, headers: { "cache-control": "no-store" } });
 		const stub = vmOf(ns, m[1]);
 		const r = await tracedWeb(req, stub, this.ctx, { ping: false, publicBase: `${url.origin}/vm/${m[1]}/traces`, report: (this.env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
-		const h = new Headers(r.headers);
-		h.delete("set-cookie");
-		if (r.status >= 200 && r.status < 300) {
-			const pth = url.pathname.replace(/^\/vm\/[A-Za-z0-9_-]{1,64}\/http/, "") || "/";
-			// /docs and /openapi.json are static; a real TTL avoids a Worker→DO hop on repeats. Data routes stay max-age=0.
-			if (pth === "/docs" || pth === "/openapi.json") h.set("cache-control", "public, max-age=300");
-			else h.set("cache-control", "public, max-age=0, must-revalidate");
-		} else h.set("cache-control", "no-store");
-		// This entrypoint ran, so this fill is a miss; a HIT is served in front of us and keeps the
-		// stored header. Collapsed waiters share this response (same body, same x-trace-url).
-		h.set("x-cache", "MISS");
-		return new Response(r.body, { status: r.status, headers: h });
+		// This entrypoint ran, so this is a miss; a HIT is served in front of us and keeps the stored headers.
+		// Collapsed waiters share this response (same body, same x-trace-url).
+		const pol = publicPolicy(m[1]!);
+		return publicResponse(r, (pol && matchPublic(pol, req.method, publicPath(m[2] ?? "/")))?.cache ?? "none");
 	}
 }
 
@@ -2943,44 +2825,27 @@ export default {
 			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name, { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0 }) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
-		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|bench|where|export|import))?$/.exec(url.pathname);
-		if (wb) {
+		// /vm/<id>/web[/<op>]: any web kernel's control plane (src/web-admin.ts, docs/fastapi/README.md).
+		const wb = WEB_PATH.exec(url.pathname);
+		const wbVm = wb && vmId(wb[1]!);
+		if (wbVm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = vmOf(ns, wb[1]);
-			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
-			if (wb[2] === "traces") return Response.json(await stub.webTraces());
-			if (wb[2] === "where" && req.method === "GET") {
-				const t0 = Date.now();
-				const here = await stub.webWhere();
-				return Response.json({ workerColo: String((req as { cf?: { colo?: string } }).cf?.colo ?? "?"), pingMs: Date.now() - t0, do: here });
+			const body: unknown = req.method === "GET" || req.method === "HEAD" ? undefined : await req.json().catch(() => undefined);
+			const p = parseWebAdmin(wbVm, req.method, wb[2], body);
+			if (!p.ok) return new Response(p.message, { status: p.status });
+			const stub = vmOf(ns, wbVm);
+			const a = p.value;
+			switch (a.op) {
+				case "stats": return Response.json(await stub.webStats());
+				case "traces": return Response.json(await stub.webTraces());
+				case "telemetry": return Response.json(await stub.webTelemetry(a.on));
+				case "bench": return Response.json(await webBench(stub, wbVm, a.spec, String((req as { cf?: { colo?: string } }).cf?.colo ?? "?")));
+				case "snapshot": return Response.json(await stub.redisSnapshot(a.hold));
+				case "restore": return Response.json(await stub.redisRestore());
+				case "stop": return Response.json(await stub.redisStop());
+				case "destroy": return Response.json(await stub.diskWipe());
 			}
-			if (wb[2] === "export" && req.method === "POST") {
-				const b = await req.json().catch(() => ({})) as { name?: string; replace?: boolean };
-				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
-				return Response.json(await stub.diskExport(b.name, b.replace === true));
-			}
-			if (wb[2] === "import" && req.method === "POST") {
-				const b = await req.json().catch(() => ({})) as { name?: string };
-				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
-				return Response.json(await stub.diskPrepare(b.name, false, { disk: { overlay: false } }));
-			}
-			if (wb[2] === "bench" && req.method === "POST") {
-				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2] & { collapse?: boolean; sameUrl?: boolean; idleMs?: number };
-				const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
-				if (typeof body.idleMs === "number") return Response.json(await idleBench(stub, wb[1]!, { ...body, workerColo: colo }));
-				if (body.sameUrl || body.collapse !== undefined) return Response.json(await collapseBench(ctx, stub, wb[1]!, { ...body, workerColo: colo }));
-				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
-			}
-			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
-			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
-			if (wb[2] === "snapshot") {
-				let hold: "stop" | "continue" = "continue";
-				try { const b = await req.json() as { hold?: string }; if (b.hold === "stop") hold = "stop"; } catch { /* empty body is continue */ }
-				return Response.json(await stub.redisSnapshot(hold));
-			}
-			return Response.json(wb[2] === "restore" ? await stub.redisRestore() : await stub.redisStop());
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
 		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench|wbench))?$/.exec(url.pathname);
@@ -3051,7 +2916,7 @@ export default {
 		// the URL. Never ?t=. Neither the bearer nor the cookie reaches the guest (VM.#webFetch).
 		// /vm/<id>/traces[/<traceId>]: public trace pages of a PUBLIC_HTTP VM (src/trace-page.ts); GET/HEAD, rate limited.
 		const tm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/traces(?:\/([0-9a-f]{32}))?\/?$/.exec(url.pathname);
-		if (tm && Object.hasOwn(PUBLIC_HTTP, tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
+		if (tm && publicPolicy(tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
 			const ip = req.headers.get("cf-connecting-ip") ?? "local";
 			if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${tm[1]}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 			const p = await vmOf(ns, tm[1]).webTracePage(tm[2] ?? null, `/vm/${tm[1]}/traces`, url.searchParams.get("live") === "1", tm[1]!);
@@ -3070,13 +2935,14 @@ export default {
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukv="))?.slice(4) ?? "";
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) {
 				// No credentials: only the public allowlist (PUBLIC_HTTP), else 401 as before.
-				const path = url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/";
-				const pub = await publicHttp(req, env, hm[1]!, path);
-				if (pub instanceof Response) return pub;
+				const path = publicPath(url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/");
+				const allowed = await publicHttp(req, env, hm[1]!, path);
+				if (allowed instanceof Response) return allowed;
+				const pub = allowed.req;
 				// Public GET/HEAD of the cacheable paths go through PublicFastApi so Workers Caching can
 				// collapse concurrent identical URLs. POSTs, the index, /redoc and anything we do not
 				// collapse still go straight to the DO (traced).
-				if ((req.method === "GET" || req.method === "HEAD") && publicCachePath(path)) {
+				if ((req.method === "GET" || req.method === "HEAD") && allowed.route.cache !== "none") {
 					const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
 					const hPub = new Headers(pub.headers);
 					const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");

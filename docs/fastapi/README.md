@@ -339,7 +339,8 @@ output gate. It was within noise locally and in prod (table below), so the code 
 
 ### Prod, Worker's clock (no client network)
 
-`POST /vm/fastapi/web/bench` (admin) sends n requests at concurrency c from the Worker to the DO's `/http` and times
+`POST /vm/fastapi/web/bench` (admin; `BenchSpec` in `src/web-admin.ts`: `{kind: health|get|post, c, n}` for load,
+`{kind: health|get, n, idleMs}` for after-idle; both report the guest pool's opened/reused deltas) sends n requests at concurrency c from the Worker to the DO's `/http` and times
 them on the Worker's clock (it advances at every response), so the box's Internet path is out of the numbers; the
 Worker <-> DO round trip is in them (the bench Worker runs in the colo nearest the caller, the DO where it was
 created; that round trip moved between ~40 and ~100 ms during the runs, which dominates c=1). c=8 req/s is the
@@ -432,6 +433,11 @@ guest kernel lane on the public pages then shows the guest's idle periods only.
 
 ## Nearby Durable Object (fastapi-enam)
 
+**Removed (t104u, December 1, 2026).** No placement win (below), so `fastapi-enam` was taken off `PUBLIC_HTTP`
+and its Durable Object storage deleted with `DELETE /vm/fastapi-enam/web {"confirm":"fastapi-enam"}` (refused for a
+public VM). `VM_HINTS`, `/web/where`, `/web/export` and `/web/import` no longer exist; the bench reports the DO's colo
+(`doColo`) and the ping. The record below is kept as it was measured.
+
 The 40–100 ms left in earlier Worker-side benches was the **Worker <-> DO round trip**, not guest time. Diagnosis
 (1:27–1:30 PM EST, Tuesday December 1, 2026, America/New_York):
 
@@ -457,10 +463,6 @@ Worker <-> DO ping (same afternoon, `/web/where` plus the benches; both DOs in I
 | ATL | 30 ms (n=9) | 20 ms (n=6) |
 | DFW | 40 ms (n=11) | 35 ms (n=11) |
 
-Public paths (same allowlist, sanitization and per-IP rate limits as fastapi; not the default):
-https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi-enam/http/ and
-https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi-enam/traces
-
 Worker-clock A/B, 3 repeats × 100, 1:30–1:33 PM EST, version `1e5d84e4-bbd0-4719-964d-5ef7e1841b7a`
 ([data](data/speed/prod-enam-wbench.jsonl)). Medians move with the Worker's entry colo, not with the VM:
 when a repeat of both arms entered the same colo, p50 matched (POST c=1 ATL: 40 vs 39 ms, ping 16 ms both).
@@ -471,7 +473,7 @@ that diverge.
 ## Workers Cache (request collapsing, no stale reads)
 
 Public GET/HEAD of `/health`, `/items/{id}`, `/items?limit=`, `/docs` and `/openapi.json` on `/vm/fastapi/http/`
-(and the same paths on `/vm/fastapi-enam/http/`) go through a named Worker entrypoint, `PublicFastApi`, with
+go through a named Worker entrypoint, `PublicFastApi`, with
 [Workers Caching](https://developers.cloudflare.com/workers/cache/) enabled. The default entrypoint has
 caching off, so Redis, admin routes, POSTs, `/`, `/redoc` and anything authenticated always run.
 
@@ -503,7 +505,7 @@ its own `x-trace-url` (no HIT, no reused body).
 
 Worker-clock A/B, production `unkernel-redis-poc` version `f64e83f0-357a-4a2f-ac6c-200f329af12c` (PR #38,
 `774d3b865d2988485d873af9bec45c00230b828a`), 1:48–1:49 PM EST, `POST /vm/fastapi/web/bench` with
-`{sameUrl, collapse}`, c=8, n=96, same URL (`/health` or `/items/1`). off = `cache: "no-store"` (each request is
+`{sameUrl, collapse}` (that bench mode was removed in t104u; the data stays), c=8, n=96, same URL (`/health` or `/items/1`). off = `cache: "no-store"` (each request is
 its own origin fetch); on = Workers Caching collapse. `originHits` is the DO's `httpOrigin` delta. Collapsing is
 per colo; the Worker entry colo flaps (DO stays IAD). All 96/96 were HTTP 200.
 ([data](data/speed/prod-collapse-wbench.jsonl))
@@ -539,8 +541,7 @@ collapse is weaker than the Worker-clock 1/8 — each colo collapses only its ow
 | get | 2 | 96 / 96 | 38 / 96 | 297 | 226 | 24.5 | 31.7 |
 | get | 3 | 96 / 96 | 38 / 96 | 259 | 214 | 27.5 | 30.7 |
 
-fastapi-enam is still running as a point-in-time copy; it is not the public default and it diverges from fastapi
-on every write. Ivar has not decided its fate.
+fastapi-enam was deleted in t104u (see "Nearby Durable Object").
 
 ## After-idle CONNECT, `/docs` TTL, R2, hugepages (t100u)
 
@@ -568,7 +569,6 @@ traces). Client HIT time from this box is still mostly box-to-edge RTT. Data rou
 must-revalidate`. Kept.
 
 Shipped in PRs #43 and #44 on `unkernel-redis-poc` only, Version ID `8b219ccb-f05b-48dc-bacc-5f96fcebc59f`.
-`fastapi-enam` is still running and is not the public default.
 
 ## Reproduce
 
