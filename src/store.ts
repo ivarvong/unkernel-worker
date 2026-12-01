@@ -47,6 +47,7 @@
 // its chunk rows, which are all writes made since the golden was imported.
 import type { OverlayStore, StoreIndex } from "../unkernel/js/core/block.ts";
 import { starve, yieldGate } from "../unkernel/js/core/wasi.ts";
+import { ZSWAP_DEFAULT_PCT } from "./swap.ts";
 
 export const BLOCK = 4096;
 /** Default chunk size in KiB for a disk created (or re-prepared) by this version. */
@@ -589,7 +590,7 @@ export interface DiskConfig {
 
 export const DISK_DEFAULTS: DiskConfig = {
 	layout: DEFAULT_LAYOUT, dirtyBytes: 4 << 20, saveBytes: 2 << 20, rowCacheBytes: 4 << 20, goldenCacheBytes: 12 << 20, compactMiB: 64,
-	overlay: true, goldenKiB: 0, prefetchMiB: 0, memoryMiB: 96, swapMiB: 1024, zswap: true, zswapPct: 20, zswapComp: "lz4", diskGiB: 4,
+	overlay: true, goldenKiB: 0, prefetchMiB: 0, memoryMiB: 96, swapMiB: 1024, zswap: true, zswapPct: ZSWAP_DEFAULT_PCT, zswapComp: "lz4", diskGiB: 4,
 };
 
 /** A config from defaults, then `base` (the VM Worker's env DISK_CONFIG), then `over` (the request), clamped. */
