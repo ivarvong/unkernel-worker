@@ -33,6 +33,10 @@ export default {
 			// Guest egress (net.ts egressPolicy): EGRESS is deliberately not set, which is the strict allowlist
 			// (npm, github, codeload, objects.githubusercontent, dl-cdn; ports 80/443; gateway GET/HEAD only).
 			// "open" is for trusted operator Workers only, never this one.
+			// Workers AI, for the LLM gateway's binding mode (net.ts, llm-ai.ts). Unused, and free, unless the vars
+			// LLM_GATEWAY="1" and LLM_UPSTREAM="binding" are set too; LLM_TOKEN_BUDGET (per VM), LLM_MAX_TOKENS and
+			// LLM_REASONING_MAX cap the spend (README.md, LLM gateway).
+			AI: bindings.ai(),
 		},
 	},
 } satisfies CloudflareConfig;

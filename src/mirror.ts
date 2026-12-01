@@ -8,6 +8,11 @@ import type { NetConnection, NetConnectionEvents } from "../unkernel/js/core/net
 
 /** The guest's upload address (plain HTTP/1.1 PUT, one request per connection). */
 export const MIRROR_SINK_ADDR = "192.0.2.82";
+/**
+ * The guest's read address: plain HTTP/1.1 GET/HEAD /git/<host>/<org>/<repo>.git/<file>, keep-alive, answered by the
+ * cached GitMirror entrypoint inside this Worker (Workers Cache, then R2). No external round trip, no TLS in the guest.
+ */
+export const MIRROR_READ_ADDR = "192.0.2.83";
 /** Largest object the sink accepts (bytes). Above it the sink answers 413 and stores nothing. */
 export const MIRROR_OBJECT_MAX = 2 * 1024 ** 3;
 /** Largest response Workers Cache stores at launch (the Free plan limit, docs: Workers Cache limitations), bytes. */
@@ -89,6 +94,72 @@ export async function mirrorRange(req: Request, bucket: R2Bucket): Promise<Respo
 }
 
 export interface MirrorSink { bucket: R2Bucket; token: string }
+/** What a guest's network gets: the upload sink (needs MIRROR_TOKEN) and the read route, either may be off. */
+export interface MirrorNet { sink: MirrorSink | null; read: Fetcher | null }
+/** null unless MIRROR=1. The read route needs the GitMirror entrypoint (ctx.exports.GitMirror). */
+export const mirrorNet = (env: MirrorSinkEnv, gm: Fetcher | null): MirrorNet | null =>
+	env.MIRROR === "1" ? { sink: mirrorSink(env), read: gm } : null;
+
+/** Most requests one read connection serves (a dumb clone needs a handful), then it closes. */
+const READ_REQS_MAX = 1000;
+
+/**
+ * The guest's read route at MIRROR_READ_ADDR:80: HTTP/1.1 with keep-alive, one request at a time (pipelined requests
+ * wait in `head`). GET/HEAD only, the path goes through mirrorPath (or the loose-object 404) in GitMirror itself, an
+ * optional `range` header is passed on. The body streams from the entrypoint with backpressure (pause/resume).
+ */
+export function mirrorReadConn(ev: NetConnectionEvents, log: (m: string) => void, read: Fetcher, onEnd: () => void): NetConnection {
+	let closed = false, busy = false, paused = false, wake: (() => void) | null = null, head = new Uint8Array(0), served = 0, ended = false;
+	const enc = new TextEncoder();
+	const finish = () => { if (closed) return; closed = true; wake?.(); onEnd(); ev.onClose(null); };
+	const send = async (b: Uint8Array) => { while (paused && !closed) await new Promise<void>((r) => { wake = r; }); if (!closed) ev.onData(b); };
+	const serve = async (lines: string[]): Promise<boolean> => {
+		const [method = "", target = ""] = lines[0]!.split(" ");
+		const hv = (n: string) => lines.slice(1).find((l) => l.toLowerCase().startsWith(n + ":"))?.slice(n.length + 1).trim() ?? "";
+		const keep = !/close/i.test(hv("connection")) && ++served < READ_REQS_MAX;
+		const conn = keep ? "keep-alive" : "close";
+		if ((method !== "GET" && method !== "HEAD") || !target.startsWith("/git/")) {
+			await send(enc.encode(`HTTP/1.1 405 ERR\r\ncontent-type: text/plain\r\ncontent-length: 25\r\nconnection: ${conn}\r\n\r\nmirror: GET /git/... only\n`));
+			return keep;
+		}
+		const h = new Headers(); const range = hv("range"); if (range) h.set("range", range);
+		const t0 = Date.now();
+		const r = await read.fetch(new Request(`http://mirror${target.split("?")[0]}`, { method, headers: h }));
+		const len = r.headers.get("content-length");
+		let out = `HTTP/1.1 ${r.status} ${r.statusText || "OK"}\r\n`;
+		for (const k of ["content-type", "content-range", "etag", "accept-ranges", "cf-cache-status", "x-mirror-filled-at"]) { const v = r.headers.get(k); if (v) out += `${k}: ${v}\r\n`; }
+		// No content-length (should not happen: the entrypoint sets it): close-delimited body, and the connection ends.
+		const delim = len !== null || method === "HEAD";
+		await send(enc.encode(out + (len !== null ? `content-length: ${len}\r\n` : "") + `connection: ${delim && keep ? "keep-alive" : "close"}\r\n\r\n`));
+		let n = 0;
+		if (r.body && method === "GET") { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done || closed) break; n += value.length; await send(value); } if (closed) void rd.cancel().catch(() => {}); }
+		else void r.body?.cancel();
+		if (served <= 20 || r.status !== 404) log(`[mirror] read ${method} ${target.slice(0, 120)} -> ${r.status} ${r.headers.get("cf-cache-status") ?? "-"} ${n}B ${Date.now() - t0}ms`);
+		return delim && keep;
+	};
+	const pump = async () => {
+		if (busy) return; busy = true;
+		try {
+			for (;;) {
+				if (closed) return;
+				let he = -1;
+				for (let i = 0; i + 3 < head.length; i++) if (head[i] === 13 && head[i + 1] === 10 && head[i + 2] === 13 && head[i + 3] === 10) { he = i; break; }
+				if (he < 0) { if (head.length > HEAD_MAX) finish(); else if (ended) finish(); return; }
+				const lines = new TextDecoder().decode(head.subarray(0, he)).split("\r\n"); head = head.slice(he + 4);
+				if (!(await serve(lines))) return finish();
+			}
+		} catch (e) { log(`[mirror] read: ${e instanceof Error ? e.message : "error"}`); finish(); } finally { busy = false; }
+	};
+	queueMicrotask(() => ev.onConnect());
+	return {
+		write(data) { if (closed) return; const nb = new Uint8Array(head.length + data.length); nb.set(head); nb.set(data, head.length); head = nb; void pump(); },
+		end() { ended = true; void pump(); },
+		destroy() { if (!closed) { closed = true; wake?.(); onEnd(); } },
+		pause() { paused = true; },
+		resume() { paused = false; const w = wake; wake = null; w?.(); },
+		get buffered() { return 0; },
+	};
+}
 export interface MirrorSinkEnv { MIRROR?: string; MIRROR_TOKEN?: string; GOLDEN?: R2Bucket }
 /** The sink is on only with MIRROR=1, a MIRROR_TOKEN secret of at least 16 bytes, and a GOLDEN bucket. */
 export const mirrorSink = (env: MirrorSinkEnv): MirrorSink | null =>

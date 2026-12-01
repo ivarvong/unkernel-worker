@@ -13,10 +13,12 @@ import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
 import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
-import { egressPolicy, socketsBackend } from "./net.ts";
-import { GitMirror, mirrorRange, mirrorSink } from "./mirror.ts";
+import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
+import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
+import { fakeAi } from "./llm-fake.ts";
+import { GitMirror, mirrorRange, mirrorNet } from "./mirror.ts";
 export { GitMirror };
-import { vclock } from "../unkernel/js/core/wasi.ts";
+import { vclock, starve } from "../unkernel/js/core/wasi.ts";
 import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
 import { GuestHttpPool } from "./guest-http.ts";
@@ -25,6 +27,7 @@ import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
@@ -32,6 +35,7 @@ import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
+import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
@@ -195,8 +199,30 @@ function hopPct(xs: number[], p: number): number | null {
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
-	/** The mirror upload sink (mirror.ts): null unless MIRROR=1 and MIRROR_TOKEN are set. */
-	#sink() { return mirrorSink(this.env as Parameters<typeof mirrorSink>[0]); }
+	/** The guest's mirror addresses (mirror.ts): upload sink and read route; null unless MIRROR=1. */
+	#mirror() { return mirrorNet(this.env as Parameters<typeof mirrorNet>[0], (this.ctx as unknown as { exports?: { GitMirror?: Fetcher } }).exports?.GitMirror ?? null); }
+	/**
+	 * The LLM gateway (net.ts): null unless LLM_GATEWAY=1 with LLM_UPSTREAM and LLM_API_KEY set, or LLM_UPSTREAM=binding
+	 * with the AI binding (llm-ai.ts; under E2E_HOOKS=1, LLM_FAKE_AI=1 swaps in the recorded fake). The binding mode's
+	 * token ledger is this object's SQLite, so the VM's budget survives reboots.
+	 */
+	#llm() {
+		const env = this.env as LlmGatewayEnv & { E2E_HOOKS?: string; LLM_FAKE_AI?: string };
+		return llmGatewayConfig(env, this.#llmLedger, env.E2E_HOOKS === "1" && env.LLM_FAKE_AI === "1" ? fakeAi() : null);
+	}
+	#llmLedger: LlmLedger = {
+		inflight: 0,
+		read: () => {
+			const sql = this.ctx.storage.sql;
+			sql.exec("CREATE TABLE IF NOT EXISTS llm_usage (id INTEGER PRIMARY KEY CHECK (id = 1), requests INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL)");
+			const r = sql.exec<{ requests: number; input: number; output: number }>("SELECT requests, input, output FROM llm_usage WHERE id = 1").toArray()[0];
+			return r ?? { requests: 0, input: 0, output: 0 };
+		},
+		add: (u) => {
+			this.#llmLedger.read();
+			this.ctx.storage.sql.exec("INSERT INTO llm_usage (id, requests, input, output) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET requests = requests + excluded.requests, input = input + excluded.input, output = output + excluded.output", u.requests, u.input, u.output);
+		},
+	};
 	/** Rows written by this instance (countRows). */
 	#acct: { rows: number; statements: number; reads?: number } = { rows: 0, statements: 0, reads: 0 };
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -334,7 +360,7 @@ export class VM extends DurableObject {
 			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
 			distro: disk,
 			disks: [data],
-			net: socketsBackend((m) => console.log(m), this.#egress()),
+			net: socketsBackend((m) => console.log(m), this.#egress(), this.#llm(), undefined, this.#mirror()),
 			consoleSize: size,
 			onOutput: (b) => this.#output(b),
 			log: (m) => console.log(m),
@@ -370,7 +396,8 @@ export class VM extends DurableObject {
 		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
-		mirrorSink: () => this.#sink(),
+		llm: () => this.#llm(),
+		mirror: () => this.#mirror(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
 		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
@@ -683,8 +710,16 @@ export class VM extends DurableObject {
 			out.isolate = adm.isolate;
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
+			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm, undefined, this.#mirror());
+			// The gateway's counters in the reply: this boot's, and (binding mode) the VM's ledger with its cost.
+			if (llm) Object.defineProperty(out, "llm", { enumerable: true, get: () => {
+				const boot = { ...net.llmStats, costUsd: llmCostUsd({ input: net.llmStats.inputTokens, output: net.llmStats.outputTokens }) };
+				if (llm.kind === "fetch") return { mode: llm.kind, boot };
+				const v = llm.ledger.read();
+				return { mode: llm.kind, boot, vm: { ...v, costUsd: llmCostUsd(v), tokenBudget: llm.tokenBudget } };
+			} });
 			const vm = await createKernelOn(platform, {
-				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), this.#sink()),
+				jit: false, memoryMiB, distro: disk, net,
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
@@ -1113,6 +1148,25 @@ export class VM extends DurableObject {
 	}
 	#snapSkip: string | null = null;
 	#webBootInfo: Record<string, unknown> = {};
+	/** The traced request on this VM (trace.ts), while one runs: the gateway and the boot add spans under `parent`. */
+	#trace: { t: Trace; parent: string } | null = null;
+	#webData: CowDisk | null = null;
+	/** E2E_HOOKS injections for a traced request (trace e2e stage): a sleep in the hygiene script. */
+	#traceInject = { hygieneSleepS: 0 };
+	/** Counters for a trace point: guest scheduler, block device, data disk store, kprof samples. */
+	#counters(vm: KernelInstance): Record<string, number> {
+		const s = vm.stats(), d = this.#webData?.store, tel = vm.telemetry()?.stats;
+		const ds = d instanceof SqlStore ? d.stats : null;
+		return {
+			switches: s.switches, idles: s.idles, yields: s.yields, uptimeMs: Math.round(s.uptimeMs),
+			blkReads: s.block.reads, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
+			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs } : {}),
+			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
+			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
+			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
+			idleWallMs: Math.round(vclock.idleNow()), idleWaits: vclock.idleWaits, sYield: starve.kinds.yield, sYieldGated: starve.kinds.yieldGated, sIdleTimer: starve.kinds.idleTimer, sIdleWake: starve.kinds.idleWake, sPollReady: starve.kinds.pollReady,
+		};
+	}
 	#lastStopMode: string | null = null;
 	#loadRedisSnap(): KernelSnapshot | undefined {
 		this.#snapSkip = null;
@@ -1198,7 +1252,11 @@ export class VM extends DurableObject {
 	async #webBoot(): Promise<KernelInstance> {
 		const log = (m: string) => console.log(`[web] ${m.slice(0, 300)}`);
 		const t0 = performance.now();
-		const mark = (k: string) => { this.#webBootInfo[k] = Math.round(performance.now() - t0); };
+		const tr = this.#trace, bootSpan = tr ? tr.t.begin("boot", tr.parent, {}, "worker-io") : null;
+		const step = tr && bootSpan ? tr.t.steps(bootSpan) : null;
+		// Which clock each boot step's end is on: I/O-bound steps end right after an awaited I/O.
+		const IO_STEPS = new Set(["settleRunMs", "imageMs", "dataDiskMs", "admitMs"]);
+		const mark = (k: string) => { this.#webBootInfo[k] = Math.round(performance.now() - t0); step?.(`boot.${k.replace(/Ms$/, "")}`, IO_STEPS.has(k) ? "worker-io" : "worker-cpu"); };
 		this.#webBootInfo = { path: "cold" };
 		log(`boot begin`);
 		this.#webLast = Date.now(); // not "idle since 1970" while it boots (isolate.ts eviction)
@@ -1210,10 +1268,14 @@ export class VM extends DurableObject {
 		mark("imageMs");
 		const alpine = img.bytes;
 		const disk = new BaseDisk(new BytesBase(alpine, "web"));
+		if (tr && bootSpan) tr.t.point("boot.image.source", bootSpan, { source: String(img.stats.source), bytes: alpine.byteLength });
 		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength} from ${img.stats.source}`);
 		// A save failing with the platform's reset: stop this kernel (no EIO for the guest); the next request boots again.
 		let vmRef: KernelInstance | undefined;
 		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
+		this.#webData = data;
+		// Each read that waits on golden chunks (lazy disk, R2) is a point in the open trace, if any.
+		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
 		mark("dataDiskMs");
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
@@ -1232,7 +1294,7 @@ export class VM extends DurableObject {
 		if (snap) {
 			try {
 				vm = vmRef = await createKernelOn(platform, {
-					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
+					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm(), () => this.#trace, this.#mirror()), disks: [data],
 					consoleSize: { cols: 80, rows: 24 },
 					onOutput: (b) => this.#output(b),
 					log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
@@ -1251,7 +1313,7 @@ export class VM extends DurableObject {
 		if (!vmRef) {
 			this.#webBootInfo.path = this.#snapSkip === "none" || !this.#snapSkip ? "cold" : "cold-after-skip";
 			vm = vmRef = await createKernelOn(platform, {
-				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
+				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm(), () => this.#trace, this.#mirror()), disks: [data],
 				consoleSize: { cols: 80, rows: 24 },
 				onOutput: (b) => this.#output(b),
 				log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
@@ -1280,6 +1342,24 @@ export class VM extends DurableObject {
 			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		} else {
 			trackFree(vm!);
+			// Per-clone hygiene (warm.ts): a warm clone shares the image's RNG state, machine-id and hostname. Only the
+			// first restore of a clone (warmClone sets warm_hygiene; it is cleared once the step exits 0); every other
+			// restore is unchanged.
+			const sql = this.ctx.storage.sql;
+			if (sql.exec("SELECT v FROM meta WHERE k = 'warm_hygiene'").toArray().length) {
+				const hooks = this.env as { E2E_HOOKS?: string; WARM_NO_RESEED?: string };
+				const reseed = !(hooks.E2E_HOOKS === "1" && hooks.WARM_NO_RESEED === "1");
+				const hyOpts = { stamp: !!tr, sleepS: hooks.E2E_HOOKS === "1" && tr ? this.#traceInject.hygieneSleepS : 0 };
+				const hy = await within(vm!.exec("/bin/sh", ["-c", hygieneScript(crypto.getRandomValues(new Uint8Array(HYGIENE_SEED_BYTES)), `vm-${this.ctx.id.toString().slice(0, 12)}`, reseed, hyOpts)], { user: "root", maxBuffer: 1 << 16 }), 30000);
+				if (tr && bootSpan && hy) {
+					// Guest-clock spans for each hygiene command (from /proc/uptime stamps between them).
+					const st = guestStamps(hy.stdout + hy.stderr);
+					for (let i = 1; i < st.length; i++) tr.t.child(`hygiene.${st[i]!.label}`, bootSpan, st[i - 1]!.ms, st[i]!.ms, { guestMs: Math.round(st[i]!.ms - st[i - 1]!.ms) }, "guest");
+				}
+				this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
+				if (hy && hy.exitCode === 0) sql.exec("DELETE FROM meta WHERE k = 'warm_hygiene'");
+				mark("hygieneMs");
+			}
 			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
 			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
 			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
@@ -1287,6 +1367,7 @@ export class VM extends DurableObject {
 			log(`start.sh (resume): ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-200)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		}
 		mark("totalMs");
+		if (tr && bootSpan) tr.t.end(bootSpan, { path: String(this.#webBootInfo.path) }, "worker-cpu");
 		log(`boot done path=${this.#webBootInfo.path} ${JSON.stringify(this.#webBootInfo)}`);
 		const me = this.#web;
 		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
@@ -1412,6 +1493,200 @@ export class VM extends DurableObject {
 			console.log(`[web] restore failed: ${msg}`);
 			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
 		}
+	}
+
+	/**
+	 * Make warm image `name` (warm.ts) from this vm's running web kernel: park it (RAM snapshot, hold "stop", the
+	 * kernel is then disposed), export the data disk as golden warm-<name> at the snapshot's generation, upload the
+	 * snapshot's parts. E2E_HOOKS=1 only: `tamperKernelSha` writes a manifest with another kernel sha (the refusal test).
+	 */
+	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean } = {}): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
+		const t0 = Date.now(), r0 = this.#acct.rows;
+		if (!(await this.#webStop(`warm image ${name}`))) return { failed: "busy: the web kernel is serving a request" };
+		if (this.#lastStopMode !== "snapshot") return { failed: `the RAM snapshot failed (stop mode ${this.#lastStopMode})` };
+		const snapMs = Date.now() - t0;
+		const sql = this.ctx.storage.sql, meta = this.#redisSnapMeta(), gen = storedGen(sql);
+		if (meta.gen === null || String(gen) !== meta.gen) return { failed: `the disk is at generation ${gen}, the snapshot at ${meta.gen}` };
+		// One row per next(): no SQL cursor is held across the uploads' awaits.
+		const rows = () => (function* () { for (let i = 0; i < meta.rows; i++) yield new Uint8Array(sql.exec("SELECT d FROM redissnap WHERE i = ?", i).one().d as ArrayBuffer); })();
+		const head = streamedSnapshot(rows);
+		const data = head.disks.find((d) => d.name === DATA_DISK_NAME);
+		if (!data) return { failed: `the snapshot has no ${DATA_DISK_NAME} disk` };
+		const te = Date.now();
+		const g = await this.diskExport(warmGoldenName(name), true);
+		if (typeof g.failed === "string") return { failed: `disk golden: ${g.failed}` };
+		const gm = await goldenManifest(bucket, warmGoldenName(name));
+		if (!gm || gm.gen !== String(data.gen)) return { failed: `the disk golden is at generation ${gm?.gen}, the snapshot at ${data.gen}` };
+		const exportMs = Date.now() - te, tu = Date.now();
+		const up = await uploadParts(bucket, rows());
+		const m: WarmManifest = {
+			format: WARM_FORMAT, name, kernelSha: opts.tamperKernelSha ? "0".repeat(64) : KERNEL_SHA, fingerprint: head.fingerprint, snapshotVersion: head.version,
+			memoryBytes: head.memorySource.byteLength, memoryMiB: MEMORY_MIB,
+			disk: { golden: warmGoldenName(name), version: goldenVersion(gm), identity: data.identity, gen: String(data.gen) },
+			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
+		};
+		await bucket.put(warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
+		return { ok: true, name, parts: up.parts.length, bytes: up.bytes, uploaded: up.uploaded, reused: up.reused, golden: { name: gm.name, rows: gm.rows, bytes: gm.bytes, packed: gm.packed, chunks: gm.chunks },
+			snapMs, exportMs, uploadMs: Date.now() - tu, createMs: m.createMs, rowsWritten: this.#acct.rows - r0, memoryBytes: m.memoryBytes, fingerprint: m.fingerprint };
+	}
+
+	/** Start this (new) vm from warm image `name`: its disk golden under this vm's disk, the snapshot into this vm's rows; the next web request restores it. */
+	async warmClone(name: string, opt: { trace: boolean; partDelayMs: number } = { trace: false, partDelayMs: 0 }): Promise<Record<string, unknown>> {
+		// Traced (trace.ts): every span here ends right after an awaited R2 or storage call, so the Worker clock is valid.
+		const t = opt.trace ? new Trace(() => {}) : null, root = t ? t.begin("warm.clone", null, { name }) : "";
+		const r = await this.#warmClone(name, t ? { t, parent: root } : null, opt.partDelayMs);
+		if (!t) return r;
+		t.end(root, { ok: r.ok === true });
+		return { ...r, trace: t.otlp("unkernel-vm") };
+	}
+
+	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, partDelayMs: number): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		const sm = tr?.t.begin("warm.manifest", tr.parent) ?? "";
+		const m = await warmManifest(bucket, name);
+		tr?.t.end(sm, { parts: m?.parts.length ?? 0, bytes: m?.bytes ?? 0 });
+		if (!m) return { failed: `no warm image ${name}` };
+		const c = checkWarm(m, { kernelSha: KERNEL_SHA, memoryMiB: MEMORY_MIB });
+		if (!c.ok) return { failed: c.error, refused: true };
+		if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
+		const t0 = Date.now(), r0 = this.#acct.rows;
+		const sp = tr?.t.begin("warm.diskPrepare", tr.parent) ?? "";
+		const prep = await this.diskPrepare(m.disk.golden);
+		tr?.t.end(sp, { rows: this.#acct.rows - r0, lazy: JSON.stringify(prep.lazy ?? null).slice(0, 60) });
+		if (typeof prep.failed === "string") return { failed: `disk golden: ${prep.failed}` };
+		const sql = this.ctx.storage.sql, gen = storedGen(sql);
+		if (String(gen) !== m.disk.gen) return { failed: `the prepared disk is at generation ${gen}, the image at ${m.disk.gen}` };
+		const prepareMs = Date.now() - t0, tc = Date.now();
+		this.#dropRedisSnap();
+		let i = 0;
+		const parts = tr?.t.begin("warm.parts", tr.parent, { n: m.parts.length }) ?? "";
+		let tp = Date.now();
+		const onPart = tr ? (k: number, a: { getMs: number; bodyMs: number; bytes: number; key: string }) => { tr.t.child("warm.part.get", parts, tp, Date.now(), { i: k, ...a }, "worker-io"); } : null;
+		for await (const p of readParts(bucket, m, onPart, partDelayMs)) {
+			const tf = Date.now();
+			sql.exec("INSERT INTO redissnap (i, d) VALUES (?, ?)", i++, p);
+			if (i % REDIS_SNAP_ROWS_PER_TX === 0) await this.ctx.storage.sync();
+			tr?.t.child("warm.part.fill", parts, tf, Date.now(), { i: i - 1, bytes: p.byteLength, synced: i % REDIS_SNAP_ROWS_PER_TX === 0 }, i % REDIS_SNAP_ROWS_PER_TX === 0 ? "worker-io" : "worker-cpu");
+			tp = Date.now();
+		}
+		tr?.t.end(parts);
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
+		// The next restore is this clone's first: it runs the per-clone hygiene (#webBoot).
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('warm_hygiene', ?)", name);
+		await this.ctx.storage.sync();
+		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, isolate: isolateInfo() };
+	}
+
+	/**
+	 * POST /vm/<vm>/web/exec {cmd, timeoutMs}: run `sh -c cmd` on the web kernel (booted, or restored from its RAM
+	 * snapshot) and stream its stdout as it comes: one JSON line first (boot path and times), then the bytes, then
+	 * one JSON line with the exit.
+	 */
+	async #webExec(req0: Request): Promise<Response> {
+		const req = new Request(req0, { headers: new Headers([...req0.headers, ["x-trace-do-in", String(Date.now())]]) });
+		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown };
+		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
+		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
+		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject);
+		const t0 = Date.now(), was = !!this.#web;
+		const vm = await this.#ensureWeb();
+		const readyMs = Date.now() - t0;
+		this.#webInflight++;
+		const enc = new TextEncoder();
+		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+		const w = writable.getWriter();
+		const done = (async () => {
+			try {
+				await w.write(enc.encode(JSON.stringify({ event: "start", at: Date.now(), readyMs, wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() }) + "\n"));
+				const p = await vm.spawn("/bin/sh", ["-c", `exec 2>&1; ${cmd}`], { pty: false });
+				void p.stderr.cancel();
+				const timer = setTimeout(() => p.kill("KILL"), timeoutMs);
+				const r = p.stdout.getReader();
+				for (;;) { const c = await r.read(); if (c.done) break; await w.write(c.value); }
+				clearTimeout(timer);
+				const end = await p.ended;
+				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read() }) + "\n"));
+			} catch (e) {
+				try { await w.write(enc.encode("\n" + JSON.stringify({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) }) + "\n")); } catch { /* the caller went away */ }
+			} finally {
+				this.#webLast = Date.now();
+				this.#webInflight--;
+				this.#armKeep();
+				try { await w.close(); } catch { /* the caller went away */ }
+			}
+		})();
+		this.ctx.waitUntil(done);
+		return new Response(readable, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
+	}
+
+	/**
+	 * The traced web/exec (trace.ts): the response starts before the boot, and each span edge is one NDJSON mark
+	 * written as it happens, so the caller's arrival times time the CPU-bound phases. One request at a time per VM
+	 * (a second traced request waits on the gate, and the wait is its own span).
+	 */
+	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown): Promise<Response> {
+		const enc = new TextEncoder();
+		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+		const w = writable.getWriter();
+		// Writes are queued, not awaited, so a mark never blocks the code it times; their order is kept.
+		const line = (o: unknown) => { w.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => {}); };
+		const t = new Trace(line);
+		const hooks = this.env as { E2E_HOOKS?: string };
+		const inj = typeof inject === "object" && inject !== null ? inject as Record<string, unknown> : {};
+		this.#traceInject = { hygieneSleepS: hooks.E2E_HOOKS === "1" ? Math.min(5, Math.max(0, Number(inj.hygieneSleepS) || 0)) : 0 };
+		// The Worker stamps its Date.now() when it forwards: Worker -> DO delivery and queueing (two clocks; same machine as a rule).
+		const wAt = Number(req.headers.get("x-trace-worker-at")), doIn = Number(req.headers.get("x-trace-do-in"));
+		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 && doIn > 0 ? doIn - wAt : -1, doInToTraceMs: doIn > 0 ? Date.now() - doIn : -1 });
+		const done = (async () => {
+			let vm: KernelInstance | null = null;
+			try {
+				const was = !!this.#web;
+				const wait = t.begin("vm.gate", root, { wasRunning: was });
+				this.#trace = { t, parent: wait }; // a boot nests under the wait for the web kernel
+				vm = await this.#ensureWeb();
+				t.end(wait, { path: String(was ? "running" : this.#webBootInfo.path) }, "worker-cpu");
+				this.#webInflight++;
+				t.point("counters.start", root, this.#counters(vm), "worker-cpu");
+				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() });
+				const ex = t.begin("guest.exec", root, {}, "worker-cpu");
+				this.#trace = { t, parent: ex }; // gateway requests the command makes nest under it
+				const p = await vm.spawn("/bin/sh", ["-c", `exec 2>&1; ${cmd}`], { pty: false });
+				void p.stderr.cancel();
+				const timer = setTimeout(() => p.kill("KILL"), timeoutMs);
+				const r = p.stdout.getReader();
+				let first = true;
+				for (;;) {
+					const c = await r.read();
+					if (c.done) break;
+					if (first) { first = false; t.point("guest.firstOutput", ex, { bytes: c.value.length }, "worker-cpu"); }
+					await w.write(c.value);
+				}
+				clearTimeout(timer);
+				const end = await p.ended;
+				t.end(ex, { exit: JSON.stringify(end).slice(0, 80) }, "worker-cpu");
+				t.point("counters.end", root, this.#counters(vm), "worker-cpu");
+				t.end(root, {}, "worker-cpu");
+				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read() });
+			} catch (e) {
+				t.end(root, { error: String((e as Error)?.message ?? e).slice(0, 200) }, "worker-cpu");
+				line({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) });
+			} finally {
+				this.#trace = null;
+				this.#traceInject = { hygieneSleepS: 0 };
+				if (vm) { this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); }
+				line({ event: "trace", otlp: t.otlp("unkernel-vm") });
+				try { await w.close(); } catch { /* the caller went away */ }
+			}
+		})();
+		this.ctx.waitUntil(done);
+		return new Response(readable, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-trace-id": t.traceId } });
 	}
 
 	/** Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set. */
@@ -2012,6 +2287,7 @@ SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM
 				log: b64(log),
 				...(verify ? { verify: true, pre, post } : {}) });
 		}
+		if (/^\/vm\/[A-Za-z0-9_-]{1,64}\/web\/exec$/.test(url.pathname)) return this.#webExec(req);
 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
 		if (web) return this.#webFetch(req, `/vm/${web[1]}/http`, web[2] ?? "/");
 		if (req.headers.get("upgrade") !== "websocket") {
@@ -2761,6 +3037,24 @@ export default {
 		if (url.pathname.startsWith("/ci/")) {
 			const ci = (env as { CI_WORKER?: Fetcher }).CI_WORKER;
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
+		}
+		// /vm/<id>/web/exec: a command on the web kernel, its output streamed (VM.#webExec). Behind RUN_TOKEN.
+		// /warm/<name> POST {vm}: make warm image <name> from vm's web kernel; /warm/<name>/clone POST {vm}: start vm from it (warm.ts).
+		const wx = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web\/exec$/.exec(url.pathname);
+		const wm = /^\/warm\/([A-Za-z0-9_.-]{1,64})(\/clone)?$/.exec(url.pathname);
+		if (wx || wm) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
+			if (!wm) return new Response("not found\n", { status: 404 });
+			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown };
+			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+			if (typeof b.vm !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return new Response("vm: [A-Za-z0-9_-]{1,64}\n", { status: 400 });
+			const stub = ns.get(ns.idFromName(`run-${b.vm}`));
+			const name = wm[1] ?? "", tamper = (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && b.tamperKernelSha === true;
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name, { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0 }) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
+			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
 		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
