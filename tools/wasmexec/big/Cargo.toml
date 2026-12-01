@@ -1,0 +1,13 @@
+[package]
+name = "big"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+sha2 = "0.10"
+[features]
+soft = ["sha2/force-soft"]
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = true
+panic = "abort"

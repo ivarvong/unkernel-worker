@@ -53,7 +53,7 @@ if (!kr.ok) {
 }
 const dump = JSON.parse(dumpText);
 writeFileSync(`${outDir}/kotel-dump.json`, JSON.stringify(dump));
-console.error(`kotel status=${dump.status} wallMs=${dump.wallMs} body=${dump.bodyBytes} copies=${dump.copies?.length} log=${(dump.log||"").length} chars b64`);
+console.error(`kotel status=${dump.status} wallMs=${dump.wallMs} body=${dump.bodyBytes} log=${(dump.log||"").length} chars b64`);
 
 const dec = spawnSync("node", [resolve(repoRoot, "scripts/decode-kotel.mjs"), `${outDir}/kotel-dump.json`, outDir], { encoding: "utf8" });
 process.stdout.write(dec.stdout || "");
