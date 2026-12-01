@@ -70,7 +70,12 @@ ssh -p 2222 -i <your key> -o UserKnownHostsFile=<known_hosts> -o HostKeyAlias=vm
 it does go in (start it before the image: `tmux new-session -d -s pi -x 120 -y 40 /usr/local/bin/pi`). A clone's
 first restore (`ssh_clone` flag set by `/warm/<name>/clone`) drops any authorized key and makes a NEW host key
 (`ssh-up regen`); the clone then needs `POST /vm/<clone>/ssh` with the user's key, whose reply carries the clone's
-own host key. A VM's own resume (idle stop, eviction, restart) keeps its host key, so a pinned key stays valid.
+own host key. A VM's own resume keeps its host key (it is on the disk), so a pinned key stays valid.
+
+**Session lifetime.** The tmux session and pi live in guest memory. They survive a disconnect, idle time while the
+kernel runs, and a graceful stop (RAM snapshot, then restore). They do not survive an abrupt Durable Object restart
+whose last RAM snapshot is older than the disk (seen after a redeploy: `snapSkip: gen-mismatch`, cold boot); the next
+login then starts a new pi.
 
 ## Security notes
 - Authentication is the ssh key, end to end: the Worker forwards ciphertext and never sees the session. Only the
