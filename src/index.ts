@@ -315,7 +315,8 @@ export class VM extends DurableObject {
 		const base = env.GOLDEN_RPC && env.GOLDEN_READ !== "r2" ? rpcGoldenSource(env.GOLDEN_RPC) : env.GOLDEN ? r2GoldenSource(env.GOLDEN) : null;
 		const img = (this.ctx.exports as { ImageRange?: Fetcher } | undefined)?.ImageRange;
 		if (!img) return base;
-		const o = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'range_opts'").toArray()[0]?.v;
+		const sql = this.ctx.storage.sql, hasMeta = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
+		const o = hasMeta ? sql.exec("SELECT v FROM meta WHERE k = 'range_opts'").toArray()[0]?.v : null;
 		return rangeGoldenSource(img, base, typeof o === "string" ? { ...RANGE_DEFAULTS, ...(JSON.parse(o) as Partial<RangeOpts>) } : RANGE_DEFAULTS);
 	}
 
@@ -1427,6 +1428,7 @@ export class VM extends DurableObject {
 		if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
 		const t0 = Date.now(), r0 = this.#acct.rows;
 		const sp = tr?.t.begin("warm.diskPrepare", tr.parent) ?? "";
+		if (range) this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
 		if (range) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('range_opts', ?)", JSON.stringify(range));
 		const prep = await this.diskPrepare(m.disk.golden, false, { range: range !== null });
 		tr?.t.end(sp, { rows: this.#acct.rows - r0, lazy: JSON.stringify(prep.lazy ?? null).slice(0, 60) });
