@@ -223,7 +223,7 @@ These are dated experiments with their scripts and raw output. They are records,
 
 ### Local hillclimb (CI-shaped benches)
 
-Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". Local miniflare only.
+Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". The jq bundled-AOT experiment (interp vs unchained vs chained, local, 30 Nov 2026, America/New_York) and its disposition — stop as a CPU-win path — are in the section "Exceptional-CPU / jq AOT experiment". Local miniflare only; the shipped `src/unkernel.wasm` pin is unchanged.
 
 ### WordPress SQL via kwtel (local)
 
