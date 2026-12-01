@@ -24,6 +24,7 @@ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isola
 import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+import { ResTrace, resOpts, startSampler, stopSampler, type ResOpts } from "./restrace.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
 import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
@@ -588,7 +589,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks; restrace?: unknown } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -614,7 +615,7 @@ export class VM extends DurableObject {
 		const q0 = this.#acct.reads ?? 0;
 		const ob = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? opts.baseImage : undefined;
 		this.#imageHooks = { ...(typeof ob?.upstream === "string" ? { upstream: ob.upstream } : {}), ...(ob?.dropMemory === true ? { dropMemory: true } : {}) };
-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; this.#imageHooks = {}; }
+		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input, resOpts(opts.restrace)); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; this.#imageHooks = {}; }
 	}
 
 	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
@@ -644,7 +645,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array, res: ResOpts | null = null): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -698,12 +699,14 @@ export class VM extends DurableObject {
 				const v = llm.ledger.read();
 				return { mode: llm.kind, boot, vm: { ...v, costUsd: llmCostUsd(v), tokenBudget: llm.tokenBudget } };
 			} });
+			const rt = res ? new ResTrace(() => vmRef ? this.#hostCounters(vmRef, this.#diskStore ?? null) : {}) : null;
 			const vm = await createKernelOn(platform, {
 				jit: false, memoryMiB, distro: disk, net,
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
-				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
+				// A resource trace (restrace.ts) takes its sampler's lines out of the console stream as they arrive.
+				onOutput: (b) => { const txt = dec.decode(b, { stream: true }); con += rt ? rt.feed(txt) : txt; if (con.length > 8192) con = con.slice(-4096); },
 				log: (m) => { if (logs.length < 40) logs.push(m.startsWith("[host] block") ? `${m.slice(0, 200)} isolate=${JSON.stringify(isolateInfo())}` : m.slice(0, 200)); },
 			}) as KernelInstance;
 			vmRef = vm;
@@ -714,6 +717,7 @@ export class VM extends DurableObject {
 			out.bootMs = Date.now() - t0;
 			// Swap is on before the first command (swap.ts); a failure to turn it on is reported, not fatal.
 			out.swap = await within(enableSwap(vm, swap), 60000) ?? { mib: swap, ok: false, out: "timed out" };
+			if (rt && res) out.restraceStart = await within(startSampler(vm, res), 60000) ?? { ok: false, out: "timed out" };
 			for (const cmd of cmds) {
 				const t = Date.now(), i0 = icount(vm);
 				const entry: Record<string, unknown> = { cmd, state: "running" };
@@ -723,6 +727,7 @@ export class VM extends DurableObject {
 				const left = deadline - Date.now();
 				// `input` (the upload route) is the first command's stdin.
 				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats };
+				rt?.mark(`cmd ${(out.results as unknown[]).length} start`);
 				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
 				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, NATIVEFN_PEAKS.has(k) ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
 				if (!res) {
@@ -734,10 +739,12 @@ export class VM extends DurableObject {
 						host: { kernel: k, disk: { ...data.stats, saving: !!data.saving, dirty: data.dirty.size, mem: data.mem.size, loading: data.loading.size, busy: data.busy.size, flushSeq: data.flushes.flushSeq, flushedSeq: data.flushes.flushedSeq, store: this.#diskStore?.stats, ...this.#diskStats } } });
 					break;
 				}
+				rt?.mark(`cmd ${(out.results as unknown[]).length} end`);
 				const i1 = icount(vm), insns = i0 !== null && i1 !== null ? i1 - i0 : null;
 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
 			}
 			if (reset) throw new Error(`storage reset: ${reset}`);
+			if (rt && res) out.restrace = await this.#finishRestrace(vm, rt, res.key ?? `run-${this.ctx.id.toString().slice(0, 8)}-${t0}`, res.inline);
 			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
 			await within(vm.exec("/bin/sync"), 60000);
@@ -1008,9 +1015,18 @@ export class VM extends DurableObject {
 	#webData: CowDisk | null = null;
 	/** E2E_HOOKS injections for a traced request (trace e2e stage): a sleep in the hygiene script. */
 	#traceInject = { hygieneSleepS: 0 };
+	/** Stop a resource trace's sampler, store its samples in GOLDEN at restrace/<key>.ndjson, return its summary. */
+	async #finishRestrace(vm: KernelInstance, rt: ResTrace, key: string, inline: boolean): Promise<Record<string, unknown>> {
+		await within(stopSampler(vm), 20000);
+		const sum = { ...rt.summary(), ...(inline ? { ndjson: rt.ndjson() } : {}) }, obj = `restrace/${key}.ndjson`;
+		try { await (this.env as unknown as { GOLDEN: R2Bucket }).GOLDEN.put(obj, rt.ndjson()); return { ...sum, object: obj }; }
+		catch (e) { return { ...sum, storeError: String(e).slice(0, 200) }; }
+	}
 	/** Counters for a trace point: guest scheduler, block device, data disk store, kprof samples. */
-	#counters(vm: KernelInstance): Record<string, number> {
-		const s = vm.stats(), d = this.#webData?.store, tel = vm.telemetry()?.stats;
+	#counters(vm: KernelInstance): Record<string, number> { return this.#hostCounters(vm, this.#webData?.store ?? null); }
+	/** Host-side counters for a trace point or a resource sample (restrace.ts): `store` is the data disk's store. */
+	#hostCounters(vm: KernelInstance, d: unknown): Record<string, number> {
+		const s = vm.stats(), tel = vm.telemetry()?.stats, ic = icount(vm);
 		const ds = d instanceof SqlStore ? d.stats : null;
 		return {
 			switches: s.switches, idles: s.idles, yields: s.yields, uptimeMs: Math.round(s.uptimeMs),
@@ -1018,6 +1034,7 @@ export class VM extends DurableObject {
 			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs } : {}),
 			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
 			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
+			...(ic !== null ? { insns: ic } : {}), rowsWritten: this.#acct.rows, gFetches: goldenStats.fetches, gChunks: goldenStats.chunks, gBytes: goldenStats.bytes, gHits: goldenStats.hits,
 			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
 			idleWallMs: Math.round(vclock.idleNow()), idleWaits: vclock.idleWaits, sYield: starve.kinds.yield, sYieldGated: starve.kinds.yieldGated, sIdleTimer: starve.kinds.idleTimer, sIdleWake: starve.kinds.idleWake, sPollReady: starve.kinds.pollReady,
 		};
@@ -2122,7 +2139,7 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
+			let job: { restrace?: unknown; cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -2131,7 +2148,7 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.restrace ? { restrace: job.restrace } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).

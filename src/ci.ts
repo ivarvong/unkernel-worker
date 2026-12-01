@@ -47,6 +47,8 @@ export interface RunSpec {
 	jobBudgetMs?: number;
 	/** CI platform (src/platform): keep each attempt's whole output (up to ~950 KB) for logs(). */
 	fullLogs?: boolean;
+	/** Resource traces (src/restrace.ts) on every /run/-mode job: samples in GOLDEN at restrace/ci-<run>-<job>-<MiB>.ndjson. */
+	restrace?: boolean;
 	/** Shard disk layout (store.ts: c64, c128, c256, c1024 or log); default: the VM Worker's DISK_LAYOUT. */
 	diskLayout?: string;
 	/** Storage and memory knobs for every shard and job (store.ts DiskConfig; a job's memoryMiB still wins). */
@@ -103,7 +105,7 @@ const FULL_LOG = 950_000;
 const CHILD_KILLED = /signal: 'SIGKILL'|with signal SIGKILL/;
 
 type VMStub = {
-	selftest(cmds: string[], memoryMiB: number, timeoutSec: number, probeMiB: number, opts?: { outMax?: number; env?: Record<string, string> }): Promise<Record<string, unknown>>;
+	selftest(cmds: string[], memoryMiB: number, timeoutSec: number, probeMiB: number, opts?: { outMax?: number; env?: Record<string, string>; restrace?: unknown }): Promise<Record<string, unknown>>;
 	diskImport(name: string): Promise<Record<string, unknown>>;
 	diskPrepare(name: string, noImport?: boolean, opts?: { layout?: string; disk?: Record<string, unknown> }): Promise<Record<string, unknown>>;
 	diskDigest(): Promise<Record<string, unknown>>;
@@ -131,7 +133,7 @@ function vmNs(ctx: { exports?: unknown }, env: unknown): NS {
 const vmStub = (ns: NS, vm: string, hint?: string | null) => ns.get(ns.idFromName(`run-${vm}`), hint ? { locationHint: hint } : undefined) as VMStub;
 
 /** VM.selftest with the Worker's own retry: a used isolate is recycled by a memory reset before anything runs. */
-async function selftest(ns: NS, vm: string, hint: string | null, cmd: string, mem: number, timeoutSec: number, opts?: { outMax?: number; env?: Record<string, string>; disk?: Record<string, unknown> }): Promise<Record<string, unknown>> {
+async function selftest(ns: NS, vm: string, hint: string | null, cmd: string, mem: number, timeoutSec: number, opts?: { outMax?: number; env?: Record<string, string>; disk?: Record<string, unknown>; restrace?: unknown }): Promise<Record<string, unknown>> {
 	let replays = 0;
 	const t0 = Date.now();
 	for (let attempt = 0; ; attempt++) {
@@ -457,7 +459,7 @@ export class CI extends DurableObject {
 		const t = Date.now();
 		const secrets = this.#get("secrets");
 		const r = await selftest(this.#ns(), vm, this.#hint(shard), this.#wrap(j.cmd as string, spec, "run"), j.mem as number, j.timeout as number,
-			{ ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(secrets ? { env: JSON.parse(secrets) as Record<string, string> } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}) });
+			{ ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(secrets ? { env: JSON.parse(secrets) as Record<string, string> } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}), ...(spec.restrace === true ? { restrace: { key: `ci-${this.#get("id") ?? "run"}-${String(j.name)}-${String(j.mem)}` } } : {}) });
 		const ms = Date.now() - t;
 		if (spec.fullLogs) this.#keepLog(idx, (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.out);
 		const v = classify(r);

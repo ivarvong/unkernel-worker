@@ -61,3 +61,4 @@ dev/provision-*.log
 dev/node_modules
 dev/env.prod
 dev/deploy.log
+tools/restrace/restrace
