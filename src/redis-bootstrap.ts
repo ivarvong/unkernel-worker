@@ -138,7 +138,9 @@ export async function bootstrapRedis(
 	vm: KernelInstance,
 	opts: { requirepass: string; maxmemory: string; log: (m: string) => void },
 ): Promise<{ installed: boolean; detail: string }> {
-	const check = await vm.exec("/bin/sh", ["-c", "test -x /usr/bin/redis-server && test -f /data/web/start.sh && echo ready || echo missing"], { maxBuffer: 4096 });
+	// A disk provisioned for another web app (docs/fastapi/README.md: its own /data/web/start.sh) is left alone.
+	const check = await vm.exec("/bin/sh", ["-c", "test -f /data/web/start.sh && ! grep -q redis /data/web/start.sh && echo other; test -x /usr/bin/redis-server && test -f /data/web/start.sh && echo ready || echo missing"], { maxBuffer: 4096 });
+	if ((check.stdout || "").includes("other")) return { installed: false, detail: "another app's start.sh" };
 	if ((check.stdout || "").includes("ready")) return { installed: false, detail: "already provisioned" };
 	opts.log("bootstrap: installing redis");
 	const confB64 = b64(redisConf(opts.maxmemory, opts.requirepass));

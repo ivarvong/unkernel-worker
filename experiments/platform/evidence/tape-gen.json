@@ -1,0 +1,1102 @@
+{
+ "key": {
+  "hash": "66a5f4f4dba2",
+  "files": {
+   "package-lock.json": 17496,
+   "service/package-lock.json": 94638,
+   "mcp/package-lock.json": 98407
+  }
+ },
+ "jobs": [
+  {
+   "name": "types",
+   "cmd": "node proof/all.ts --only 'types:' --no-lock --jobs 1 --keep-going",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 300,
+   "mode": "job",
+   "timeoutSec": 600
+  },
+  {
+   "name": "lint",
+   "cmd": "node proof/all.ts --only 'lint:' --no-lock --jobs 1",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 100,
+   "timeoutSec": 600
+  },
+  {
+   "name": "format",
+   "cmd": "node proof/all.ts --only 'format:' --no-lock --jobs 1 --keep-going",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/arguments.ts",
+   "cmd": "node proof/all.ts --only 'test/arguments.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/builds.ts",
+   "cmd": "node proof/all.ts --only 'test/builds.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/bytes.ts",
+   "cmd": "node proof/all.ts --only 'test/bytes.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/calls.ts",
+   "cmd": "node proof/all.ts --only 'test/calls.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/char-count.ts",
+   "cmd": "node proof/all.ts --only 'test/char-count.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/claims.ts",
+   "cmd": "node proof/all.ts --only 'test/claims.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/clean.ts",
+   "cmd": "node proof/all.ts --only 'test/clean.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/compiler-hash.ts",
+   "cmd": "node proof/all.ts --only 'test/compiler-hash.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/continuation.ts",
+   "cmd": "node proof/all.ts --only 'test/continuation.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/core.ts",
+   "cmd": "node proof/all.ts --only 'test/core.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/crypto.ts",
+   "cmd": "node proof/all.ts --only 'test/crypto.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/dec-edges.ts",
+   "cmd": "node proof/all.ts --only 'test/dec-edges.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/decode-reasons.ts",
+   "cmd": "node proof/all.ts --only 'test/decode-reasons.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/decs.ts",
+   "cmd": "node proof/all.ts --only 'test/decs.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/definition.ts",
+   "cmd": "node proof/all.ts --only 'test/definition.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/depth.ts",
+   "cmd": "node proof/all.ts --only 'test/depth.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/diagnostics.ts",
+   "cmd": "node proof/all.ts --only 'test/diagnostics.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/do-invariants.ts",
+   "cmd": "node proof/all.ts --only 'test/do-invariants.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/docs.ts",
+   "cmd": "node proof/all.ts --only 'test/docs.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/ergonomics.ts",
+   "cmd": "node proof/all.ts --only 'test/ergonomics.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/feedback-pages.ts",
+   "cmd": "node proof/all.ts --only 'test/feedback-pages.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fetch.ts",
+   "cmd": "node proof/all.ts --only 'test/fetch.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fieldless.ts",
+   "cmd": "node proof/all.ts --only 'test/fieldless.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/first-argument.ts",
+   "cmd": "node proof/all.ts --only 'test/first-argument.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fix-texts.ts",
+   "cmd": "node proof/all.ts --only 'test/fix-texts.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/float-edges.ts",
+   "cmd": "node proof/all.ts --only 'test/float-edges.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/float-math.ts",
+   "cmd": "node proof/all.ts --only 'test/float-math.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/float-of.ts",
+   "cmd": "node proof/all.ts --only 'test/float-of.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/floats.ts",
+   "cmd": "node proof/all.ts --only 'test/floats.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fold-rows.ts",
+   "cmd": "node proof/all.ts --only 'test/fold-rows.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/form-field.ts",
+   "cmd": "node proof/all.ts --only 'test/form-field.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/forms.ts",
+   "cmd": "node proof/all.ts --only 'test/forms.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fuzz-found.ts",
+   "cmd": "node proof/all.ts --only 'test/fuzz-found.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/fuzz.ts",
+   "cmd": "node proof/all.ts --only 'test/fuzz.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/gate-lock.ts",
+   "cmd": "node proof/all.ts --only 'test/gate-lock.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/generics.ts",
+   "cmd": "node proof/all.ts --only 'test/generics.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/git.ts",
+   "cmd": "node proof/all.ts --only 'test/git.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/guide.ts",
+   "cmd": "node proof/all.ts --only 'test/guide.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/having.ts",
+   "cmd": "node proof/all.ts --only 'test/having.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/hints.ts",
+   "cmd": "node proof/all.ts --only 'test/hints.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/imports.ts",
+   "cmd": "node proof/all.ts --only 'test/imports.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/inline.ts",
+   "cmd": "node proof/all.ts --only 'test/inline.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/ints.ts",
+   "cmd": "node proof/all.ts --only 'test/ints.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/json-any.ts",
+   "cmd": "node proof/all.ts --only 'test/json-any.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/json-fuzz.ts",
+   "cmd": "node proof/all.ts --only 'test/json-fuzz.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/json-roundtrip.ts",
+   "cmd": "node proof/all.ts --only 'test/json-roundtrip.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/json.ts",
+   "cmd": "node proof/all.ts --only 'test/json.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/layout.ts",
+   "cmd": "node proof/all.ts --only 'test/layout.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/lex-cache.ts",
+   "cmd": "node proof/all.ts --only 'test/lex-cache.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/lex-sql.ts",
+   "cmd": "node proof/all.ts --only 'test/lex-sql.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/machines.ts",
+   "cmd": "node proof/all.ts --only 'test/machines.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/memory.ts",
+   "cmd": "node proof/all.ts --only 'test/memory.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/mutants.ts",
+   "cmd": "node proof/all.ts --only 'test/mutants.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/names.ts",
+   "cmd": "node proof/all.ts --only 'test/names.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/no-answer.ts",
+   "cmd": "node proof/all.ts --only 'test/no-answer.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/none-compare.ts",
+   "cmd": "node proof/all.ts --only 'test/none-compare.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/obs.ts",
+   "cmd": "node proof/all.ts --only 'test/obs.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/ownership.ts",
+   "cmd": "node proof/all.ts --only 'test/ownership.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/percent.ts",
+   "cmd": "node proof/all.ts --only 'test/percent.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/private.ts",
+   "cmd": "node proof/all.ts --only 'test/private.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/problem.ts",
+   "cmd": "node proof/all.ts --only 'test/problem.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/queue.ts",
+   "cmd": "node proof/all.ts --only 'test/queue.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/range.ts",
+   "cmd": "node proof/all.ts --only 'test/range.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/refined-generics.ts",
+   "cmd": "node proof/all.ts --only 'test/refined-generics.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/release.ts",
+   "cmd": "node proof/all.ts --only 'test/release.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/remotes.ts",
+   "cmd": "node proof/all.ts --only 'test/remotes.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/response.ts",
+   "cmd": "node proof/all.ts --only 'test/response.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/retry-fetch.ts",
+   "cmd": "node proof/all.ts --only 'test/retry-fetch.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/rules-retries.ts",
+   "cmd": "node proof/all.ts --only 'test/rules-retries.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/scan-plain.ts",
+   "cmd": "node proof/all.ts --only 'test/scan-plain.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/scan.ts",
+   "cmd": "node proof/all.ts --only 'test/scan.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/secrets.ts",
+   "cmd": "node proof/all.ts --only 'test/secrets.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sha256.ts",
+   "cmd": "node proof/all.ts --only 'test/sha256.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sim-auto.ts",
+   "cmd": "node proof/all.ts --only 'test/sim-auto.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sim-core.ts",
+   "cmd": "node proof/all.ts --only 'test/sim-core.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/simulated.ts",
+   "cmd": "node proof/all.ts --only 'test/simulated.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sql-names.ts",
+   "cmd": "node proof/all.ts --only 'test/sql-names.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sql-option.ts",
+   "cmd": "node proof/all.ts --only 'test/sql-option.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sql-params.ts",
+   "cmd": "node proof/all.ts --only 'test/sql-params.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sql-results.ts",
+   "cmd": "node proof/all.ts --only 'test/sql-results.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sql-tree.ts",
+   "cmd": "node proof/all.ts --only 'test/sql-tree.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/sql-written.ts",
+   "cmd": "node proof/all.ts --only 'test/sql-written.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/star-keywords.ts",
+   "cmd": "node proof/all.ts --only 'test/star-keywords.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/step-version.ts",
+   "cmd": "node proof/all.ts --only 'test/step-version.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/survivors.ts",
+   "cmd": "node proof/all.ts --only 'test/survivors.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/text-holes.ts",
+   "cmd": "node proof/all.ts --only 'test/text-holes.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/tickets-findings.ts",
+   "cmd": "node proof/all.ts --only 'test/tickets-findings.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/time.ts",
+   "cmd": "node proof/all.ts --only 'test/time.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/timers-keys.ts",
+   "cmd": "node proof/all.ts --only 'test/timers-keys.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/timers-transient.ts",
+   "cmd": "node proof/all.ts --only 'test/timers-transient.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/timers-way-out.ts",
+   "cmd": "node proof/all.ts --only 'test/timers-way-out.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/trace-cap.ts",
+   "cmd": "node proof/all.ts --only 'test/trace-cap.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/typed-errors.ts",
+   "cmd": "node proof/all.ts --only 'test/typed-errors.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/typed.ts",
+   "cmd": "node proof/all.ts --only 'test/typed.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/uses.ts",
+   "cmd": "node proof/all.ts --only 'test/uses.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/v03.ts",
+   "cmd": "node proof/all.ts --only 'test/v03.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/v04.ts",
+   "cmd": "node proof/all.ts --only 'test/v04.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/wasm-size.ts",
+   "cmd": "node proof/all.ts --only 'test/wasm-size.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/wire-names.ts",
+   "cmd": "node proof/all.ts --only 'test/wire-names.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  },
+  {
+   "name": "test/write-units.ts",
+   "cmd": "node proof/all.ts --only 'test/write-units.ts' --no-lock --jobs 1",
+   "source": "files test/*.ts",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 30,
+   "timeoutSec": 600
+  }
+ ],
+ "steps": [
+  {
+   "name": "pkgs",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "PKGS_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; grep -q community /etc/apk/repositories || echo https://dl-cdn.alpinelinux.org/alpine/v3.24/community | sudo tee -a /etc/apk/repositories >/dev/null; for i in 1 2 3 4 5; do sudo apk update -q; sudo apk add -q 'git' 'nodejs-current' 'npm' 2>&1 | tail -3 && command -v git >/dev/null && break; echo \"apk retry $i\"; sleep 5; done; git --version; node --version; npm --version && echo PKGS_OK"
+  },
+  {
+   "name": "npmrc",
+   "timeoutSec": 120,
+   "memoryMiB": 128,
+   "expect": "NPMRC_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; npm config set registry http://192.0.2.80/https/registry.npmjs.org/ && npm config set fund false && npm config set audit false && npm config set update-notifier false && git config --global user.name ci && git config --global user.email ci@example.com && git config --global advice.detachedHead false && echo NPMRC_OK"
+  },
+  {
+   "name": "clone",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "HEAD=f474487087da8abedcb2ebfe567cfe0af08e9e82",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo mkdir -p /data/w && sudo chown user /data/w && rm -rf '/data/w/tape' && mkdir -p '/data/w/tape' && cd '/data/w/tape' && git init -q && git remote add origin 'https://github.com/ivarvong/tape' && git fetch -q --depth 1 origin f474487087da8abedcb2ebfe567cfe0af08e9e82 && git checkout -q FETCH_HEAD && echo HEAD=$(git rev-parse HEAD) && git ls-files | wc -l && [ -z \"$(git status --porcelain)\" ] && du -sh ."
+  },
+  {
+   "name": "install1",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "INSTALL_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/tape' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && (npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1) > /tmp/step.log 2>&1; rc=$?; tail -c 1500 /tmp/step.log; npm cache clean --force 2>/dev/null; [ $rc = 0 ] && echo INSTALL_OK"
+  },
+  {
+   "name": "install2",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "INSTALL_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/tape' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && (cd service && npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1) > /tmp/step.log 2>&1; rc=$?; tail -c 1500 /tmp/step.log; npm cache clean --force 2>/dev/null; [ $rc = 0 ] && echo INSTALL_OK"
+  },
+  {
+   "name": "install3",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "INSTALL_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/tape' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && (cd mcp && npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1) > /tmp/step.log 2>&1; rc=$?; tail -c 1500 /tmp/step.log; npm cache clean --force 2>/dev/null; [ $rc = 0 ] && echo INSTALL_OK"
+  },
+  {
+   "name": "warm1",
+   "timeoutSec": 290,
+   "memoryMiB": 128,
+   "expect": "WARM_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo sh -c 'test -f /data/gswap || { fallocate -l 512M /data/gswap && chmod 600 /data/gswap && mkswap /data/gswap >/dev/null; }; swapon /data/gswap 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; cd '/data/w/tape' && export PATH=\"$PWD/node_modules/.bin:$PATH\" && mkdir -p /data/w/cc && export NODE_COMPILE_CACHE=/data/w/cc && (node proof/all.ts --only test/definition.ts --no-lock --jobs 1) > /tmp/step.log 2>&1; rc=$?; tail -c 1000 /tmp/step.log; sync; du -sh /data/w/cc; [ $rc = 0 ] && echo WARM_OK"
+  },
+  {
+   "name": "prep",
+   "timeoutSec": 200,
+   "memoryMiB": 128,
+   "expect": "PREP_OK",
+   "cmd": "cd '/data/w/tape' 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd /; sudo swapoff /data/gswap 2>/dev/null; sudo rm -f /data/gswap; cd '/data/w/tape' && git status --porcelain | head; sudo rm -rf /var/cache/apk/* ~/.npm/_cacache; du -sh '/data/w/tape'; df -h /data | tail -1; sync; echo PREP_OK"
+  }
+ ],
+ "cmd0": "__ci_up() { wget -q -T 120 -O /dev/null --header 'content-type: application/octet-stream' --post-file \"$1\" \"http://192.0.2.80/https/example.workers.dev/ci/ingest/$2?c=r-test-0000&j=0&s=SIG\" >/dev/null 2>&1 || echo \"[ci] upload of $2 failed\" >&2; }\n__ci_job() {\n  echo \"[ci] job types on $(hostname) at $(date -u +%FT%TZ)\"\n  export PATH=\"$PWD/node_modules/.bin:$PATH\" CI=true UNKERNEL_CI=1\n  if [ \"$(git rev-parse HEAD 2>/dev/null)\" != f474487087da8abedcb2ebfe567cfe0af08e9e82 ]; then echo \"[ci] checkout f474487087da8abedcb2ebfe567cfe0af08e9e82\"; git fetch -q --depth 1 origin f474487087da8abedcb2ebfe567cfe0af08e9e82 && git checkout -q -f FETCH_HEAD || { echo \"[ci] checkout failed\"; return 98; }; fi\n  echo \"[ci] HEAD $(git rev-parse HEAD)\"\n  sudo sh -c 'test -f /data/swap-512M || { fallocate -l 512M /data/swap-512M && chmod 600 /data/swap-512M && mkswap /data/swap-512M >/dev/null; }; swapon /data/swap-512M 2>/dev/null; echo 1 > /sys/module/zswap/parameters/enabled; echo 20 > /sys/module/zswap/parameters/max_pool_percent'; free -m | tail -2\n  if [ -d /data/w/cc ]; then rm -rf /tmp/cc; cp -r /data/w/cc /tmp/cc && export NODE_COMPILE_CACHE=/tmp/cc; fi\n  __ci_s=$(wget -q -T 60 -O - \"http://192.0.2.80/https/example.workers.dev/ci/ingest/secrets?c=r-test-0000&s=SSIG\") || { echo \"[ci] could not fetch secrets\"; return 97; }; eval \"$__ci_s\"; unset __ci_s\n  echo \"[ci] run: node proof/all.ts --only 'types:' --no-lock --jobs 1 --keep-going\"\n  node proof/all.ts --only 'types:' --no-lock --jobs 1 --keep-going\n}\n__ci_t0=$(date +%s); __ci_job; __rc=$?; echo \"[ci] exit $__rc after $(( $(date +%s) - __ci_t0 )) s\"\n__ci_up /tmp/ci.out log\nexit $__rc"
+}

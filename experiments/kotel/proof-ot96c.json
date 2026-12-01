@@ -1,0 +1,78 @@
+{
+ "label": "ot96c",
+ "traces": 120,
+ "benchRequests": 120,
+ "measured": 100,
+ "coverage": {
+  "min": 0.9985,
+  "p5": 0.9991,
+  "median": 1,
+  "below95": 0
+ },
+ "sql": {
+  "spans": 3297,
+  "commands": 3397,
+  "perRequest": 33,
+  "minPerRequest": 20,
+  "ops": {
+   "SET": 300,
+   "SELECT": 2977,
+   "USE": 100,
+   "SHOW": 10,
+   "INSERT": 10
+  },
+  "mariadb": {
+   "Com_select": 2977,
+   "Com_insert": 10,
+   "Com_update": 0,
+   "Com_delete": 0,
+   "Questions": 3498
+  }
+ },
+ "latencyMs": {
+  "benchMean": 2211.1,
+  "traceMean": 2210.9,
+  "benchP50": 2405.6,
+  "traceP50": 2409.15
+ },
+ "status": {
+  "200": 90,
+  "302": 10
+ },
+ "benchCodes": {
+  "200": 90,
+  "302": 10
+ },
+ "spansPerRequest": 44.1,
+ "spanKinds": {
+  "root": 100,
+  "http.server.read_request": 100,
+  "fastcgi": 100,
+  "php-fpm84": 100,
+  "mariadb": 100,
+  "mariadbd": 100,
+  "sql": 3397,
+  "swap-in": 51,
+  "file": 247,
+  "http.server.write_response": 100,
+  "fsync": 9,
+  "syscall": 3
+ },
+ "kotel": {
+  "requests": 120,
+  "sampled": 120,
+  "keptSlow": 0,
+  "keptError": 0,
+  "unsampled": 0,
+  "spans": 5770,
+  "exportedSpans": 3545,
+  "exportRequests": 54,
+  "exportFailures": 0,
+  "droppedQueueSpans": 0,
+  "droppedRequests": 0,
+  "droppedSpans": 0,
+  "sockets": 0,
+  "openRequests": 0,
+  "queries": 4042
+ }
+}

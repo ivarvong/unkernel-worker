@@ -6,8 +6,12 @@
 // shrunk to what fits (a; at least MIN_MIB, swap covers the rest), else the boot is refused (c: 503, Retry-After).
 // A kernel alone in its isolate always gets what it asked for (as before).
 import { pulseStats } from "./store.ts";
+import { baseImageBytes } from "./base-image.ts";
 
-/** Guest RAM of all kernels in one isolate together (MiB); the rest of 128 MB is the Worker, block caches, erofs. */
+/**
+ * Guest RAM of all kernels in one isolate together (MiB); the rest of 128 MB is the Worker, block caches, and the
+ * base images (base-image.ts: one shared copy per pinned image, 3.9 MiB today; isolateInfo().baseImageMiB).
+ */
 export const DEFAULT_BUDGET_MIB = 110;
 /** ISOLATE_BUDGET_MIB (var) or 110. Local dev has no 128 MB isolate limit and runs every object in one isolate: e2e sets it higher there. */
 export function isolateBudget(env: unknown): number { const n = Number((env as { ISOLATE_BUDGET_MIB?: unknown } | undefined)?.ISOLATE_BUDGET_MIB); return Number.isFinite(n) && n >= 48 ? n : DEFAULT_BUDGET_MIB; }
@@ -24,7 +28,7 @@ export function isolateId(): string { return (id ??= crypto.randomUUID().slice(0
 const used = () => { let n = 0; for (const l of live.values()) n += l.mib; return n; };
 
 export function isolateInfo(): Record<string, unknown> {
-	return { id: isolateId(), kernels: live.size, wasmMiB: used(), live: [...live.values()].map((l) => `${l.kind}:${l.vm}:${l.mib}`), crossObjectPulses: pulseStats.crossObject };
+	return { id: isolateId(), kernels: live.size, wasmMiB: used(), live: [...live.values()].map((l) => `${l.kind}:${l.vm}:${l.mib}`), baseImageMiB: Math.round(baseImageBytes() / 1048576 * 10) / 10, crossObjectPulses: pulseStats.crossObject };
 }
 
 export class IsolateBusy extends Error {}

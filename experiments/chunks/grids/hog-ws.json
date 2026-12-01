@@ -1,0 +1,117 @@
+{
+ "workload": "hog",
+ "golden": "mpl-8befb5c-v3s",
+ "instances": [
+  5,
+  6
+ ],
+ "seed": 7,
+ "base": {
+  "memoryMiB": 96,
+  "swapMiB": 1024,
+  "zswap": true
+ },
+ "points": [
+  {
+   "id": "c64-ws40",
+   "disk": {
+    "layout": "c64"
+   },
+   "params": {
+    "ws": 40,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "c64-ws80",
+   "disk": {
+    "layout": "c64"
+   },
+   "params": {
+    "ws": 80,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "c64-ws160",
+   "disk": {
+    "layout": "c64"
+   },
+   "params": {
+    "ws": 160,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "c64-ws320",
+   "disk": {
+    "layout": "c64"
+   },
+   "params": {
+    "ws": 320,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "c64-ws640",
+   "disk": {
+    "layout": "c64"
+   },
+   "params": {
+    "ws": 640,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "log-ws40",
+   "disk": {
+    "layout": "log"
+   },
+   "params": {
+    "ws": 40,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "log-ws80",
+   "disk": {
+    "layout": "log"
+   },
+   "params": {
+    "ws": 80,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "log-ws160",
+   "disk": {
+    "layout": "log"
+   },
+   "params": {
+    "ws": 160,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "log-ws320",
+   "disk": {
+    "layout": "log"
+   },
+   "params": {
+    "ws": 320,
+    "touches": 40000
+   }
+  },
+  {
+   "id": "log-ws640",
+   "disk": {
+    "layout": "log"
+   },
+   "params": {
+    "ws": 640,
+    "touches": 40000
+   }
+  }
+ ],
+ "name": "hog-ws"
+}

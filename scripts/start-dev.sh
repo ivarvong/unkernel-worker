@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start (or reuse) local cf dev for the WordPress + kotel worktree.
+# Start (or reuse) local cf dev for the FastAPI + Postgres (and earlier WordPress + kotel) worktree.
 # Does not touch ports 8787-8792, 16379, 16380, or any deployed Worker.
 set -euo pipefail
 # wrangler 4.169 needs Node >= 22.18; the default PATH may have 22.14.

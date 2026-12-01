@@ -132,6 +132,20 @@ chmod 600 .env
 npx cf deploy --secrets-file .env
 ```
 
+Seed the guest's base image into the bucket (optional, recommended before the first boot):
+
+```sh
+tools/seed-base-image.sh unkernel-golden    # alpine.erofs -> base/sha256/<hex>, verified after upload
+```
+
+Every boot path (`/run/`, jobs, the terminal, `/vm/<id>/http/`) gets the base image from `src/base-image.ts`, where
+each image is pinned by sha256 and size. Read order: this isolate's memory (one shared copy per image, 3.9 MiB in
+total), then R2 at `base/sha256/<hex>`, then the upstream release URL as a last resort. Bytes from R2 or upstream are
+used only if they match the pin. A mismatching R2 object is deleted and the image is fetched upstream. A mismatching
+upstream download fails the boot with an error. An upstream load is written to R2 once, so a Worker with an empty
+bucket seeds it on its first boot, and later boots no longer depend on upstream. `/run/` replies report the load
+in `baseImage` (`source`: memory, r2 or upstream; `ms`; `verified`).
+
 Open `https://unkernel.<your-subdomain>.workers.dev/?t=<VM_TOKEN>&vm=<id>` for a terminal, or run commands:
 
 ```sh
@@ -220,10 +234,13 @@ These are dated experiments with their scripts and raw output. They are records,
   the `REDIS_*` vars, the `connect` handler for its TCP trigger, the one-time terminal sign-in link at
   `/terminal/code`).
 - **git repack in the guest**: [docs/repack/README.md](docs/repack/README.md).
+- **2026-11-28/29 workstreams** (wasm-native processes, guest Node on the host, kprof, kotel, kfault, kwaf, chunks,
+  memtier, PHP as wasm and the reviews): diffs, patches and results in [experiments/](experiments/README.md), with
+  which of them have since landed on `main`.
 
 ### Local hillclimb (CI-shaped benches)
 
-Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". Local miniflare only.
+Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". The jq bundled-AOT experiment (interp vs unchained vs chained, local, 30 Nov 2026, America/New_York) and its disposition — stop as a CPU-win path — are in the section "Exceptional-CPU / jq AOT experiment". Local miniflare only; the shipped `src/unkernel.wasm` pin is unchanged.
 
 ### WordPress SQL via kwtel (local)
 

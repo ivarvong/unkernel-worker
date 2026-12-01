@@ -1,0 +1,47 @@
+--- index.ts.base	2026-11-28 21:47:33
++++ index.ts	2026-11-28 21:47:33
+@@ -19,8 +19,8 @@
+ const RELEASE = "https://mirror.unkernel.dev/github/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+ const MEMORY_MIB = 96;
+ const SCROLLBACK = 64 * 1024;
+-/** Most dirty 4 KiB blocks the data disk holds in memory before a write waits for a flush (16 MiB). */
+-const DIRTY_MAX = 4096;
++/** Most 4 KiB blocks of the data disk in JS memory (dirty or held by the save in flight) before a write waits for a flush (4 MiB). */
++const DIRTY_MAX = 1024;
+ /** How long a VM keeps running with no terminal attached before it is stopped. */
+ const IDLE_MS = 5 * 60 * 1000;
+ /** /run/ calls served by this isolate, for the reply. */
+@@ -77,17 +77,25 @@
+ 		base.identity = `kwdata:${tpl.size}`;
+ 		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal });
+ 		const disk = await new CowDisk(base, { store, log, onError: (e) => log(`[disk] save failed: ${e}`) }).open({ onMismatch });
+-		// CowDisk keeps written blocks in JS memory until the guest flushes, and a guest that
+-		// writes a lot without flushing (its clock, and so ext4's commit timer, stands still
+-		// while it computes) grew that without bound. Past DIRTY_MAX blocks a write waits for
+-		// a flush, which saves them and drops them from memory.
++		// CowDisk keeps written blocks in JS memory until a save to SQLite has committed, and a
++		// guest that writes a lot without flushing (its clock, and so ext4's commit timer, stands
++		// still while it computes; swap-out never flushes) grew that without bound. A write that
++		// finds DIRTY_MAX blocks in memory (dirty, or held by the save in flight) first waits for
++		// flushes until fewer are, so the disk's share of the isolate stays near DIRTY_MAX x 4 KiB
++		// (plus the requests already accepted). Flushing only after the write let swap-out reach
++		// 10,634 blocks (41.5 MiB) with DIRTY_MAX 4096.
+ 		const write = disk.write.bind(disk);
+ 		disk.write = (off, views) => {
+-			const r = write(off, views);
+-			if (disk.dirty.size > this.#diskStats.maxDirty) this.#diskStats.maxDirty = disk.dirty.size;
+-			if (disk.dirty.size < DIRTY_MAX) return r;
++			if (disk.mem.size < DIRTY_MAX) {
++				const r = write(off, views);
++				if (disk.mem.size > this.#diskStats.maxDirty) this.#diskStats.maxDirty = disk.mem.size;
++				return r;
++			}
+ 			this.#diskStats.forcedFlushes++;
+-			return Promise.resolve(r).then(() => disk.flush());
++			return (async () => {
++				while (disk.mem.size >= DIRTY_MAX) await disk.flush();
++				await write(off, views);
++			})();
+ 		};
+ 		this.#diskStore = store;
+ 		return disk;

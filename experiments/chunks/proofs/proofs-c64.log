@@ -1,0 +1,2 @@
+sync PASS {'synced': True, 'saves': 6, 'out': 'base', 'layout': 'c64', 'rows': 126}
+reset PASS {'fresh==golden': True, 'after_adv!=golden': True, 'after_reset==golden': True, 'adv_rows': 8975, 'adv_out': '=0\n41943040 bytes (40.0MB) copied, 0.273838 seconds, 146.1MB/s\njunk done\n/data: 3369365504 bytes trimmed\n1\nheld 150 18434\npswpout 29766\n2048000 bytes (2.0MB) copied, 0.002252 seconds, 867.3MB/s\nADV_OK', 'dirty_rows': 1992, 'reset_rows': 1997, 'own_rows_after': 0}
