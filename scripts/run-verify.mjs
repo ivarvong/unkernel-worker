@@ -50,7 +50,7 @@ async function kotelVerify(timeoutMs = 180000) {
 
 function saveDump(dir, dump) {
   mkdirSync(dir, { recursive: true });
-  // Keep a slim dump (log+copies+verify) and a no-copies meta if huge
+  // The dump: kwtel log (with DATA records) + the general_log / STATUS snapshots
   writeFileSync(`${dir}/dump.json`, JSON.stringify(dump));
   const report = analyze(dump, dir.split("/").pop());
   writeFileSync(`${dir}/verify.json`, JSON.stringify(report, null, 2));
@@ -148,8 +148,10 @@ log("second warm (opcode cache)");
 const warm2 = await guestExec(WARM, 60000);
 log("warm2 rc", warm2.rc, (warm2.out || "").slice(0, 200));
 
-log("try performance_schema in 96 MiB guest");
-const psTry = await guestExec(TRY_PS, 120000);
+// SKIP_PS=1: leave performance_schema off (a failed P_S start restarts mysqld, and WordPress answers 500 until php-fpm reconnects).
+const skipPs = process.env.SKIP_PS === "1";
+log(skipPs ? "performance_schema: skipped (SKIP_PS=1)" : "try performance_schema in 96 MiB guest");
+const psTry = skipPs ? { rc: 0, out: "skipped" } : await guestExec(TRY_PS, 120000);
 writeFileSync(`${outRoot}/ps-try.txt`, psTry.out || "");
 const psOk = (psTry.out || "").includes("P_S START OK") && /performance_schema\s+ON/i.test(psTry.out || "");
 log("P_S", psOk ? "ON" : "failed/off", "rc", psTry.rc, (psTry.out || "").slice(-400));

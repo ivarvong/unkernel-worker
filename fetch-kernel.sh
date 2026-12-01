@@ -4,16 +4,16 @@
 #
 # Default: the bundle this Worker is built and tested with, a release asset of the unkernel fork
 # (KERNEL_REPO, tag KERNEL_TAG): the fork's `KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel` then `datadisk` then `base`
-# (one target per invocation; the UP kernel with the fork's patch series, which adds swap and kwtel to upstream's;
-# kwemu from the fork's src/ with the JIT compiled out; the base initramfs and data disk template). 10,588,414 bytes.
+# (one target per invocation; the UP kernel with the fork's patch series, which adds swap and kwtel v2 to upstream's;
+# kwemu from the fork's src/ with the JIT compiled out; the base initramfs and data disk template). 10,590,281 bytes.
 # `./fetch-kernel.sh release` downloads the stock upstream release kernel instead (no swap, no kwtel).
 #
 # The fork and its releases are public, so curl downloads anonymously; `gh` is only a fallback.
 set -euo pipefail
 cd "$(dirname "$0")"
 KERNEL_REPO=${KERNEL_REPO:-ivarvong/unkernel}
-KERNEL_TAG=${KERNEL_TAG:-worker-kernel-a039a644}
-KERNEL_SHA=a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54
+KERNEL_TAG=${KERNEL_TAG:-worker-kernel-0ae94b94}
+KERNEL_SHA=0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad
 RELEASE_SHA=38baa567b6785619df5037fabe0c177223970afb12baf3ad52c74a4f45f21e40
 TAG=v0.3.0-261129-61519ce
 # src/warm.ts records the kernel's sha in every warm image and refuses an image of another: it must name this pin.

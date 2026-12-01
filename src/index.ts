@@ -17,6 +17,10 @@ import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } fr
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
 import { fakeAi } from "./llm-fake.ts";
 import { vclock, starve } from "../unkernel/js/core/wasi.ts";
+import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
+import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
+import { GuestHttpPool } from "./guest-http.ts";
+import { fetchOver } from "../unkernel/js/core/http.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest, rangeGolden } from "./golden.ts";
 import { RANGE_DEFAULTS, RANGE_PREFIX, rangeGoldenSource, rangeStats, serveImageRange, type RangeIndex, type RangeOpts } from "./range.ts";
@@ -24,7 +28,10 @@ import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
+import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
+import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
 import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
@@ -84,6 +91,8 @@ function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadM
 const IDLE_MS = 5 * 60 * 1000;
 /** Alarm period while a web kernel is up: flush the data disk and keep the DO isolate scheduled (miniflare otherwise evicts around ~3 min and the in-memory kernel vanishes with no stop hook). */
 const KEEP_MS = 20_000;
+/** How often we send a guest /health on the keep-alive pool so uvicorn (default 5 s) and the pool (4 s) do not drop it. Does not reset the 5-minute VM idle clock. */
+const BRIDGE_KEEP_MS = 3_000;
 const REDIS_SNAP_ROW = 1 << 20;
 const REDIS_SNAP_ROWS_PER_TX = 8;
 const DATA_DISK_NAME = "do-sqlite:kwdata";
@@ -270,16 +279,19 @@ export class VM extends DurableObject {
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (held() >= cap) { peak(); await disk.flush(); }
+				while (held() >= cap) { peak(); await flushNow(); }
 				await write(off, views);
 				peak();
 			})();
 		};
 		const flush = disk.flush.bind(disk);
-		disk.flush = () => {
+		const flushNow = () => disk.flush === flush ? flush() : (disk.flush as (now?: boolean) => ReturnType<typeof flush>)(true);
+		(disk as { flush: (now?: boolean) => ReturnType<typeof flush> }).flush = (now = false) => {
 			this.#diskStats.flushes++;
 			const t = Date.now();
-			const r = flush();
+			// A guest flush during a guest HTTP request starts after the responses (#afterResponses); not a forced one.
+			const wait = now ? undefined : this.#afterResponses();
+			const r = wait ? wait.then(() => flush()) : flush();
 			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
 			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
 			done();
@@ -436,7 +448,7 @@ export class VM extends DurableObject {
 		llm: () => this.#llm(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); },
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -642,7 +654,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -698,7 +710,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string; otel?: boolean }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -738,6 +750,9 @@ export class VM extends DurableObject {
 				vmRef?.dispose({ reason: "storage reset" });
 			} });
 			if (failSaveAt > 0 && this.#diskStore) this.#diskStore.failAt = failSaveAt;
+			// LOCAL kotel only (KOTEL=1 and telemetry.otel): per-request trace summaries for the reply.
+			const traceLog = new TraceLog(5, (tgid) => kotelOf()?.comm.get(tgid) ?? "?");
+			const kotelOf = (): Kotel | undefined => (vmRef as unknown as { kernel?: { telemetry?: { kotel?: Kotel } | null } } | undefined)?.kernel?.telemetry?.kotel;
 			// Isolate memory (isolate.ts): stop idle web kernels here, else shrink this guest (min 64 MiB), else refuse (503).
 			const adm = await admit("run", this.ctx.id.toString().slice(0, 8), memoryMiB, { canShrink: true, budget: budgetMiB || isolateBudget(this.env) });
 			admitted = adm.token;
@@ -756,13 +771,15 @@ export class VM extends DurableObject {
 				jit: false, memoryMiB, distro: disk, net,
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
-				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
+				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
+				...(tel ? { telemetry: { period: tel.period ?? 100000, ...(tel.otel && kotelOn(this.env) ? { otel: kotelOptions(this.env, `run-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: traceLog.add }) } : {}) } } : {}),
 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
 				log: (m) => { if (logs.length < 40) logs.push(m.startsWith("[host] block") ? `${m.slice(0, 200)} isolate=${JSON.stringify(isolateInfo())}` : m.slice(0, 200)); },
 			}) as KernelInstance;
 			vmRef = vm;
 			trackFree(vm);
 			out.nativeFn = serveNativeFn(vm, this.env);
+			out.wasmExec = serveWasmExec(vm, this.env);
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -776,9 +793,10 @@ export class VM extends DurableObject {
 				// ends it: give up on the command after timeoutSec of wall time.
 				const left = deadline - Date.now();
 				// `input` (the upload route) is the first command's stdin.
-				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats };
+				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats }, wx0 = { ...wasmExecStats };
 				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
 				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, NATIVEFN_PEAKS.has(k) ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
+				if (wasmExecStats.conns !== wx0.conns) entry.wasmExec = { conns: wasmExecStats.conns - wx0.conns, frames: wasmExecStats.frames - wx0.frames, bytesIn: wasmExecStats.bytesIn - wx0.bytesIn, bytesOut: wasmExecStats.bytesOut - wx0.bytesOut, loads: wasmExecStats.loads - wx0.loads, runs: wasmExecStats.runs.slice(-(wasmExecStats.conns - wx0.conns)) };
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;
@@ -792,7 +810,19 @@ export class VM extends DurableObject {
 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
 			}
 			if (reset) throw new Error(`storage reset: ${reset}`);
-			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+			if (tel) {
+				const ko = kotelOf();
+				if (ko) {
+					(vm as unknown as { kernel?: { telemetry?: { drain(): void } | null } }).kernel?.telemetry?.drain();
+					await within(ko.close(), 30000);
+					const k = { stats: ko.stats(), rows: traceLog.rows, texts: traceLog.texts, first: traceLog.first };
+					const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+					const name = `kprof/${(tel.key ?? `run-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, "_")}.kotel.json`;
+					if (bucket) await bucket.put(name, JSON.stringify(k));
+					out.kotel = { stats: k.stats, requests: k.rows.length, object: name, first: k.first };
+				}
+				out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+			}
 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
 			await within(vm.exec("/bin/sync"), 60000);
 			if (reset) throw new Error(`storage reset: ${reset}`);
@@ -841,12 +871,81 @@ export class VM extends DurableObject {
 	// request (`/data/web/stop.sh` first), or when a /run/ or job needs the disk.
 	#web: Promise<KernelInstance> | undefined;
 	#webInflight = 0;
+	/** Guest HTTP requests that reached #webFetch (origin / DO hits, for collapse A/B). */
+	httpOrigin = 0;
+	/**
+	 * Guest HTTP requests in flight (not Redis pumps), those that asked for no deferral (x-uk-defer: 0, for A/B), and
+	 * how many finished. While one is in flight, a guest disk flush waits to start its SQLite save until none is (or
+	 * 2 more have finished, or DEFER_MAX_MS): a storage write before the response is sent holds the response at the
+	 * DO's output gate, and the save's sync holds the guest at its next yield (yieldGate). The flush still completes
+	 * only once durable, so fsync/fdatasync keep their meaning; only the flushing guest task waits longer.
+	 * Per VM (POST /vm/<id>/web/defer {"on":true}, kept in the DO's meta table; on for the fastapi VM), or for every
+	 * VM with DISK_DEFER=1; a request's x-uk-defer: 1 / 0 forces it on / off (A/B). It widens Postgres's
+	 * synchronous_commit=off loss window by up to DEFER_MAX_MS (docs/fastapi/README.md "Durability").
+	 */
+	#httpInflight = 0;
+	#httpNoDefer = 0;
+	#httpForceDefer = 0;
+	#deferVm: boolean | undefined;
+	#deferOn(): boolean {
+		if (this.#deferVm === undefined) { this.#ensureRedisSnap(); this.#deferVm = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'diskdefer'").toArray().length > 0; }
+		return this.#deferVm || this.#httpForceDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER === "1";
+	}
+	/** This VM's deferred disk save on or off (see #httpInflight); takes effect at the next flush. */
+	async webDefer(on: boolean): Promise<Record<string, unknown>> {
+		this.#ensureRedisSnap();
+		const sql = this.ctx.storage.sql;
+		if (on) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('diskdefer', '1')");
+		else sql.exec("DELETE FROM meta WHERE k = 'diskdefer'");
+		this.#deferVm = on;
+		return { ok: true, defer: on };
+	}
+	#httpDone = 0;
+	#idleWaiters: Array<() => void> = [];
+	deferStats = { deferred: 0, waitMsTotal: 0, waitMsMax: 0, byIdle: 0, byCount: 0, byTimer: 0 };
+	#kickIdle(): void {
+		if (!this.#idleWaiters.length) return;
+		const ws = this.#idleWaiters;
+		this.#idleWaiters = [];
+		for (const w of ws) w();
+	}
+	/** Resolves when no guest HTTP request is in flight, after 2 more finish, or after DEFER_MAX_MS (default 100). */
+	#afterResponses(): Promise<void> | undefined {
+		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || !this.#deferOn()) return undefined;
+		const t0 = Date.now(), done0 = this.#httpDone, max = Number((this.env as { DEFER_MAX_MS?: string }).DEFER_MAX_MS) || 100;
+		this.deferStats.deferred++;
+		return new Promise<void>((resolve) => {
+			let fin = false;
+			const finish = (why: "byIdle" | "byCount" | "byTimer") => {
+				if (fin) return;
+				fin = true; clearTimeout(timer);
+				const ms = Date.now() - t0;
+				this.deferStats[why]++; this.deferStats.waitMsTotal += ms; this.deferStats.waitMsMax = Math.max(this.deferStats.waitMsMax, ms);
+				resolve();
+			};
+			const timer = setTimeout(() => finish("byTimer"), max);
+			const check = () => {
+				if (fin) return;
+				if (this.#httpInflight === 0) finish("byIdle");
+				else if (this.#httpDone - done0 >= 2) finish("byCount");
+				else this.#idleWaiters.push(check);
+			};
+			this.#idleWaiters.push(check);
+		});
+	}
 	#webLast = 0;
 	#webUnpulse: (() => void) | undefined;
 	#webStopping = false;
 	#webGate: Promise<void> = Promise.resolve();
 	#webFromSnap = false;
 	#hopMarks: HopMark[] = [];
+	#redisSess: { sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array>; hold: Uint8Array } | null = null;
+	#redisSessLock: Promise<void> = Promise.resolve();
+	/** Traced web requests (src/otel.ts), for GET /vm/<id>/web/traces. */
+	#webTraces: WebTrace[] = [];
+	#webOpen = new Map<string, WebTrace>();
+	/** Keep-alive connections to the web kernel's port 80 (src/guest-http.ts). */
+	#webPool: { vm: KernelInstance; pool: GuestHttpPool } | undefined;
 
 	#pulseOn(): void {
 		if (!this.#webUnpulse) this.#webUnpulse = ioPulse(this.ctx.storage);
@@ -858,6 +957,47 @@ export class VM extends DurableObject {
 	/** Keep the isolate scheduled and the guest clock moving while the web kernel is up. */
 	#armKeep(): void {
 		void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
+	}
+	/** When true (default), a 3 s guest /health keeps the HTTP bridge from idling out (4 s pool / 5 s uvicorn). */
+	#bridgeKeepOn = true;
+	#bridgeKeepTimer: ReturnType<typeof setTimeout> | undefined;
+	#bridgeKeepTouches = 0;
+	#bridgeKeepLastMs: number | null = null;
+	#armBridgeKeep(): void {
+		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
+		if (!this.#web || !this.#bridgeKeepOn) return;
+		this.#bridgeKeepTimer = setTimeout(() => { void this.#bridgeTouch(); }, BRIDGE_KEEP_MS);
+	}
+	#disarmBridgeKeep(): void {
+		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
+	}
+	#ensurePool(vm: KernelInstance): GuestHttpPool {
+		if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
+		return this.#webPool.pool;
+	}
+	/** Open or refresh the guest HTTP keep-alive connection. Does not bump #webLast (VM idle is unchanged). */
+	async #bridgeTouch(vm0?: KernelInstance): Promise<boolean> {
+		try {
+			const vm = vm0 ?? (this.#web ? await this.#web : undefined);
+			if (!vm) return false;
+			const t0 = performance.now();
+			const r = await this.#ensurePool(vm).request("GET", "/health", [["host", "127.0.0.1"], ["connection", "keep-alive"]], null);
+			await r.arrayBuffer().catch(() => {});
+			this.#bridgeKeepTouches++;
+			this.#bridgeKeepLastMs = Math.round((performance.now() - t0) * 1000) / 1000;
+			return r.ok;
+		} catch (e) {
+			console.log(`[web] bridge touch: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+			return false;
+		} finally {
+			this.#armBridgeKeep();
+		}
+	}
+	async webBridgeKeep(on: boolean): Promise<Record<string, unknown>> {
+		this.#bridgeKeepOn = on;
+		if (on) { this.#pulseOn(); this.#armBridgeKeep(); if (this.#web) void this.#bridgeTouch(); }
+		else this.#disarmBridgeKeep();
+		return { ok: true, on, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null };
 	}
 
 	async #withWebGate<T>(fn: () => Promise<T>): Promise<T> {
@@ -1191,7 +1331,12 @@ export class VM extends DurableObject {
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
 		mark("admitMs");
 		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
-		const telem = kp ? { telemetry: { period: kp, keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: 200000 } } : {};
+		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1, or per VM with POST
+		// /vm/<id>/web/telemetry (records only, no samples). Either way kotel's traces of requests that carry a
+		// traceparent also join the DO's own trace of them (src/otel.ts, docs/fastapi/otel/README.md).
+		const ko = kotelOn(this.env) || this.#webTelOn();
+		const otel = ko ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: (t: KotelTrace) => this.#kotelTrace(t, vmRef) }) } : {};
+		const telem = kp || ko ? { telemetry: { period: kp ?? (kotelOn(this.env) ? 100000 : 0), keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: kp ? 200000 : 1000, ...otel } } : {};
 		const snap = this.#loadRedisSnap();
 		if (this.#snapSkip) this.#webBootInfo.snapSkip = this.#snapSkip;
 		let vm: KernelInstance;
@@ -1271,6 +1416,10 @@ export class VM extends DurableObject {
 		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
 		this.#pulseOn();
 		this.#armKeep();
+		if (this.#bridgeKeepOn) {
+			this.#webPool = { vm: vm!, pool: new GuestHttpPool((port) => vm!.connect(port)) };
+			void this.#bridgeTouch(vm!); // eager CONNECT; pass vm so we do not await this.#web (this function is still running)
+		}
 		return vm!;
 	}
 
@@ -1309,6 +1458,9 @@ export class VM extends DurableObject {
 					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
 					await within(vm.sync(), 60000);
 				}
+				this.#disarmBridgeKeep();
+				this.#webPool?.pool.close();
+				this.#webPool = undefined;
 				this.#web = undefined;
 				this.#pulseOff();
 				vm.dispose({ code: 0, reason: why });
@@ -1322,7 +1474,7 @@ export class VM extends DurableObject {
 	async redisStatus(): Promise<Record<string, unknown>> {
 		const snap = this.#redisSnapMeta();
 		return {
-			web: !!this.#web, fromSnapshot: this.#webFromSnap, inflight: this.#webInflight,
+			web: !!this.#web, fromSnapshot: this.#webFromSnap, inflight: this.#webInflight, httpOrigin: this.httpOrigin,
 			idleMs: this.#webLast ? Date.now() - this.#webLast : null,
 			stopping: this.#webStopping, snapshot: snap,
 			boot: this.#webBootInfo, lastStopMode: this.#lastStopMode,
@@ -1332,7 +1484,25 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { on: this.#deferOn(), ...this.deferStats }, bridgeKeep: { on: this.#bridgeKeepOn, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+	}
+	#webTelOn(): boolean {
+		this.#ensureRedisSnap();
+		return this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'webtel'").toArray().length > 0;
+	}
+	/**
+	 * Guest kernel telemetry for this VM's web kernel on or off (docs/fastapi/otel/README.md). kwtel's ring exists only
+	 * if armed at boot: on stops the kernel and drops its RAM snapshot, so the next request boots cold with it; off
+	 * stops it (with a snapshot), and the next restore runs without records.
+	 */
+	async webTelemetry(on: boolean): Promise<Record<string, unknown>> {
+		this.#ensureRedisSnap();
+		const sql = this.ctx.storage.sql;
+		if (on) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('webtel', '1')");
+		else sql.exec("DELETE FROM meta WHERE k = 'webtel'");
+		const stopped = await this.#webStop(on ? "telemetry on" : "telemetry off");
+		if (on && stopped) this.#dropRedisSnap();
+		return { ok: stopped, telemetry: on, next: on ? "cold boot with kwtel" : "restore without kwtel" };
 	}
 	async redisStop(): Promise<Record<string, unknown>> {
 		const ok = await this.#webStop("stop");
@@ -1591,67 +1761,116 @@ export class VM extends DurableObject {
 	}
 
 	/** Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set. */
-	async redisCmd(args: string[], timeoutMs = 30_000): Promise<Record<string, unknown>> {
-		if (!Array.isArray(args) || !args.length || !args.every((a) => typeof a === "string")) {
-			return { ok: false, error: "args: non-empty string[]" };
+	async #redisReadOne(sess: { reader: ReadableStreamDefaultReader<Uint8Array>; hold: Uint8Array }, timeoutMs: number): Promise<unknown> {
+		const deadline = Date.now() + timeoutMs;
+		for (;;) {
+			const parsed = parseResp(sess.hold);
+			if (parsed) { sess.hold = new Uint8Array(parsed[1]); return parsed[0]; }
+			if (Date.now() >= deadline) throw new Error("redis reply timeout");
+			const left = deadline - Date.now();
+			const got = await Promise.race([
+				sess.reader.read(),
+				new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), Math.max(1, left))),
+			]);
+			if (got.done && !got.value) break;
+			if (got.value) {
+				const n = new Uint8Array(sess.hold.length + got.value.length);
+				n.set(sess.hold); n.set(got.value, sess.hold.length); sess.hold = n;
+			}
 		}
-		const t0 = Date.now();
+		throw new Error("redis reply timeout");
+	}
+
+	async #redisOpenSess(timeoutMs: number): Promise<{ sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array>; hold: Uint8Array }> {
 		const vm = await this.#ensureWeb();
 		const sock = await vm.connect(6379, { timeout: timeoutMs });
 		const reader = sock.readable.getReader();
 		const writer = sock.writable.getWriter();
-		const readOne = async (): Promise<unknown> => {
-			let buf = new Uint8Array(0);
-			const deadline = Date.now() + timeoutMs;
-			while (Date.now() < deadline) {
-				const parsed = parseResp(buf);
-				if (parsed) return parsed[0];
-				const left = deadline - Date.now();
-				const got = await Promise.race([
-					reader.read(),
-					new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), Math.max(1, left))),
-				]);
-				if (got.done && !got.value) break;
-				if (got.value) {
-					const n = new Uint8Array(buf.length + got.value.length);
-					n.set(buf); n.set(got.value, buf.length); buf = n;
-				}
+		const sess = { sock, reader, writer, hold: new Uint8Array(0) };
+		const pass = (this.env as Env).REDIS_REQUIREPASS;
+		if (pass) {
+			await writer.write(encodeResp(["AUTH", pass]));
+			const auth = await this.#redisReadOne(sess, timeoutMs);
+			if (auth !== "OK") {
+				await this.#redisCloseSess(sess);
+				throw new Error("AUTH failed");
 			}
-			throw new Error("redis reply timeout");
-		};
-		const tConn = Date.now();
-		try {
-			const pass = (this.env as Env).REDIS_REQUIREPASS;
-			const connectMs = tConn - t0;
-			let authMs = 0;
-			if (pass) {
-				await writer.write(encodeResp(["AUTH", pass]));
-				const auth = await readOne();
-				authMs = Date.now() - tConn;
-				if (auth !== "OK") return { ok: false, error: "AUTH failed", ms: Date.now() - t0, connectMs, authMs };
-			}
-			const tCmd = Date.now();
-			await writer.write(encodeResp(args));
-			const reply = await readOne();
-			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs, cmdMs: Date.now() - tCmd, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
-		} catch (e) {
-			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
-		} finally {
-			try { await writer.close(); } catch { /* ignore */ }
-			try { reader.releaseLock(); } catch { /* ignore */ }
-			try { await sock.close(); } catch { /* ignore */ }
 		}
+		return sess;
+	}
+
+	async #redisCloseSess(s: { sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array> } | null): Promise<void> {
+		if (!s) return;
+		try { await s.writer.close(); } catch { /* ignore */ }
+		try { s.reader.releaseLock(); } catch { /* ignore */ }
+		try { await s.sock.close(); } catch { /* ignore */ }
 	}
 
 	/**
-	 * In-DO keepalive (and optional new-connection) Redis loop. No Spectrum.
-	 * Measures the vm.connect(6379) pump only. Never returns the password.
+	 * Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set.
+	 * reuse (default true): keep the guest socket and AUTH for the next command.
+	 * A failed session is dropped and retried once on a fresh connection.
 	 */
+	async redisCmd(args: string[], timeoutMs = 30_000, reuse = true): Promise<Record<string, unknown>> {
+		if (!Array.isArray(args) || !args.length || !args.every((a) => typeof a === "string")) {
+			return { ok: false, error: "args: non-empty string[]" };
+		}
+		const t0 = Date.now();
+		let unlock!: () => void;
+		const prev = this.#redisSessLock;
+		this.#redisSessLock = new Promise<void>((r) => { unlock = r; });
+		await prev;
+		const run = async (fresh: boolean): Promise<Record<string, unknown>> => {
+			const tConn = Date.now();
+			if (fresh || !this.#redisSess) {
+				await this.#redisCloseSess(this.#redisSess);
+				this.#redisSess = null;
+				this.#redisSess = await this.#redisOpenSess(timeoutMs);
+			}
+			const connectMs = Date.now() - tConn;
+			const sess = this.#redisSess!;
+			const tCmd = Date.now();
+			await sess.writer.write(encodeResp(args));
+			const reply = await this.#redisReadOne(sess, timeoutMs);
+			if (!reuse) {
+				await this.#redisCloseSess(sess);
+				this.#redisSess = null;
+			}
+			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs: 0, cmdMs: Date.now() - tCmd, reused: !fresh, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+		};
+		try {
+			const vm = await this.#ensureWeb();
+			void vm;
+			this.#webLast = Date.now();
+			this.#pulseOn();
+			this.#armKeep();
+			try {
+				return await run(!reuse || !this.#redisSess);
+			} catch (e) {
+				await this.#redisCloseSess(this.#redisSess);
+				this.#redisSess = null;
+				if (!reuse) {
+					return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+				}
+				try {
+					return await run(true);
+				} catch (e2) {
+					await this.#redisCloseSess(this.#redisSess);
+					this.#redisSess = null;
+					return { ok: false, error: String((e2 as Error)?.message ?? e2).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+				}
+			}
+		} finally {
+			unlock();
+		}
+	}
+
+	
 	async redisBench(opts: { n?: number; pipeline?: number; reuse?: boolean; cmd?: string } = {}): Promise<Record<string, unknown>> {
 		const n = Math.max(1, Math.min(20_000, Math.floor(Number(opts.n) || 1000)));
 		const pipeline = Math.max(1, Math.min(64, Math.floor(Number(opts.pipeline) || 1)));
 		const reuse = opts.reuse !== false;
-		const cmd = opts.cmd === "GET" ? "GET" : "SET";
+		const cmd = opts.cmd === "GET" ? "GET" : opts.cmd === "PING" ? "PING" : "SET";
 		const t0 = Date.now();
 		const vm = await this.#ensureWeb();
 		this.#webLast = Date.now();
@@ -1713,7 +1932,7 @@ export class VM extends DurableObject {
 				const { reader, writer } = session!;
 				for (let k = 0; k < batch; k++) {
 					const key = `b:${i + k}`;
-					await writer.write(cmd === "GET" ? encodeResp(["GET", key]) : encodeResp(["SET", key, "1"]));
+					await writer.write(cmd === "PING" ? encodeResp(["PING"]) : cmd === "GET" ? encodeResp(["GET", key]) : encodeResp(["SET", key, "1"]));
 				}
 				for (let k = 0; k < batch; k++) await readOne(reader, 30_000);
 				times.push(performance.now() - t);
@@ -1744,8 +1963,11 @@ export class VM extends DurableObject {
 		if (this.#running || this.#jobs.running()) return new Response("busy: a run or job is using this vm\n", { status: 409 });
 		const cl = req.headers.get("content-length");
 		if (cl !== null && !(Number(cl) <= HTTP_BODY_MAX)) return new Response("request body too large\n", { status: 413 });
+		const tr = beginTrace(req, path);
+		if (tr && req.headers.get("x-uk-public") === "1") tr.public = true;
 		let vm: KernelInstance;
-		try { vm = await this.#ensureWeb(); } catch (e) {
+		try { vm = await this.#ensureWeb(); mark(tr, "ensured"); } catch (e) {
+			if (tr) { tr.error = `ensureWeb: ${String((e as Error)?.message ?? e).slice(0, 180)}`; endTrace(tr, undefined, this.#webDone); finishTrace(tr); }
 			if (e instanceof IsolateBusy) return new Response(`${e.message}\n`, { status: 503, headers: { "retry-after": "10" } });
 			return new Response(`guest boot failed: ${(e as Error).message ?? e}\n`, { status: 502 });
 		}
@@ -1770,26 +1992,87 @@ export class VM extends DurableObject {
 		this.#webLast = Date.now();
 		this.#pulseOn();
 		this.#armKeep();
+		this.#armBridgeKeep();
 		this.#webInflight++;
+		this.httpOrigin++;
+		const dh = req.headers.get("x-uk-defer"), noDefer = dh === "0", forceDefer = dh === "1";
+		this.#httpInflight++;
+		if (noDefer) this.#httpNoDefer++;
+		if (forceDefer) this.#httpForceDefer++;
 		let ended = false;
-		const end = () => { if (ended) return; ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); };
+		const end = (err?: unknown) => {
+			if (ended) return;
+			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); this.#armBridgeKeep();
+			this.#httpInflight--;
+			if (noDefer) this.#httpNoDefer--;
+			if (forceDefer) this.#httpForceDefer--;
+			this.#httpDone++;
+			this.#kickIdle();
+			if (tr) {
+				if (err) tr.error = String((err as Error)?.message ?? err).slice(0, 200);
+				this.#webOpen.set(tr.traceId, tr);
+				endTrace(tr, vm, this.#webDone);
+			}
+		};
 		try {
-			const r = await vm.fetch(`http://localhost${path}${url.search}`, { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+			const target = `${path}${url.search}`;
+			if (tr && (this.env as { TRACE_GUEST?: string }).TRACE_GUEST !== "0") h.set("traceparent", guestTraceparent(tr));
+			const pooled = !(body instanceof ReadableStream) && req.headers.get("x-uk-pool") !== "0" && (this.env as { WEB_POOL?: string }).WEB_POOL !== "0";
+			let r: Response;
+			if (pooled) {
+				const pool = this.#ensurePool(vm);
+				const hs: [string, string][] = [];
+				for (const [k, v] of h) if (!k.startsWith("x-uk-")) hs.push([k, v]);
+				if (!h.has("accept-encoding")) hs.push(["accept-encoding", "identity"]);
+				const pr = await within(pool.request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
+				if (!pr) throw new DOMException("guest http timed out", "TimeoutError");
+				r = pr;
+			} else {
+				for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
+				const init = { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) } as const;
+				// Traced: the same fetchOver as vm.fetch(), with the bridge's steps marked.
+				r = tr ? await fetchOver(async (port, o) => {
+					mark(tr, "connect");
+					const s = await vm.connect(port, o);
+					mark(tr, "connected");
+					const w = s.writable.getWriter();
+					let reads = 0;
+					return {
+						readable: s.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { if (!reads++) mark(tr, "read0", { bytes: c.byteLength }); ctl.enqueue(c); } })),
+						writable: new WritableStream<Uint8Array>({ write: async (c) => { mark(tr, "write", { bytes: c.byteLength }); await w.write(c); mark(tr, "written"); }, close: () => w.close(), abort: (e) => w.abort(e) }),
+					};
+				}, `http://localhost${target}`, init) : await vm.fetch(`http://localhost${target}`, init);
+				mark(tr, "head", { status: r.status });
+			}
+			if (tr) { const gs = r.headers.get("x-uk-spans"); if (gs) { try { tr.guest = JSON.parse(gs); } catch { tr.guest = gs; } } tr.status = r.status; }
 			const out = new Headers();
 			const rconn = (r.headers.get("connection") ?? "").toLowerCase().split(",").map((x) => x.trim());
-			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie") out.append(k, v);
+			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie" && k !== "x-uk-spans") out.append(k, v);
 			for (const c of r.headers.getSetCookie?.() ?? []) out.append("set-cookie", c);
 			const loc = r.headers.get("location");
 			if (loc?.startsWith("/") && !loc.startsWith("//")) out.set("location", prefix + loc);
 			if (!r.body) { end(); return new Response(null, { status: r.status, headers: out }); }
+			// The request ends when its body is through, fails, or the client cancels it (a TransformStream's flush never
+			// runs on cancel: such a request stayed "in flight" for good, so admin stop said busy and the DO never idled).
 			let n = 0;
-			const capped = r.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-				transform(c, ctl) { n += c.length; if (n > HTTP_RESP_MAX) { ctl.error(new Error("response too large")); end(); } else ctl.enqueue(c); },
-				flush() { end(); },
-			}));
+			const rd = r.body.getReader();
+			const capped = new ReadableStream<Uint8Array>({
+				async pull(ctl) {
+					try {
+						const got = await within(rd.read(), HTTP_TIMEOUT_MS);
+						if (!got) throw new DOMException("guest http body timed out", "TimeoutError");
+						const { done, value } = got;
+						if (done) { end(); ctl.close(); return; }
+						n += value.length;
+						if (n > HTTP_RESP_MAX) { end(); ctl.error(new Error("response too large")); rd.cancel().catch(() => {}); return; }
+						ctl.enqueue(value);
+					} catch (e) { end(e); ctl.error(e); rd.cancel().catch(() => {}); }
+				},
+				cancel(reason) { end(new Error("client cancelled")); return rd.cancel(reason).catch(() => {}); },
+			});
 			return new Response(capped, { status: r.status, headers: out });
 		} catch (e) {
-			end();
+			end(e);
 			const timeout = (e as Error).name === "TimeoutError";
 			return new Response(`guest http ${timeout ? "timed out" : `failed: ${(e as Error).message ?? e}`}\n`, { status: timeout ? 504 : 502 });
 		}
@@ -1802,6 +2085,114 @@ export class VM extends DurableObject {
 	 * Local listen ports 16379/16380 map to guest 6379 on the per-tenant VM.
 	 * Production TCP uses guest requirepass.
 	 */
+	/** Traced web requests so far (and forget them), with the keep-alive pool's counters. */
+	webTraces(): { traces: WebTrace[]; pool: GuestHttpPool["stats"] | null } { return { traces: this.#webTraces.splice(0), pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }; }
+	/** kotel's trace of a guest request (its onTrace): onto the DO's trace of the same request, if there is one. */
+	#kotelTrace(t: KotelTrace, vm: KernelInstance | undefined): void {
+		const tr = this.#webOpen.get(t.traceId) ?? this.#webTraces.findLast((x) => x.traceId === t.traceId);
+		if (tr && vm) tr.kotel = kotelSpans(t, vm, tr.bridge);
+		const pt = this.#pubRecent.get(t.traceId);
+		if (pt && vm && !this.#webOpen.has(t.traceId)) { pt.kotel = kotelSpans(t, vm, pt.bridge); this.#pubQueue(pt); }
+	}
+
+	/** A finished trace: out of the open ones, into the ring GET /vm/<id>/web/traces reads. */
+	#webDone = (t: WebTrace): void => {
+		this.#webOpen.delete(t.traceId);
+		this.#webTraces.push(t);
+		if (this.#webTraces.length > 300) this.#webTraces.splice(0, this.#webTraces.length - 300);
+		if (t.public) this.#pubQueue(t);
+	};
+
+	// Public traces (src/trace-page.ts): sanitized records in a SQLite ring of PUB_TRACES rows, written when no guest
+	// HTTP request is in flight (a write before a response holds it at the output gate) or once PUB_BATCH are waiting.
+	static readonly PUB_TRACES = 500;
+	static readonly PUB_BATCH = 32;
+	#pubPending = new Map<string, PubTrace>();
+	#pubRecent = new Map<string, WebTrace>();
+	#pubWaiting = false;
+	/** Python's clock bracket per guest pid: D in [lo, hi] (guest CLOCK_MONOTONIC ms + D = DO ms). */
+	#pyClock = { pid: -1, lo: -Infinity, hi: Infinity };
+	#pubQueue(t: WebTrace): void {
+		const g = (typeof t.guest === "object" && t.guest ? t.guest : {}) as { pid?: number; spans?: [string, number, number][] };
+		const a = g.spans?.find((x) => x[0].startsWith("asgi"));
+		const M: Record<string, number> = {};
+		for (const m of t.marks) M[m[0]] = m[2];
+		if (a && M.written !== undefined && M.read0 !== undefined) {
+			const lo = M.written - a[1] / 1e6, hi = M.read0 - a[2] / 1e6;
+			const c = this.#pyClock;
+			if (c.pid !== g.pid || Math.max(c.lo, lo) > Math.min(c.hi, hi)) { c.pid = g.pid ?? -1; c.lo = lo; c.hi = hi; }
+			else { c.lo = Math.max(c.lo, lo); c.hi = Math.min(c.hi, hi); }
+		}
+		const c = this.#pyClock, okD = Number.isFinite(c.lo) && Number.isFinite(c.hi) && c.pid === (g.pid ?? -2);
+		this.#pubPending.set(t.traceId, pubTrace(t, okD ? (c.lo + c.hi) / 2 : undefined, okD ? (c.hi - c.lo) / 2 : undefined));
+		this.#pubRecent.set(t.traceId, t);
+		if (this.#pubRecent.size > 64) this.#pubRecent.delete(this.#pubRecent.keys().next().value!);
+		this.#pubFlushSoon();
+	}
+	#pubFlushSoon(): void {
+		if (this.#httpInflight === 0 || this.#pubPending.size >= VM.PUB_BATCH) { this.#pubFlush(); return; }
+		if (this.#pubWaiting) return;
+		this.#pubWaiting = true;
+		const check = () => { if (this.#httpInflight === 0 || this.#pubPending.size >= VM.PUB_BATCH) { this.#pubWaiting = false; this.#pubFlush(); } else this.#idleWaiters.push(check); };
+		this.#idleWaiters.push(check);
+	}
+	#pubFlush(): void {
+		if (!this.#pubPending.size) return;
+		const sql = this.ctx.storage.sql, rows = [...this.#pubPending.values()];
+		this.#pubPending.clear();
+		try {
+			this.ctx.storage.transactionSync(() => {
+				sql.exec("CREATE TABLE IF NOT EXISTS pub_traces (seq INTEGER PRIMARY KEY AUTOINCREMENT, trace_id TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, j TEXT NOT NULL)");
+				for (const r of rows) sql.exec("INSERT INTO pub_traces (trace_id, at, j) VALUES (?, ?, ?) ON CONFLICT(trace_id) DO UPDATE SET j = excluded.j", r.traceId, Math.round(r.at), JSON.stringify(r));
+				sql.exec("DELETE FROM pub_traces WHERE seq <= (SELECT MAX(seq) FROM pub_traces) - ?", VM.PUB_TRACES);
+			});
+		} catch (e) { console.log(`[traces] store failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`); }
+	}
+	/** GET /vm/<id>/traces[/<traceId>]: the public trace pages (HTML). */
+	async webTracePage(traceId: string | null, base: string, live: boolean, vmName: string): Promise<{ status: number; html: string }> {
+		const sql = this.ctx.storage.sql;
+		const has = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pub_traces'").toArray().length > 0;
+		const parse = (j: unknown) => { try { return JSON.parse(String(j)) as PubTrace; } catch { return null; } };
+		if (traceId) {
+			const t = this.#pubPending.get(traceId) ?? (has ? parse(sql.exec("SELECT j FROM pub_traces WHERE trace_id = ?", traceId).toArray()[0]?.j) : null);
+			if (!t) return { status: 404, html: `<!doctype html><meta charset=utf-8><p>No such trace (the ring keeps the last ${VM.PUB_TRACES}). <a href="${base}">Recent traces</a></p>` };
+			return { status: 200, html: tracePage(vmName, t, base) };
+		}
+		const stored = has ? sql.exec("SELECT j FROM pub_traces ORDER BY seq DESC LIMIT 20").toArray().map((r) => parse(r.j)).filter((x): x is PubTrace => !!x) : [];
+		const pend = [...this.#pubPending.values()].reverse();
+		const seen = new Set<string>();
+		const all = [...pend, ...stored].filter((t) => !seen.has(t.traceId) && !!seen.add(t.traceId)).sort((a, b) => b.at - a.at).slice(0, 20);
+		return { status: 200, html: listPage(vmName, all, base, live) };
+	}
+
+	/** A trivial call, for the Worker's round trip to this object. */
+	async webPing(): Promise<{ t: number }> { return { t: Date.now() }; }
+	#doPlace: { colo: string; loc: string; fl?: string } | undefined;
+	/**
+	 * This object's colo (a fetch of /cdn-cgi/trace from inside the DO) and a timestamp the Worker
+	 * can subtract to measure the Worker <-> DO round trip.
+	 */
+	async webWhere(): Promise<{ t: number; colo: string; loc: string; fl?: string }> {
+		if (!this.#doPlace) {
+			try {
+				const text = await (await fetch("https://www.cloudflare.com/cdn-cgi/trace")).text();
+				const get = (k: string) => text.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1]?.trim() || "?";
+				this.#doPlace = { colo: get("colo"), loc: get("loc"), fl: get("fl") };
+			} catch (e) {
+				this.#doPlace = { colo: "?", loc: "?" };
+				console.log(`[web] where failed: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+			}
+		}
+		return { t: Date.now(), ...this.#doPlace };
+	}
+	/** The Worker's own times for a traced request (it reports them once the response body is through). */
+	webTraceWorker(traceId: string, w: { start: number; head: number; end: number; pingMs?: number; colo?: string }): void {
+		const t = this.#webOpen.get(traceId) ?? this.#webTraces.findLast((x) => x.traceId === traceId);
+		if (!t) return;
+		t.worker = w;
+		finishTrace(t);
+	}
+
 	tcpHopReset(): void { this.#hopMarks.length = 0; }
 	tcpHopStats(): { marks: HopMark[] } { return { marks: this.#hopMarks.slice() }; }
 
@@ -1812,11 +2203,14 @@ export class VM extends DurableObject {
 	 * replaces pipeTo(stub.connect()), which cost ~10 ms Worker↔DO RTT
 	 * per request-reply (hop-bench: in-DO stages 0 ms, worker_rtt p50 10 ms).
 	 */
-	async redisPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
-		return this.#pumpGuest(6379, readable, writable);
+	/** Empty DO method: Worker-clock RTT of a trivial RPC (no guest, no Redis). */
+	async redisTick(): Promise<void> { /* hop floor */ }
+
+	async redisPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>, hop = false): Promise<void> {
+		return this.#pumpGuest(6379, readable, writable, hop);
 	}
 
-	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>, hop = false): Promise<void> {
 		if (this.#running || this.#jobs.running()) {
 			throw new Error("busy: a run or job is using this vm");
 		}
@@ -1832,10 +2226,17 @@ export class VM extends DurableObject {
 			guest = await vm.connect(port, { timeout: 30_000 });
 			console.log(`[tcp] pump guest :${port} opened in ${Date.now() - tConnect}ms inflight=${this.#webInflight} fromSnap=${this.#webFromSnap}`);
 			this.#hopMarks = [];
-			await Promise.all([
-				hopTap(readable, this.#hopMarks, "d_from_w").pipeTo(hopSink(guest.writable, this.#hopMarks, "d_to_g")),
-				hopTap(guest.readable, this.#hopMarks, "g_from_g").pipeTo(hopSink(writable, this.#hopMarks, "d_to_w")),
-			]);
+			if (hop) {
+				await Promise.all([
+					hopTap(readable, this.#hopMarks, "d_from_w").pipeTo(hopSink(guest.writable, this.#hopMarks, "d_to_g")),
+					hopTap(guest.readable, this.#hopMarks, "g_from_g").pipeTo(hopSink(writable, this.#hopMarks, "d_to_w")),
+				]);
+			} else {
+				await Promise.all([
+					readable.pipeTo(guest.writable),
+					guest.readable.pipeTo(writable),
+				]);
+			}
 			console.log(`[tcp] pump pipes done in ${Date.now() - tConnect}ms`);
 		} catch (e) {
 			console.log(`[tcp] pump error after ${Date.now() - tConnect}ms: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
@@ -1889,7 +2290,8 @@ export class VM extends DurableObject {
 			return Response.json({ rc: res.exitCode, out: (res.stdout + res.stderr).slice(0, EXEC_MAX) });
 		}
 		// LOCAL only (KOTEL_LOCAL=1): /vm/<id>/kotel?path=/x — one guest HTTP GET bracketed by kwtel; returns the
-		// kwtel log (base64) and the raw_copy_from_user payloads captured during it (scripts/patch-kwtel-copy.mjs).
+		// kwtel log (base64). With KOTEL=1 on a kwtel v2 kernel the log carries DATA records: the first
+		// KOTEL_DATA_CAP bytes of every socket read and write (scripts/decode-kotel.mjs reassembles the SQL).
 		// /vm/<id>/kotel-verify?path=/x — the same GET, with MariaDB general_log + STATUS (+ InnoDB) taken on
 		// a separate root admin connection immediately before and after (sql_log_off=1 so admin is not logged).
 		const ko = /^\/vm\/([A-Za-z0-9_-]{1,64})\/kotel(-verify)?$/.exec(url.pathname);
@@ -1897,7 +2299,7 @@ export class VM extends DurableObject {
 			const path = url.searchParams.get("path") ?? "/";
 			const boot = (this.#web ??= this.#webBoot());
 			const vm = await boot;
-			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; clear(): void; log(): Uint8Array[]; stats(): unknown; copies: { ts: number; n: number; ret: number; bytes: Uint8Array; truncated: boolean }[]; copiesDropped: number } | null } }).kernel?.telemetry;
+			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; clear(): void; log(): Uint8Array[]; stats(): unknown } | null } }).kernel?.telemetry;
 			if (!t) return new Response("no telemetry (KPROF_PERIOD unset?)\n", { status: 409 });
 			const verify = !!ko[2];
 			const sh = (c: string, ms = 30000) => within(vm.exec("/bin/sh", ["-c", c], { maxBuffer: EXEC_MAX }), ms);
@@ -1923,13 +2325,11 @@ SHOW GLOBAL STATUS LIKE 'Innodb%';
 			const wallMs = Date.now() - t0;
 			await new Promise((res) => setTimeout(res, 50));
 			t.drain();
-			// Snapshot the kwtel log and copy payloads NOW, before post-SQL admin work
+			// Snapshot the kwtel log NOW, before post-SQL admin work
 			// (those run on the same kernel and would otherwise append to this window).
 			const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 			const logParts = t.log(); const nLog = logParts.reduce((a, x) => a + x.length, 0); const log = new Uint8Array(nLog); let o = 0; for (const x of logParts) { log.set(x, o); o += x.length; }
-			const copiesSnap = t.copies.map((c) => ({ ts: c.ts, n: c.n, ret: c.ret, truncated: c.truncated, b: b64(c.bytes) }));
 			const statsSnap = t.stats();
-			const droppedSnap = t.copiesDropped;
 			let post: { rc: number; out: string; os?: string } | undefined;
 			if (verify) {
 				const rpost = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
@@ -1954,8 +2354,8 @@ SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM
 				const rpos2 = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; true");
 				if (post) post.os = rpos2 ? (rpos2.stdout + rpos2.stderr).slice(0, 8000) : "os timed out";
 			}
-			return Response.json({ status: r.status, wallMs, bodyBytes: body.length, bodyHead: new TextDecoder().decode(body.subarray(0, 400)), stats: statsSnap, copiesDropped: droppedSnap,
-				log: b64(log), copies: copiesSnap,
+			return Response.json({ status: r.status, wallMs, bodyBytes: body.length, bodyHead: new TextDecoder().decode(body.subarray(0, 400)), stats: statsSnap,
+				log: b64(log),
 				...(verify ? { verify: true, pre, post } : {}) });
 		}
 		if (/^\/vm\/[A-Za-z0-9_-]{1,64}\/web\/exec$/.test(url.pathname)) return this.#webExec(req);
@@ -2080,6 +2480,158 @@ async function viewKey(token: string, what: string): Promise<string> {
 	return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(what)))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * A traced /vm/<id>/http request (src/otel.ts): the Worker's span is the parent of the DO's. Its arrival, response
+ * head and response end (Date.now()) go to the DO once the body is through (webTraceWorker).
+ */
+/**
+ * POST /vm/<id>/web/bench {kind: health|get|post, c, n, headers}: n requests at concurrency c from this Worker to the
+ * VM's /http (the same stub.fetch the /http route does, no client network in the numbers), timed on the Worker's
+ * clock (it advances at each response): p50/p90 to the end of the body, and req/s over the whole run (docs/fastapi/
+ * README.md "Speed"). Admin only (the /web routes need the bearer).
+ */
+/**
+ * Worker-clock A/B of request collapsing: n GET requests at concurrency c, all for the same URL,
+ * through PublicFastApi (Workers Caching in front). collapse=false sets cache: "no-store" so each
+ * request is its own origin fetch. Reports DO origin hits (httpOrigin delta) vs requests.
+ */
+async function collapseBench(ctx: ExecutionContext, stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; collapse?: boolean; workerColo?: string }): Promise<Record<string, unknown>> {
+	const kind = b.kind === "get" ? "get" : "health";
+	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 8))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 64)));
+	const collapse = b.collapse !== false;
+	const path = kind === "get" ? "/items/1" : "/health";
+	const u = `https://bench/vm/${vm}/http${path}`;
+	const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
+	const originOf = async () => { const s = await stub.webStats() as { httpOrigin?: number }; return Number(s.httpOrigin ?? 0); };
+	const one = async (): Promise<[number, number, string, string]> => {
+		const t0 = Date.now();
+		const r = await api.fetch(new Request(u, { method: "GET", ...(collapse ? {} : { cache: "no-store" }) }));
+		await r.arrayBuffer();
+		return [r.status, Date.now() - t0, r.headers.get("x-cache") ?? "", r.headers.get("cf-cache-status") ?? ""];
+	};
+	for (let i = 0; i < c; i++) await one(); // warm (and, if collapse, leave a stale max-age=0 entry)
+	await new Promise((r) => setTimeout(r, 20)); // let the stale fill expire so the timed run starts clean
+	const origin0 = await originOf();
+	const res: Array<[number, number, string, string]> = [];
+	let next = 0;
+	const t0 = Date.now();
+	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { next++; res.push(await one()); } }));
+	const wall = Date.now() - t0;
+	const originHits = await originOf() - origin0;
+	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
+	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
+	const codes: Record<string, number> = {};
+	const xcache: Record<string, number> = {};
+	const cfst: Record<string, number> = {};
+	for (const [st, , xc, cf] of res) {
+		codes[st] = (codes[st] ?? 0) + 1;
+		xcache[xc || "(none)"] = (xcache[xc || "(none)"] ?? 0) + 1;
+		cfst[cf || "(none)"] = (cfst[cf || "(none)"] ?? 0) + 1;
+	}
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	return { case: kind, c, n, sameUrl: true, collapse, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), originHits, originPerReq: +(originHits / n).toFixed(3), xcache, cfCacheStatus: cfst, workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc };
+}
+
+
+/**
+ * Worker-clock after-idle A/B: n GETs of one URL, each preceded by idleMs of sleep
+ * (default 5200, above the 4 s guest-pool / 5 s uvicorn idle). Reports p50 and the
+ * DO pool's connect vs reuse counters. Does not go through Workers Caching (stub.fetch).
+ */
+async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; n?: number; idleMs?: number; workerColo?: string }): Promise<Record<string, unknown>> {
+	const kind = b.kind === "get" ? "get" : "health";
+	const n = Math.max(1, Math.min(20, Math.floor(Number(b.n) || 6)));
+	const idleMs = Math.max(0, Math.min(15_000, Math.floor(Number(b.idleMs) || 5200)));
+	const path = kind === "get" ? "/items/1" : "/health";
+	const u = `https://bench/vm/${vm}/http${path}`;
+	const stats0 = await stub.webStats() as { bridgeKeep?: { pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
+	const one = async (): Promise<[number, number]> => {
+		const t0 = Date.now();
+		const r = await stub.fetch(new Request(u, { method: "GET" }));
+		await r.arrayBuffer();
+		return [r.status, Date.now() - t0];
+	};
+	await one(); // warm, so the first timed request is after a real idle, not a boot
+	const res: Array<[number, number]> = [];
+	const t0 = Date.now();
+	for (let i = 0; i < n; i++) {
+		await new Promise((r) => setTimeout(r, idleMs));
+		res.push(await one());
+	}
+	const wall = Date.now() - t0;
+	const ms = res.map((r) => r[1]).sort((a, b) => a - b);
+	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
+	const codes: Record<string, number> = {};
+	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
+	const stats1 = await stub.webStats() as { bridgeKeep?: { on?: boolean; touches?: number; lastMs?: number; pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
+	const p0 = stats0.bridgeKeep?.pool ?? {}, p1 = stats1.bridgeKeep?.pool ?? {};
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	return {
+		case: kind, c: 1, n, idleMs, codes,
+		p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99),
+		wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1),
+		opened: (p1.opened ?? 0) - (p0.opened ?? 0),
+		reused: (p1.reused ?? 0) - (p0.reused ?? 0),
+		retried: (p1.retried ?? 0) - (p0.retried ?? 0),
+		closedIdle: (p1.closedIdle ?? 0) - (p0.closedIdle ?? 0),
+		bridgeKeep: stats1.bridgeKeep?.on ?? null,
+		workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc,
+	};
+}
+
+async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
+	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
+	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
+	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^(x-bench-arm|x-uk-defer)$/i.test(k) && typeof v === "string"));
+	const one = async (i: number): Promise<[number, number]> => {
+		const u = `https://bench/vm/${vm}/http/${kind === "health" ? "health" : kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "items"}`;
+		const init: RequestInit = kind === "post" ? { method: "POST", headers: { ...extra, "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : { headers: extra };
+		const t0 = Date.now();
+		const r = await stub.fetch(new Request(u, init));
+		await r.arrayBuffer();
+		return [r.status, Date.now() - t0];
+	};
+	for (let i = 0; i < c; i++) await one(-1 - i); // warm the keep-alive connections
+	const res: Array<[number, number]> = [];
+	let next = 0;
+	const t0 = Date.now();
+	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { const i = next++; res.push(await one(i)); } }));
+	const wall = Date.now() - t0;
+	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
+	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
+	const codes: Record<string, number> = {};
+	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
+	const tPing = Date.now();
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	const pingMs = Date.now() - tPing;
+	return { case: kind, c, n, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc, pingMs };
+}
+
+async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext, o: { ping?: boolean; publicBase?: string; report?: boolean } = {}): Promise<Response> {
+	// The Worker <-> DO round trip on its own, just before (a trivial RPC; at c=1 the object is idle then): in production
+	// the DO's clock stands still while it computes, so only the Worker can time the DO, and this splits that time.
+	// Not for public requests (always traced): there it would add a round trip to every request.
+	let pingMs: number | undefined;
+	if (o.ping !== false) { const q0 = Date.now(); await stub.webPing().catch(() => null); pingMs = Date.now() - q0; }
+	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? req.headers.get("x-uk-colo") ?? "?");
+	const start = Date.now();
+	const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$/.exec((req.headers.get("traceparent") ?? "").trim().toLowerCase());
+	const traceId = m?.[1] ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const span = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const th = new Headers(req.headers);
+	th.set("traceparent", `00-${traceId}-${span}-01`);
+	th.set("x-uk-w0", String(start));
+	if (o.publicBase) th.set("x-uk-public", "1");
+	const r = await stub.fetch(new Request(req, { headers: th }));
+	const head = Date.now();
+	const out = new Headers(r.headers);
+	if (o.publicBase) out.set("x-trace-url", `${o.publicBase}/${traceId}`);
+	else out.set("x-uk-trace", `${traceId},${span},${start},${head}`);
+	const report = () => o.report === false ? undefined : ctx.waitUntil(stub.webTraceWorker(traceId, { start, head, end: Date.now(), pingMs, colo }).catch(() => {}));
+	if (!r.body) { report(); return new Response(null, { status: r.status, headers: out }); }
+	return new Response(r.body.pipeThrough(new TransformStream({ flush: report })), { status: r.status, headers: out });
+}
+
 /** The view key of /vm/<id>/http/: HMAC-SHA256(RUN_TOKEN, "http:<id>"), 16 bytes hex (as the CI platform's view keys). */
 async function httpKey(token: string, id: string): Promise<string> {
 	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -2133,12 +2685,278 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 	return (env.REDIS_VM && /^[A-Za-z0-9_-]{1,64}$/.test(env.REDIS_VM)) ? env.REDIS_VM : "redis96";
 }
 
-interface Env { VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
+
+/** Placement for VMs that should not inherit the first caller's colo (docs/fastapi/README.md "Nearby DO").
+ * A hint is only honoured on the first get() of that object; later gets may omit it, but we always pass it. */
+const VM_HINTS: Readonly<Record<string, DurableObjectLocationHint>> = { "fastapi-enam": "enam" };
+function vmOf(ns: DurableObjectNamespace<VM>, id: string | undefined): DurableObjectStub<VM> {
+	if (!id) throw new Error("no vm id");
+	const hint = VM_HINTS[id];
+	return ns.get(ns.idFromName(`run-${id}`), hint ? { locationHint: hint } : undefined);
+}
+
+/**
+ * Public (no bearer, no cookie) routes of /vm/<id>/http/, per VM id: an explicit allowlist, not an auth bypass.
+ * Everything else (other VMs, other paths and methods, /vm/<id>/web, /run, /job, Redis) still needs RUN_TOKEN.
+ */
+interface PublicRoute { method: "GET" | "HEAD" | "POST"; path: RegExp }
+interface PublicHttpPolicy { routes: readonly PublicRoute[]; bodyMax: number }
+const GET_HEAD = (path: RegExp): PublicRoute[] => [{ method: "GET", path }, { method: "HEAD", path }];
+const FASTAPI_PUBLIC: PublicHttpPolicy = {
+	// The FastAPI demo (guest/fastapi/app.py): index, health, items, Swagger UI and its OpenAPI document. Not /_sys.
+	bodyMax: 4096,
+	routes: [
+		...GET_HEAD(/^\/$/), ...GET_HEAD(/^\/health$/), ...GET_HEAD(/^\/items$/), ...GET_HEAD(/^\/items\/[0-9]{1,18}$/),
+		...GET_HEAD(/^\/docs$/), ...GET_HEAD(/^\/redoc$/), ...GET_HEAD(/^\/openapi\.json$/),
+		{ method: "POST", path: /^\/items$/ },
+	],
+};
+/** Public VMs: fastapi is the original (its DO lives near IAD); fastapi-enam is a point-in-time copy
+ * of that disk, first created with locationHint "enam". They do not share or replicate Postgres. */
+const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
+	fastapi: FASTAPI_PUBLIC,
+	"fastapi-enam": FASTAPI_PUBLIC,
+};
+
+/**
+ * Public GET/HEAD paths whose concurrent identical requests may collapse (Workers Caching, max-age=0).
+ * /items includes ?limit=; the cache key is the full URL, so each limit is its own key.
+ */
+function publicCachePath(path: string): boolean {
+	return path === "/health" || path === "/docs" || path === "/openapi.json" || path === "/items" || /^\/items\/[0-9]{1,18}$/.test(path);
+}
+
+/**
+ * An unauthenticated /vm/<vm>/http<path> request: the request to forward (credentials, cookies and tracing headers
+ * dropped) if PUBLIC_HTTP allows it, else the answer (401 not allowed, 413/411 body, 429 rate limited).
+ */
+async function publicHttp(req: Request, env: Env, vm: string, path: string): Promise<Request | Response> {
+	const pol = Object.hasOwn(PUBLIC_HTTP, vm) ? PUBLIC_HTTP[vm] : undefined;
+	if (!pol || !pol.routes.some((r) => r.method === req.method && r.path.test(path))) return new Response("unauthorized\n", { status: 401 });
+	const ip = req.headers.get("cf-connecting-ip") ?? "local";
+	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+	const h = new Headers(req.headers);
+	for (const k of ["authorization", "cookie", "traceparent", "tracestate", "x-bench-arm"]) h.delete(k);
+	for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
+	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
+	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+	const cl = req.headers.get("content-length");
+	if (cl === null) return new Response("content-length required\n", { status: 411 });
+	if (!(Number(cl) <= pol.bodyMax)) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
+	const body = await req.arrayBuffer();
+	if (body.byteLength > pol.bodyMax) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
+	h.set("content-length", String(body.byteLength));
+	return new Request(req.url, { method: "POST", headers: h, body });
+}
+
+interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
 
 /** Forced telemetry's sample period (KPROF_PERIOD, user instructions; unset, 0 or invalid: off). */
 function kprofPeriod(env: unknown): number | undefined {
 	const v = Number((env as { KPROF_PERIOD?: unknown } | undefined)?.KPROF_PERIOD);
 	return Number.isFinite(v) && v >= 1000 ? Math.floor(v) : undefined;
+}
+
+/**
+ * Cached entrypoint for public FastAPI GET/HEAD (docs/fastapi/README.md "Workers Cache").
+ * Workers Caching sits in front of this class; the default export has cache off so auth, rate
+ * limits, Redis and admin always run. Concurrent identical GETs collapse into one invocation
+ * (one DO fetch). Cache-Control: public, max-age=0, must-revalidate: the stored entry is stale
+ * at once, so a later request is never served a leftover body (must-revalidate also turns off
+ * the default stale-if-error). caches.default does not collapse; this is Workers Caching, not
+ * the Cache API, and not fetch(..., { cf: { cacheTtl: 0 } }) (that is subrequest/zone cache).
+ */
+export class PublicFastApi extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const url = new URL(req.url);
+		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
+		if (!m || (req.method !== "GET" && req.method !== "HEAD")) return new Response("not found\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const ns = ((this.ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? this.env.VM) as DurableObjectNamespace<VM> | undefined;
+		if (!ns) return new Response("no VM namespace\n", { status: 500, headers: { "cache-control": "no-store" } });
+		const stub = vmOf(ns, m[1]);
+		const r = await tracedWeb(req, stub, this.ctx, { ping: false, publicBase: `${url.origin}/vm/${m[1]}/traces`, report: (this.env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
+		const h = new Headers(r.headers);
+		h.delete("set-cookie");
+		if (r.status >= 200 && r.status < 300) {
+			const pth = url.pathname.replace(/^\/vm\/[A-Za-z0-9_-]{1,64}\/http/, "") || "/";
+			// /docs and /openapi.json are static; a real TTL avoids a Worker→DO hop on repeats. Data routes stay max-age=0.
+			if (pth === "/docs" || pth === "/openapi.json") h.set("cache-control", "public, max-age=300");
+			else h.set("cache-control", "public, max-age=0, must-revalidate");
+		} else h.set("cache-control", "no-store");
+		// This entrypoint ran, so this fill is a miss; a HIT is served in front of us and keeps the
+		// stored header. Collapsed waiters share this response (same body, same x-trace-url).
+		h.set("x-cache", "MISS");
+		return new Response(r.body, { status: r.status, headers: h });
+	}
+}
+
+
+/** Concatenate RESP arrays so one stream write (one RPC chunk) carries a pipeline. */
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+	const n = parts.reduce((a, p) => a + p.length, 0);
+	const out = new Uint8Array(n);
+	let o = 0;
+	for (const p of parts) { out.set(p, o); o += p.length; }
+	return out;
+}
+
+function redisOp(cmd: "PING" | "GET" | "SET", key: string): Uint8Array {
+	if (cmd === "PING") return encodeResp(["PING"]);
+	if (cmd === "GET") return encodeResp(["GET", key]);
+	return encodeResp(["SET", key, "1"]);
+}
+
+/**
+ * Worker-clock Redis bench (LD-3). Times a long-lived redisPump (same path as Spectrum)
+ * for PING/GET/SET, plus a trivial DO RPC ping. Records Worker colo and DO colo.
+ * Stages: Worker→DO stream RTT, DO recv→guest write (bridge), guest write→reply (Redis),
+ * guest reply→DO send (bridge). hop=false skips in-DO marks (production pump path).
+ * coalesce=true writes a pipeline as one chunk. Never returns the password.
+ */
+async function redisWbench(env: Env, stub: DurableObjectStub<VM>, req: Request): Promise<Record<string, unknown>> {
+	const tEnter = performance.now();
+	const workerColo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+	let n = 50, pipeline = 1, hop = true, coalesce = true, reuse = true, mode: "pump" | "rpc" = "pump";
+	let cmd: "PING" | "GET" | "SET" = "PING";
+	try {
+		const b = await req.json() as { n?: unknown; pipeline?: unknown; cmd?: unknown; hop?: unknown; coalesce?: unknown; reuse?: unknown; mode?: unknown };
+		if (typeof b.n === "number") n = b.n;
+		if (typeof b.pipeline === "number") pipeline = b.pipeline;
+		if (b.cmd === "GET" || b.cmd === "SET" || b.cmd === "PING") cmd = b.cmd;
+		if (b.hop === false) hop = false;
+		if (b.coalesce === false) coalesce = false;
+		if (b.reuse === false) reuse = false;
+		if (b.mode === "rpc") mode = "rpc";
+	} catch { /* defaults */ }
+	n = Math.max(1, Math.min(2000, Math.floor(n)));
+	pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
+
+	const rpcMs: number[] = [];
+	for (let i = 0; i < 8; i++) {
+		const t = performance.now();
+		await stub.redisTick();
+		rpcMs.push(performance.now() - t);
+	}
+
+	if (mode === "rpc") {
+		const args = (i: number) => cmd === "PING" ? ["PING"] : cmd === "GET" ? ["GET", "wbench:k"] : ["SET", `w:${i}`, "1"];
+		if (cmd === "GET") await stub.redisCmd(["SET", "wbench:k", "1"], 30_000, reuse);
+		for (let i = 0; i < 4; i++) await stub.redisCmd(args(i), 30_000, reuse); // warm
+		const rtts: number[] = [];
+		const tLoop = performance.now();
+		for (let i = 0; i < n; i++) {
+			const t = performance.now();
+			const r = await stub.redisCmd(args(1000 + i), 30_000, reuse);
+			if (!(r as { ok?: boolean }).ok) throw new Error(String((r as { error?: string }).error ?? "redisCmd failed"));
+			rtts.push(performance.now() - t);
+		}
+		const loopMs = performance.now() - tLoop;
+		const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+		return {
+			ok: true, n, pipeline: 1, cmd, mode, reuse, hop: false, coalesce: false,
+			loopMs: Math.round(loopMs * 1000) / 1000,
+			handlerMs: Math.round((performance.now() - tEnter) * 1000) / 1000,
+			rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+			worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
+			rpcPing_p50: hopPct(rpcMs, 50), rpcPing_p99: hopPct(rpcMs, 99),
+			workerColo, doColo: here.colo, doLoc: here.loc,
+		};
+	}
+
+	await stub.tcpHopReset();
+	const toDo = new IdentityTransformStream();
+	const fromDo = new IdentityTransformStream();
+	const marks: HopMark[] = [];
+	const tOpen = performance.now();
+	const pumpP = stub.redisPump(toDo.readable, fromDo.writable, hop);
+	const writer = hopSink(toDo.writable, marks, "w_to_do").getWriter();
+	const reader = hopTap(fromDo.readable, marks, "w_from_do").getReader();
+	const openMs = performance.now() - tOpen;
+	let hold = new Uint8Array(0);
+	const readOne = async (): Promise<unknown> => {
+		const deadline = performance.now() + 15_000;
+		for (;;) {
+			const parsed = parseResp(hold);
+			if (parsed) { hold = new Uint8Array(parsed[1]); return parsed[0]; }
+			if (performance.now() >= deadline) throw new Error("wbench reply timeout");
+			const got = await reader.read();
+			if (got.done) throw new Error("wbench closed");
+			if (got.value) {
+				const nb = new Uint8Array(hold.length + got.value.length);
+				nb.set(hold); nb.set(got.value, hold.length); hold = nb;
+			}
+		}
+	};
+	const pass = env.REDIS_REQUIREPASS;
+	if (pass) {
+		await writer.write(encodeResp(["AUTH", pass]));
+		const auth = await readOne();
+		if (auth !== "OK") throw new Error("wbench AUTH failed");
+		marks.length = 0;
+	}
+	if (cmd === "GET") {
+		await writer.write(encodeResp(["SET", "wbench:k", "1"]));
+		await readOne();
+		marks.length = 0;
+		await stub.tcpHopReset();
+	}
+	const rtts: number[] = [];
+	const tLoop = performance.now();
+	let i = 0;
+	while (i < n) {
+		const batch = Math.min(pipeline, n - i);
+		const ops: Uint8Array[] = [];
+		for (let k = 0; k < batch; k++) ops.push(redisOp(cmd, cmd === "GET" ? "wbench:k" : `w:${i + k}`));
+		const t = performance.now();
+		if (coalesce) await writer.write(batch === 1 ? ops[0]! : concatBytes(ops));
+		else for (const op of ops) await writer.write(op);
+		for (let k = 0; k < batch; k++) await readOne();
+		rtts.push(performance.now() - t);
+		i += batch;
+	}
+	const loopMs = performance.now() - tLoop;
+	try { await writer.close(); } catch { /* ignore */ }
+	try { await reader.cancel(); } catch { /* ignore */ }
+	try { await Promise.race([pumpP, new Promise((r) => setTimeout(r, 2000))]); } catch { /* pump ends with the streams */ }
+	const doStats = hop ? await stub.tcpHopStats() : { marks: [] as HopMark[] };
+	const doMarks = doStats.marks ?? [];
+	const dFrom: number[] = [], dToG: number[] = [], gFrom: number[] = [], dToW: number[] = [];
+	for (const m of doMarks) {
+		if (m.loc === "d_from_w") dFrom.push(m.t);
+		else if (m.loc === "d_to_g") dToG.push(m.t);
+		else if (m.loc === "g_from_g") gFrom.push(m.t);
+		else if (m.loc === "d_to_w") dToW.push(m.t);
+	}
+	const pair = (a: number[], b: number[]) => {
+		const n = Math.min(a.length, b.length);
+		const xs: number[] = [];
+		for (let i = 0; i < n; i++) xs.push(b[i]! - a[i]!);
+		return xs;
+	};
+	const wTo: number[] = [], wFrom: number[] = [];
+	for (const m of marks) {
+		if (m.loc === "w_to_do") wTo.push(m.t);
+		else if (m.loc === "w_from_do") wFrom.push(m.t);
+	}
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	const handlerMs = performance.now() - tEnter;
+	return {
+		ok: true, n, pipeline, cmd, hop, coalesce, sameUrl: true,
+		openMs: Math.round(openMs * 1000) / 1000,
+		loopMs: Math.round(loopMs * 1000) / 1000,
+		handlerMs: Math.round(handlerMs * 1000) / 1000,
+		rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+		worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
+		worker_write_to_read_p50: hopPct(pair(wTo, wFrom), 50),
+		rpcPing_p50: hopPct(rpcMs, 50), rpcPing_p99: hopPct(rpcMs, 99),
+		do_recv_to_guest_write_p50: hop ? hopPct(pair(dFrom, dToG), 50) : null,
+		guest_write_to_reply_p50: hop ? hopPct(pair(dToG, gFrom), 50) : null,
+		guest_reply_to_do_send_p50: hop ? hopPct(pair(gFrom, dToW), 50) : null,
+		do_recv_to_send_p50: hop ? hopPct(pair(dFrom, dToW), 50) : null,
+		bridge_p50: hop ? hopPct([...pair(dFrom, dToG).map((x, i) => x + (pair(gFrom, dToW)[i] ?? 0))], 50) : null,
+		counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
+		workerColo, doColo: here.colo, doLoc: here.loc,
+	};
 }
 
 export default {
@@ -2195,7 +3013,7 @@ export default {
 			if (!bytes.length || bytes.length > UPLOAD_MAX) return new Response(`body: 1..${UPLOAD_MAX} B\n`, { status: 413 });
 			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
 			const cmd = `mkdir -p '${dir}' && cat > '${path}.part' && chmod 755 '${path}.part' && mv '${path}.part' '${path}' && sha256sum '${path}'`;
-			const stub = ns.get(ns.idFromName(`run-${up[1]}`));
+			const stub = vmOf(ns, up[1]);
 			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
@@ -2206,7 +3024,7 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -2214,8 +3032,8 @@ export default {
 				const t0call = Date.now();
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
-					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+					const stub = vmOf(ns, run[1]);
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
@@ -2251,7 +3069,7 @@ export default {
 				const ct = km[1]!.endsWith(".svg") ? "image/svg+xml" : km[1]!.endsWith(".gz") ? "application/gzip" : "text/plain; charset=utf-8";
 				return o ? new Response(o.body, { headers: { "content-type": ct } }) : new Response("no such log\n", { status: 404 });
 			}
-			const stub = ns.get(ns.idFromName(`run-${dm![1]}`)) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object> };
+			const stub = vmOf(ns, dm![1]) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object> };
 			const r = !dm![2] ? await stub.diskInfo() : dm![2] === "wipe" ? await stub.diskWipe() : await stub.diskImport(dm![3]!);
 			return Response.json(r);
 		}
@@ -2260,7 +3078,7 @@ export default {
 		if (jm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = ns.get(ns.idFromName(`run-${jm[1]}`));
+			const stub = vmOf(ns, jm[1]);
 			let r: { status: number; body: Record<string, unknown> };
 			if (req.method === "POST" && !jm[2]) {
 				let spec: JobSpec;
@@ -2303,12 +3121,38 @@ export default {
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
+			const stub = vmOf(ns, wb[1]);
 			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
+			if (wb[2] === "traces") return Response.json(await stub.webTraces());
+			if (wb[2] === "where" && req.method === "GET") {
+				const t0 = Date.now();
+				const here = await stub.webWhere();
+				return Response.json({ workerColo: String((req as { cf?: { colo?: string } }).cf?.colo ?? "?"), pingMs: Date.now() - t0, do: here });
+			}
+			if (wb[2] === "export" && req.method === "POST") {
+				const b = await req.json().catch(() => ({})) as { name?: string; replace?: boolean };
+				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
+				return Response.json(await stub.diskExport(b.name, b.replace === true));
+			}
+			if (wb[2] === "import" && req.method === "POST") {
+				const b = await req.json().catch(() => ({})) as { name?: string };
+				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
+				return Response.json(await stub.diskPrepare(b.name, false, { disk: { overlay: false } }));
+			}
+			if (wb[2] === "bench" && req.method === "POST") {
+				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2] & { collapse?: boolean; sameUrl?: boolean; idleMs?: number };
+				const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+				if (typeof body.idleMs === "number") return Response.json(await idleBench(stub, wb[1]!, { ...body, workerColo: colo }));
+				if (body.sameUrl || body.collapse !== undefined) return Response.json(await collapseBench(ctx, stub, wb[1]!, { ...body, workerColo: colo }));
+				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
+			}
+			if (wb[2] === "bridge-keep" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webBridgeKeep(b.on !== false)); }
+			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
+			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
 			if (wb[2] === "snapshot") {
 				let hold: "stop" | "continue" = "continue";
@@ -2318,11 +3162,11 @@ export default {
 			return Response.json(wb[2] === "restore" ? await stub.redisRestore() : await stub.redisStop());
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
-		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench))?$/.exec(url.pathname);
+		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench|wbench))?$/.exec(url.pathname);
 		if (rds) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
+			const stub = vmOf(ns, rds[1]);
 			if (!rds[2] && req.method === "GET") return Response.json(await stub.redisStatus());
 			if (rds[2] === "snapshot" && req.method === "POST") {
 				let hold: "stop" | "continue" = "continue";
@@ -2334,7 +3178,8 @@ export default {
 				let b: { args?: unknown };
 				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 				if (!Array.isArray(b.args) || !b.args.length || !b.args.every((a) => typeof a === "string")) return new Response("args: non-empty string[]\n", { status: 400 });
-				return Response.json(await stub.redisCmd(b.args as string[]));
+				const reuse = (b as { reuse?: unknown }).reuse !== false;
+				return Response.json(await stub.redisCmd(b.args as string[], 30_000, reuse));
 			}
 			if (rds[2] === "stop" && req.method === "POST") {
 				let drop = false;
@@ -2357,116 +3202,8 @@ export default {
 				if (b.mode !== "always" && b.mode !== "everysec" && b.mode !== "no") return new Response("mode: always|everysec|no\n", { status: 400 });
 				return Response.json(await stub.redisFsync(b.mode));
 			}
-			if (rds[2] === "hop-bench" && req.method === "POST") {
-				let n = 50, pipeline = 1;
-				try { const b = await req.json() as { n?: number; pipeline?: number }; if (typeof b.n === "number") n = b.n; if (typeof b.pipeline === "number") pipeline = b.pipeline; } catch { /* defaults */ }
-				n = Math.max(1, Math.min(2000, Math.floor(n)));
-				pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
-				const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
-				await stub.tcpHopReset();
-				const toDo = new IdentityTransformStream();
-				const fromDo = new IdentityTransformStream();
-				const marks: HopMark[] = [];
-				const tOpen = performance.now();
-				const pumpP = stub.redisPump(toDo.readable, fromDo.writable);
-				const writer = hopSink(toDo.writable, marks, "w_to_do").getWriter();
-				const reader = hopTap(fromDo.readable, marks, "w_from_do").getReader();
-				const openMs = performance.now() - tOpen;
-				let hold = new Uint8Array(0);
-				const readOne = async (): Promise<unknown> => {
-					const deadline = performance.now() + 15_000;
-					for (;;) {
-						const parsed = parseResp(hold);
-						if (parsed) { hold = new Uint8Array(parsed[1]); return parsed[0]; }
-						if (performance.now() >= deadline) throw new Error("hop-bench reply timeout");
-						const got = await reader.read();
-						if (got.done) throw new Error("hop-bench closed");
-						if (got.value) {
-							const nb = new Uint8Array(hold.length + got.value.length);
-							nb.set(hold); nb.set(got.value, hold.length); hold = nb;
-						}
-					}
-				};
-				const pass = env.REDIS_REQUIREPASS;
-				if (pass) {
-					await writer.write(encodeResp(["AUTH", pass]));
-					const auth = await readOne();
-					if (auth !== "OK") throw new Error("hop-bench AUTH failed");
-					// Keep the same #hopMarks array the connect() pipes close over.
-					// Worker marks are cleared in place; DO marks stay so AUTH is included
-					// and identifiable as the first d_from_w. In-place tcpHopReset is used
-					// only before connect().
-					marks.length = 0;
-				}
-				const rtts: number[] = [];
-				const tLoop = performance.now();
-				let i = 0;
-				while (i < n) {
-					const batch = Math.min(pipeline, n - i);
-					const t = performance.now();
-					for (let k = 0; k < batch; k++) await writer.write(encodeResp(["SET", `h:${i + k}`, "1"]));
-					for (let k = 0; k < batch; k++) await readOne();
-					rtts.push(performance.now() - t);
-					i += batch;
-				}
-				const loopMs = performance.now() - tLoop;
-				try { await writer.close(); } catch { /* ignore */ }
-				try { await reader.cancel(); } catch { /* ignore */ }
-				try { await Promise.race([pumpP, new Promise((r) => setTimeout(r, 2000))]); } catch { /* pump ends with the streams */ }
-				const doStats = await stub.tcpHopStats();
-				const doMarks = doStats.marks ?? [];
-				// Pair d_from_w -> d_to_g -> g_from_g -> d_to_w in order
-				const dFrom: number[] = [], dToG: number[] = [], gFrom: number[] = [], dToW: number[] = [];
-				for (const m of doMarks) {
-					if (m.loc === "d_from_w") dFrom.push(m.t);
-					else if (m.loc === "d_to_g") dToG.push(m.t);
-					else if (m.loc === "g_from_g") gFrom.push(m.t);
-					else if (m.loc === "d_to_w") dToW.push(m.t);
-				}
-				const pair = (a: number[], b: number[]) => {
-					const n = Math.min(a.length, b.length);
-					const xs: number[] = [];
-					for (let i = 0; i < n; i++) xs.push(b[i]! - a[i]!);
-					return xs;
-				};
-				const wTo: number[] = [], wFrom: number[] = [];
-				for (const m of marks) {
-					if (m.loc === "w_to_do") wTo.push(m.t);
-					else if (m.loc === "w_from_do") wFrom.push(m.t);
-				}
-				return Response.json({
-					ok: true, n, pipeline, openMs,
-					loopMs: Math.round(loopMs * 1000) / 1000,
-					rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
-					worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
-					worker_write_to_read_p50: hopPct(pair(wTo, wFrom), 50),
-					do_recv_to_guest_write_p50: hopPct(pair(dFrom, dToG), 50),
-					guest_write_to_reply_p50: hopPct(pair(dToG, gFrom), 50),
-					guest_reply_to_do_send_p50: hopPct(pair(gFrom, dToW), 50),
-					do_recv_to_send_p50: hopPct(pair(dFrom, dToW), 50),
-					counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
-					do_dt_p50: {
-						d_from_w_to_d_to_g: hopPct(pair(dFrom, dToG), 50),
-						d_to_g_to_g_from_g: hopPct(pair(dToG, gFrom), 50),
-						g_from_g_to_d_to_w: hopPct(pair(gFrom, dToW), 50),
-					},
-					chunk_bytes: {
-						wTo: marks.filter((m) => m.loc === "w_to_do").map((m) => m.n),
-						wFrom: marks.filter((m) => m.loc === "w_from_do").map((m) => m.n),
-						dFrom: doMarks.filter((m) => m.loc === "d_from_w").map((m) => m.n),
-						dToG: doMarks.filter((m) => m.loc === "d_to_g").map((m) => m.n),
-						gFrom: doMarks.filter((m) => m.loc === "g_from_g").map((m) => m.n),
-						dToW: doMarks.filter((m) => m.loc === "d_to_w").map((m) => m.n),
-					},
-					do_marks_rel: (() => {
-						const t0 = doMarks[0]?.t ?? 0;
-						return doMarks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
-					})(),
-					worker_marks_rel: (() => {
-						const t0 = marks[0]?.t ?? 0;
-						return marks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
-					})(),
-				});
+			if ((rds[2] === "hop-bench" || rds[2] === "wbench") && req.method === "POST") {
+				return Response.json(await redisWbench(env, stub, req));
 			}
 			if (rds[2] === "bench" && req.method === "POST") {
 				let b: { n?: unknown; pipeline?: unknown; reuse?: unknown; cmd?: unknown } = {};
@@ -2491,6 +3228,14 @@ export default {
 		// Authorization: Bearer <RUN_TOKEN>, or the read/write view key HMAC(RUN_TOKEN, "http:<id>") given once as ?v=,
 		// which is answered with a redirect that sets it as an HttpOnly cookie (ukv) for this prefix and drops it from
 		// the URL. Never ?t=. Neither the bearer nor the cookie reaches the guest (VM.#webFetch).
+		// /vm/<id>/traces[/<traceId>]: public trace pages of a PUBLIC_HTTP VM (src/trace-page.ts); GET/HEAD, rate limited.
+		const tm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/traces(?:\/([0-9a-f]{32}))?\/?$/.exec(url.pathname);
+		if (tm && Object.hasOwn(PUBLIC_HTTP, tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
+			const ip = req.headers.get("cf-connecting-ip") ?? "local";
+			if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${tm[1]}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+			const p = await vmOf(ns, tm[1]).webTracePage(tm[2] ?? null, `/vm/${tm[1]}/traces`, url.searchParams.get("live") === "1", tm[1]!);
+			return new Response(req.method === "HEAD" ? null : p.html, { status: p.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" } });
+		}
 		const hm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(?:\/.*)?$/.exec(url.pathname);
 		if (hm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
@@ -2502,8 +3247,33 @@ export default {
 				return new Response(null, { status: 303, headers: { location: url.pathname + url.search, "referrer-policy": "no-referrer", "set-cookie": `ukv=${key}; HttpOnly; Secure; SameSite=Strict; Path=/vm/${hm[1]}/http` } });
 			}
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukv="))?.slice(4) ?? "";
-			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
-			return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) {
+				// No credentials: only the public allowlist (PUBLIC_HTTP), else 401 as before.
+				const path = url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/";
+				const pub = await publicHttp(req, env, hm[1]!, path);
+				if (pub instanceof Response) return pub;
+				// Public GET/HEAD of the cacheable paths go through PublicFastApi so Workers Caching can
+				// collapse concurrent identical URLs. POSTs, the index, /redoc and anything we do not
+				// collapse still go straight to the DO (traced).
+				if ((req.method === "GET" || req.method === "HEAD") && publicCachePath(path)) {
+					const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
+					const hPub = new Headers(pub.headers);
+					const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");
+					if (colo) hPub.set("x-uk-colo", colo);
+					const r = await api.fetch(new Request(pub, { headers: hPub }));
+					const h = new Headers(r.headers);
+					const st = (h.get("cf-cache-status") ?? "").toUpperCase();
+					if (st === "HIT") h.set("x-cache", "HIT");
+					else if (st) h.set("x-cache", "MISS"); // MISS / EXPIRED / REVALIDATED: a fresh body
+					else if (!h.has("x-cache")) h.set("x-cache", "MISS");
+					return new Response(r.body, { status: r.status, headers: h });
+				}
+				const rate = Number((env as { PUBLIC_TRACE_SAMPLE?: string }).PUBLIC_TRACE_SAMPLE ?? "1");
+				if (!(Math.random() < rate)) return vmOf(ns, hm[1]).fetch(pub);
+				return tracedWeb(pub, vmOf(ns, hm[1]), ctx, { ping: false, publicBase: `${url.origin}/vm/${hm[1]}/traces`, report: (env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
+			}
+			if (!req.headers.has("traceparent")) return vmOf(ns, hm[1]).fetch(req);
+			return tracedWeb(req, vmOf(ns, hm[1]), ctx);
 		}
 		// /vm/<id>/prof.svg|prof.folded|prof.json: the guest's flame graph (kprof.ts) on the run-<id> object (its web
 		// kernel; else <id>'s terminal). Authorization: Bearer <RUN_TOKEN>, or the read-only view key HMAC(RUN_TOKEN,
@@ -2521,12 +3291,12 @@ export default {
 			}
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukp="))?.slice(4) ?? "";
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
-			const r = await ns.get(ns.idFromName(`run-${pr[1]}`)).fetch(req);
+			const r = await vmOf(ns, pr[1]).fetch(req);
 			if (r.status !== 404) return r;
 			return ns.get(ns.idFromName(pr[1]!)).fetch(req);
 		}
 		const kt = /^\/vm\/([A-Za-z0-9_-]{1,64})\/(kotel(?:-verify)?|guest-exec)$/.exec(url.pathname);
-		if (kt && (env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1" && env.RUN_TOKEN && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return ns.get(ns.idFromName(`run-${kt[1]}`)).fetch(req);
+		if (kt && (env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1" && env.RUN_TOKEN && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return vmOf(ns, kt[1]).fetch(req);
 		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
 		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a generic terminal's.
 		if (!m || m[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
@@ -2557,7 +3327,7 @@ export default {
 		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
 		const listen = Number(/:(\d+)$/.exec(addr.replace(/\]$/, ""))?.[1] ?? 0) || undefined;
 		const vmId = redisVmId(env, listen);
-		const stub = ns.get(ns.idFromName(`run-${vmId}`));
+		const stub = vmOf(ns, vmId);
 		const t0 = Date.now();
 		try {
 			console.log(`[tcp] worker redisPump begin vm=${vmId}`);
