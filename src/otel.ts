@@ -43,6 +43,8 @@ export interface WebTrace {
 	kotel?: { epochNote: string; spans: GuestSpan[] };
 	/** The Worker's own times (Date.now()): arrival, response head, response end. */
 	worker?: { start: number; head: number; end: number; pingMs?: number; colo?: string };
+	/** A public request (the Worker's x-uk-public): kept, sanitized, in the public trace ring (src/trace-page.ts). */
+	public?: boolean;
 }
 
 const active = new Set<WebTrace & { y0: number; g0: number; gw0: number; lead0: number }>();

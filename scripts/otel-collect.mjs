@@ -4,6 +4,7 @@
 // (a W3C traceparent from this client), reads the DO's records (GET /vm/<vm>/web/traces), puts every hop on one
 // clock and writes, per kind, the median request as OTLP JSON (<kind>.otlp.json) and every request's hop breakdown
 // (summary.json). URL and RUN_TOKEN from env, never printed.
+// HDR='{"k":"v"}': extra request headers (A/B arms).
 // usage: node scripts/otel-collect.mjs <vm> <outdir> <label> [n=30] [kinds=health,get,post] [pool=1]
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -21,7 +22,7 @@ async function one(kind, i) {
 	const [u, o] = kind === "post"
 		? [`${base}/vm/${vm}/http/items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `otel-${i}`, price: 2.5 }) }]
 		: [`${base}/vm/${vm}/http/${kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "health"}`, { headers: {} }];
-	o.headers = { ...o.headers, ...auth, traceparent: `00-${traceId}-${span}-01`, ...(pool ? {} : { "x-uk-pool": "0" }) };
+	o.headers = { ...o.headers, ...auth, traceparent: `00-${traceId}-${span}-01`, ...(pool ? {} : { "x-uk-pool": "0" }), ...(process.env.HDR ? JSON.parse(process.env.HDR) : {}) };
 	const start = now();
 	const r = await fetch(u, o);
 	const head = now();

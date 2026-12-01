@@ -9,10 +9,32 @@ from contextlib import asynccontextmanager
 
 import asyncpg
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
+try:
+    import orjson
+except ImportError:  # py3-orjson not installed (older provision): stdlib json
+    orjson = None
+
 pool: asyncpg.Pool | None = None
+# The previous request path, kept for same-process A/B (header x-bench-arm: old): a pool with asyncpg's default reset
+# on release (one extra round trip to Postgres per query) and FastAPI's own serialization (jsonable_encoder).
+pool_old: asyncpg.Pool | None = None
+_old: contextvars.ContextVar[bool] = contextvars.ContextVar("uk_old", default=False)
+
+
+async def _no_reset(con):
+    """Release without asyncpg's reset query (pg_advisory_unlock_all; CLOSE ALL; UNLISTEN *; RESET ALL): this app
+    sets no session state, takes no advisory locks and never LISTENs; open transactions are still rolled back."""
+
+
+def out(obj, status: int = 200):
+    """JSON straight to bytes (orjson), skipping FastAPI's jsonable_encoder walk; the old arm returns the object."""
+    if _old.get():
+        return obj
+    body = orjson.dumps(obj) if orjson else json.dumps(obj, separators=(",", ":")).encode()
+    return Response(body, status_code=status, media_type="application/json")
 
 # Tracing (docs/fastapi/otel/README.md): a request with a W3C traceparent gets its spans back in the x-uk-spans
 # response header, [name, start ns, end ns, attrs] on CLOCK_MONOTONIC; the host joins them to the trace. No
@@ -29,7 +51,18 @@ class Traced:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        tp = next((v for k, v in scope["headers"] if k == b"traceparent"), None)
+        tp = arm = None
+        for k, v in scope["headers"]:
+            if k == b"traceparent":
+                tp = v
+            elif k == b"x-bench-arm":
+                arm = v
+        if arm == b"old":
+            tok_old = _old.set(True)
+            try:
+                return await self.__call__({**scope, "headers": [h for h in scope["headers"] if h[0] != b"x-bench-arm"]}, receive, send)
+            finally:
+                _old.reset(tok_old)
         if tp is None:
             return await self.app(scope, receive, send)
         t0 = _now()
@@ -51,7 +84,8 @@ class Traced:
 
 async def q(kind: str, sql: str, *args):
     """pool.fetch/fetchrow with a span (pool acquire + the query round trip to Postgres) when traced."""
-    fn = pool.fetch if kind == "fetch" else pool.fetchrow
+    p = pool_old if _old.get() else pool
+    fn = p.fetch if kind == "fetch" else p.fetchrow
     spans = _spans.get()
     if spans is None:
         return await fn(sql, *args)
@@ -82,14 +116,10 @@ def handler(name: str):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global pool
-    pool = await asyncpg.create_pool(
-        host=os.environ.get("PGHOST", "/run/postgresql"),
-        database=os.environ.get("PGDATABASE", "app"),
-        user=os.environ.get("PGUSER", "app"),
-        min_size=1,
-        max_size=int(os.environ.get("POOL_MAX", "4")),
-    )
+    global pool, pool_old
+    kw = dict(host=os.environ.get("PGHOST", "/run/postgresql"), database=os.environ.get("PGDATABASE", "app"), user=os.environ.get("PGUSER", "app"))
+    pool = await asyncpg.create_pool(**kw, min_size=1, max_size=int(os.environ.get("POOL_MAX", "4")), reset=_no_reset)
+    pool_old = await asyncpg.create_pool(**kw, min_size=1, max_size=int(os.environ.get("POOL_OLD_MAX", "4")))
     async with pool.acquire() as c:
         await c.execute(
             "CREATE TABLE IF NOT EXISTS items (id bigserial PRIMARY KEY, name text NOT NULL, "
@@ -97,6 +127,7 @@ async def lifespan(_: FastAPI):
         )
     yield
     await pool.close()
+    await pool_old.close()
 
 
 class Prefix:
@@ -142,7 +173,7 @@ def row(r: asyncpg.Record) -> dict:
 @app.get("/health")
 @handler("health")
 async def health():
-    return {"ok": True}
+    return out({"ok": True})
 
 
 @app.get("/items/{item_id}")
@@ -151,21 +182,21 @@ async def get_item(item_id: int):
     r = await q("fetchrow", "SELECT id, name, price, created_at FROM items WHERE id = $1", item_id)
     if r is None:
         raise HTTPException(404, "no such item")
-    return row(r)
+    return out(row(r))
 
 
 @app.get("/items")
 @handler("list_items")
 async def list_items(limit: int = 10):
     rs = await q("fetch", "SELECT id, name, price, created_at FROM items ORDER BY id DESC LIMIT $1", max(1, min(limit, 100)))
-    return [row(r) for r in rs]
+    return out([row(r) for r in rs])
 
 
 @app.post("/items", status_code=201)
 @handler("create_item")
 async def create_item(item: ItemIn):
     r = await q("fetchrow", "INSERT INTO items (name, price) VALUES ($1, $2) RETURNING id, name, price, created_at", item.name, item.price)
-    return row(r)
+    return out(row(r), 201)
 
 
 @app.get("/_sys", include_in_schema=False)

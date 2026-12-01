@@ -6,7 +6,7 @@ set -e
 t0=$(cut -d' ' -f1 /proc/uptime)
 grep -q community /etc/apk/repositories || echo https://dl-cdn.alpinelinux.org/alpine/v3.24/community | sudo tee -a /etc/apk/repositories >/dev/null
 sudo apk update -q
-sudo apk add -q postgresql18 python3 py3-fastapi uvicorn py3-asyncpg py3-uvloop py3-httptools
+sudo apk add -q postgresql18 python3 py3-fastapi uvicorn py3-asyncpg py3-uvloop py3-httptools py3-orjson
 t1=$(cut -d' ' -f1 /proc/uptime); echo "apk_s=$(echo "$t1 - $t0" | bc 2>/dev/null || echo "$t0..$t1")"
 sudo mkdir -p /run/postgresql && sudo chown postgres:postgres /run/postgresql
 if [ ! -f /data/pg/PG_VERSION ]; then

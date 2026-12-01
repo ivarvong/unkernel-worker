@@ -5,8 +5,8 @@
 // Prints one JSON line: {case, c, n, ok, errors, rps, p50Ms, p90Ms, p99Ms, maxMs, wallMs, codes}.
 const [base, kind, cArg, nArg] = process.argv.slice(2);
 const c = Number(cArg) || 1, n = Number(nArg) || 200, maxId = Number(process.env.MAX_ID) || 1000;
-// POOL=0: x-uk-pool: 0, the Worker's per-request kwtty CONNECT path instead of keep-alive (docs/fastapi/README.md).
-const headers = { ...(process.env.AUTH === "1" ? { authorization: `Bearer ${process.env.RUN_TOKEN}` } : {}), ...(process.env.POOL === "0" ? { "x-uk-pool": "0" } : {}) };
+// HDR='{"k":"v"}': extra request headers (A/B arms). POOL=0: x-uk-pool: 0, the Worker's per-request kwtty CONNECT path instead of keep-alive (docs/fastapi/README.md).
+const headers = { ...(process.env.AUTH === "1" ? { authorization: `Bearer ${process.env.RUN_TOKEN}` } : {}), ...(process.env.POOL === "0" ? { "x-uk-pool": "0" } : {}), ...(process.env.HDR ? JSON.parse(process.env.HDR) : {}) };
 const req = () => {
 	if (kind === "health") return [`${base}/health`, { headers }];
 	if (kind === "get") return [`${base}/items/${1 + Math.floor(Math.random() * maxId)}`, { headers }];
