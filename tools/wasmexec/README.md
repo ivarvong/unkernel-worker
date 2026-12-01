@@ -1,0 +1,13 @@
+# wasm exec (experimental, off by default)
+
+`kwrun prog.wasm args...` (or `./prog.wasm` after a binfmt_misc registration) runs a WASI preview1 program on the host as
+V8-compiled wasm in a Worker Loader isolate; kwrun stays in the guest as the program's syscall proxy over vsock port 5556.
+Enable with a `LOADER` (Worker Loader) binding and `WASM_EXEC=1`. Host side: `src/wasmexec.ts`.
+
+- `kwrun.c`: the guest proxy (`zig cc -target aarch64-linux-musl -O2 kwrun.c -o kwrun`).
+- `big/`: large-file workload (gen/sha/count/copy), `cargo build --release --target wasm32-wasip1`.
+- `zs/zs.c`: sha256 + deflate/inflate per 1 MiB chunk; `-DHOSTIMP` makes them `kwhost` imports served by the host's
+  `node:crypto` / `node:zlib` (`zig cc -target wasm32-wasi -O2 -DHOSTIMP -D_WASI_EMULATED_PROCESS_CLOCKS zs.c -o zs-host.wasm`).
+- `git/build.sh`: git 2.54.1 for wasm32-wasi (downloads sources; the stubs it needs are listed in the script).
+
+Shim env switches: `KWRA=1` sequential read-ahead (no gain measured in local workerd), `KWTRACE=1` syscall trace.
