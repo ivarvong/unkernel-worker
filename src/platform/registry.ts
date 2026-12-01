@@ -23,6 +23,8 @@ export interface PlatformEnv {
 	/** Pool names are `<POOL_PREFIX><repo>` (default "pl"). */
 	POOL_PREFIX?: string;
 	MAX_CONCURRENT_RUNS?: string; MAX_SHARDS?: string;
+	/** Milliseconds between platform ticks while a run or golden build is active (default 15000, clamped to 1000-60000). */
+	TICK_MS?: string;
 	/** JSON [{repo: "owner/name", branch?, autorun?}]; default none. */
 	WATCH?: string;
 	/** JSON {"owner/name": "<config.ts EXAMPLES key>"}: an example config for a repo without .unkernel-ci.json. */
@@ -120,6 +122,7 @@ export class Platform extends DurableObject<PlatformEnv> {
 	#prefix(): string { return this.env.VM_PREFIX ?? "ci"; }
 	#pool(repo: string): string { return ((this.env.POOL_PREFIX ?? "pl") + repo.split("/")[1]!.replace(/[^a-z0-9]/g, "")).slice(0, 16); }
 	#maxConcurrent(): number { return Math.max(1, Number(this.env.MAX_CONCURRENT_RUNS) || 2); }
+	#tickMs(): number { return Math.max(1000, Math.min(Number(this.env.TICK_MS) || TICK_MS, 60_000)); }
 	#maxShards(): number { return Math.max(1, Math.min(Number(this.env.MAX_SHARDS) || 32, 64)); }
 	#track(key: string, p: Promise<void>): void {
 		const q = p.catch((e) => { this.#event("error", `${key}: ${(e as Error).stack ?? e}`); }).finally(() => { this.#inflight.delete(key); void this.#kick(); });
@@ -218,7 +221,7 @@ export class Platform extends DurableObject<PlatformEnv> {
 		const active = this.#sql.exec("SELECT count(*) AS c FROM runs WHERE state IN ('queued', 'building', 'ready', 'running')").one().c as number;
 		const building = this.#sql.exec("SELECT count(*) AS c FROM goldens WHERE state IN ('building', 'exporting')").one().c as number;
 		const pendingActions = this.#sql.exec("SELECT count(*) AS c FROM actions WHERE state NOT IN ('completed', 'gone')").one().c as number;
-		if (active || building || this.#inflight.size) await this.ctx.storage.setAlarm(now() + TICK_MS);
+		if (active || building || this.#inflight.size) await this.ctx.storage.setAlarm(now() + this.#tickMs());
 		else if (pendingActions) await this.ctx.storage.setAlarm(now() + ACTIONS_EVERY_MS);
 	}
 
