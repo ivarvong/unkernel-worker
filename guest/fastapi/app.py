@@ -8,8 +8,9 @@ import time
 from contextlib import asynccontextmanager
 
 import asyncpg
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 
 pool: asyncpg.Pool | None = None
 
@@ -98,13 +99,40 @@ async def lifespan(_: FastAPI):
     await pool.close()
 
 
-app = FastAPI(lifespan=lifespan)
+class Prefix:
+    """root_path from X-Forwarded-Prefix (the DO always sets it: /vm/<id>/http), so /docs finds openapi.json and the
+    OpenAPI servers URL point under the Worker's prefix. Only a plain path is taken."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            for k, v in scope["headers"]:
+                if k == b"x-forwarded-prefix":
+                    p = v.decode("latin-1")
+                    if p.startswith("/") and all(c.isalnum() or c in "/-_" for c in p) and len(p) <= 128:
+                        scope = dict(scope, root_path=p.rstrip("/"))
+                    break
+        await self.app(scope, receive, send)
+
+
+app = FastAPI(lifespan=lifespan, title="FastAPI + Postgres in unkernel", description="A FastAPI app and Postgres 17 inside a WebAssembly Linux kernel in a Cloudflare Durable Object.")
 app.add_middleware(Traced)
+app.add_middleware(Prefix)
 
 
 class ItemIn(BaseModel):
-    name: str
-    price: float = 0
+    name: str = Field(min_length=1, max_length=200)
+    price: float = Field(default=0, ge=0, le=1_000_000_000)
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+async def index(request: Request):
+    b = request.scope.get("root_path", "")
+    links = [("docs", "Swagger UI"), ("health", "GET /health"), ("items?limit=10", "GET /items?limit=10"), ("items/1", "GET /items/1"), ("openapi.json", "OpenAPI")]
+    li = "".join(f'<li><a href="{b}/{h}">{t}</a></li>' for h, t in links)
+    return f"<!doctype html><meta charset=utf-8><title>FastAPI in unkernel</title><h1>FastAPI + Postgres in unkernel</h1><p>Python, uvicorn and Postgres running in a WebAssembly Linux kernel inside a Cloudflare Durable Object.</p><ul>{li}</ul><p>POST {b}/items with JSON <code>{{\"name\": \"...\", \"price\": 1.5}}</code> (max 4 KiB).</p>"
 
 
 def row(r: asyncpg.Record) -> dict:
@@ -140,7 +168,7 @@ async def create_item(item: ItemIn):
     return row(r)
 
 
-@app.get("/_sys")
+@app.get("/_sys", include_in_schema=False)
 async def sys_stats():
     """Guest memory: /proc/meminfo, swap, and RSS/swap of every process (for the PoC's tables)."""
     mem = {}

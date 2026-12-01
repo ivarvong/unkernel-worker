@@ -19,6 +19,9 @@ export default {
 		env: {
 			GOLDEN: bindings.r2({ name: "unkernel-fastapi-golden" }),
 			VERSION: bindings.versionMetadata(),
+			// Per-IP limits for the public FastAPI routes (PUBLIC_HTTP in src/index.ts).
+			PUBLIC_RL: bindings.rateLimit({ namespace: "7349", simple: { limit: 60, period: 10 } }),
+			PUBLIC_POST_RL: bindings.rateLimit({ namespace: "7350", simple: { limit: 10, period: 10 } }),
 			VM_PREFIX: bindings.text("dev"),
 			POOL_PREFIX: bindings.text("pl"),
 			MAX_CONCURRENT_RUNS: bindings.text("2"),

@@ -1922,7 +1922,48 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 	return (env.REDIS_VM && /^[A-Za-z0-9_-]{1,64}$/.test(env.REDIS_VM)) ? env.REDIS_VM : "redis96";
 }
 
-interface Env { VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
+/**
+ * Public (no bearer, no cookie) routes of /vm/<id>/http/, per VM id: an explicit allowlist, not an auth bypass.
+ * Everything else (other VMs, other paths and methods, /vm/<id>/web, /run, /job, Redis) still needs RUN_TOKEN.
+ */
+interface PublicRoute { method: "GET" | "HEAD" | "POST"; path: RegExp }
+interface PublicHttpPolicy { routes: readonly PublicRoute[]; bodyMax: number }
+const GET_HEAD = (path: RegExp): PublicRoute[] => [{ method: "GET", path }, { method: "HEAD", path }];
+const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
+	// The FastAPI demo (guest/fastapi/app.py): index, health, items, Swagger UI and its OpenAPI document. Not /_sys.
+	fastapi: {
+		bodyMax: 4096,
+		routes: [
+			...GET_HEAD(/^\/$/), ...GET_HEAD(/^\/health$/), ...GET_HEAD(/^\/items$/), ...GET_HEAD(/^\/items\/[0-9]{1,18}$/),
+			...GET_HEAD(/^\/docs$/), ...GET_HEAD(/^\/redoc$/), ...GET_HEAD(/^\/openapi\.json$/),
+			{ method: "POST", path: /^\/items$/ },
+		],
+	},
+};
+
+/**
+ * An unauthenticated /vm/<vm>/http<path> request: the request to forward (credentials, cookies and tracing headers
+ * dropped) if PUBLIC_HTTP allows it, else the answer (401 not allowed, 413/411 body, 429 rate limited).
+ */
+async function publicHttp(req: Request, env: Env, vm: string, path: string): Promise<Request | Response> {
+	const pol = Object.hasOwn(PUBLIC_HTTP, vm) ? PUBLIC_HTTP[vm] : undefined;
+	if (!pol || !pol.routes.some((r) => r.method === req.method && r.path.test(path))) return new Response("unauthorized\n", { status: 401 });
+	const ip = req.headers.get("cf-connecting-ip") ?? "local";
+	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+	const h = new Headers(req.headers);
+	for (const k of ["authorization", "cookie", "traceparent", "tracestate"]) h.delete(k);
+	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
+	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+	const cl = req.headers.get("content-length");
+	if (cl === null) return new Response("content-length required\n", { status: 411 });
+	if (!(Number(cl) <= pol.bodyMax)) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
+	const body = await req.arrayBuffer();
+	if (body.byteLength > pol.bodyMax) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
+	h.set("content-length", String(body.byteLength));
+	return new Request(req.url, { method: "POST", headers: h, body });
+}
+
+interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
 
 /** Forced telemetry's sample period (KPROF_PERIOD, user instructions; unset, 0 or invalid: off). */
 function kprofPeriod(env: unknown): number | undefined {
@@ -2274,7 +2315,12 @@ export default {
 				return new Response(null, { status: 303, headers: { location: url.pathname + url.search, "referrer-policy": "no-referrer", "set-cookie": `ukv=${key}; HttpOnly; Secure; SameSite=Strict; Path=/vm/${hm[1]}/http` } });
 			}
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukv="))?.slice(4) ?? "";
-			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) {
+				// No credentials: only the public allowlist (PUBLIC_HTTP), else 401 as before.
+				const pub = await publicHttp(req, env, hm[1]!, url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/");
+				if (pub instanceof Response) return pub;
+				return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(pub);
+			}
 			if (!req.headers.has("traceparent")) return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
 			return tracedWeb(req, ns.get(ns.idFromName(`run-${hm[1]}`)), ctx);
 		}

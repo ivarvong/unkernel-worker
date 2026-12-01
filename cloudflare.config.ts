@@ -28,6 +28,9 @@ export default {
 			ASSETS: bindings.assets(),
 			GOLDEN: bindings.r2({ name: "unkernel-redis-poc-golden" }),
 			VERSION: bindings.versionMetadata(),
+			// Per-IP limits for the public FastAPI routes (PUBLIC_HTTP in src/index.ts).
+			PUBLIC_RL: bindings.rateLimit({ namespace: "7349", simple: { limit: 60, period: 10 } }),
+			PUBLIC_POST_RL: bindings.rateLimit({ namespace: "7350", simple: { limit: 10, period: 10 } }),
 			REDIS_VM: bindings.text("redis96"),
 			REDIS_PORTS: bindings.text("6379:redis96"),
 			REDIS_MAXMEMORY: bindings.text("64mb"),
