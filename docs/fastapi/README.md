@@ -10,6 +10,19 @@ All numbers below were measured on **Tuesday, December 1, 2026, 8:30–9:15 AM E
 over the Internet (then redeployed from merged main as version `07ee35b4-568c-406a-8d90-b23371b6af62` at 9:15 AM EST;
 the first request after that deploy restored the snapshot in 1.24 s and Redis still answered PONG). "Native" is the same Alpine 3.24 packages (x86_64) in a chroot on the box. Raw JSON is in [data/](data/).
 
+## Public URLs (no auth)
+
+https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi/http/ (index), `/docs` (Swagger UI), `/redoc`,
+`/openapi.json`, `/health`, `/items?limit=N` (N capped at 100), `/items/{id}`, `POST /items`
+(`{"name": "...", "price": 1.5}`, body ≤ 4 KiB with a Content-Length, name 1–200 chars).
+
+`PUBLIC_HTTP` in `src/index.ts` is an explicit per-VM allowlist of method + path for `/vm/fastapi/http/` only;
+a request without credentials that doesn't match it gets 401 as before. Credentials, cookies and `traceparent` are
+dropped from public requests. Per-IP limits (Workers rate-limit bindings `PUBLIC_RL` 60 per 10 s, `PUBLIC_POST_RL`
+10 POSTs per 10 s) answer 429. `/_sys`, other VMs, `/vm/*/web`, `/vm/*/redis`, stop/snapshot/restore/telemetry,
+`/run` and `/job` still need RUN_TOKEN. FastAPI's `root_path` comes from the `X-Forwarded-Prefix` the DO sets, so
+`/docs` loads `/vm/fastapi/http/openapi.json`.
+
 ## What runs
 
 | | version |
