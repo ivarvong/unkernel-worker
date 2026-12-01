@@ -1999,6 +1999,37 @@ async function viewKey(token: string, what: string): Promise<string> {
  * A traced /vm/<id>/http request (src/otel.ts): the Worker's span is the parent of the DO's. Its arrival, response
  * head and response end (Date.now()) go to the DO once the body is through (webTraceWorker).
  */
+/**
+ * POST /vm/<id>/web/bench {kind: health|get|post, c, n, headers}: n requests at concurrency c from this Worker to the
+ * VM's /http (the same stub.fetch the /http route does, no client network in the numbers), timed on the Worker's
+ * clock (it advances at each response): p50/p90 to the end of the body, and req/s over the whole run (docs/fastapi/
+ * README.md "Speed"). Admin only (the /web routes need the bearer).
+ */
+async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string> }): Promise<Record<string, unknown>> {
+	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
+	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
+	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^(x-bench-arm|x-uk-defer)$/i.test(k) && typeof v === "string"));
+	const one = async (i: number): Promise<[number, number]> => {
+		const u = `https://bench/vm/${vm}/http/${kind === "health" ? "health" : kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "items"}`;
+		const init: RequestInit = kind === "post" ? { method: "POST", headers: { ...extra, "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : { headers: extra };
+		const t0 = Date.now();
+		const r = await stub.fetch(new Request(u, init));
+		await r.arrayBuffer();
+		return [r.status, Date.now() - t0];
+	};
+	for (let i = 0; i < c; i++) await one(-1 - i); // warm the keep-alive connections
+	const res: Array<[number, number]> = [];
+	let next = 0;
+	const t0 = Date.now();
+	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { const i = next++; res.push(await one(i)); } }));
+	const wall = Date.now() - t0;
+	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
+	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
+	const codes: Record<string, number> = {};
+	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
+	return { case: kind, c, n, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1) };
+}
+
 async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext, o: { ping?: boolean; publicBase?: string; report?: boolean } = {}): Promise<Response> {
 	// The Worker <-> DO round trip on its own, just before (a trivial RPC; at c=1 the object is idle then): in production
 	// the DO's clock stands still while it computes, so only the Worker can time the DO, and this splits that time.
@@ -2270,13 +2301,14 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
 			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
 			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
 			if (wb[2] === "traces") return Response.json(await stub.webTraces());
+			if (wb[2] === "bench" && req.method === "POST") return Response.json(await webBench(stub, wb[1]!, await req.json().catch(() => ({})) as Parameters<typeof webBench>[2]));
 			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
