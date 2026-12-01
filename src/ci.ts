@@ -47,6 +47,10 @@ export interface RunSpec {
 	jobBudgetMs?: number;
 	/** CI platform (src/platform): keep each attempt's whole output (up to ~950 KB) for logs(). */
 	fullLogs?: boolean;
+	/** Shard disk layout (store.ts: c64, c128, c256, c1024 or log); default: the VM Worker's DISK_LAYOUT. */
+	diskLayout?: string;
+	/** Storage and memory knobs for every shard and job (store.ts DiskConfig; a job's memoryMiB still wins). */
+	disk?: Record<string, unknown>;
 }
 
 /** Infrastructure failures of one job retried before it is reported as infra. */
@@ -101,11 +105,13 @@ const CHILD_KILLED = /signal: 'SIGKILL'|with signal SIGKILL/;
 type VMStub = {
 	selftest(cmds: string[], memoryMiB: number, timeoutSec: number, probeMiB: number, opts?: { outMax?: number; env?: Record<string, string> }): Promise<Record<string, unknown>>;
 	diskImport(name: string): Promise<Record<string, unknown>>;
-	diskPrepare(name: string, noImport?: boolean): Promise<Record<string, unknown>>;
+	diskPrepare(name: string, noImport?: boolean, opts?: { layout?: string; disk?: Record<string, unknown> }): Promise<Record<string, unknown>>;
 	diskDigest(): Promise<Record<string, unknown>>;
 	acct(): Promise<Record<string, unknown>>;
 	diskExport(name: string, replace?: boolean): Promise<Record<string, unknown>>;
-	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number; budgetMs?: number; notify?: { run: string; idx: number }; outMax?: number }): Promise<{ status: number; body: Record<string, unknown> }>;
+	goldenRechunk(name: string, layout: string): Promise<Record<string, unknown>>;
+	goldenDigest(name: string): Promise<Record<string, unknown>>;
+	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number; budgetMs?: number; notify?: { run: string; idx: number }; outMax?: number; disk?: Record<string, unknown> }): Promise<{ status: number; body: Record<string, unknown> }>;
 	jobStatus(id?: string): Promise<{ status: number; body: Record<string, unknown> }>;
 	jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }>;
 };
@@ -125,7 +131,7 @@ function vmNs(ctx: { exports?: unknown }, env: unknown): NS {
 const vmStub = (ns: NS, vm: string, hint?: string | null) => ns.get(ns.idFromName(`run-${vm}`), hint ? { locationHint: hint } : undefined) as VMStub;
 
 /** VM.selftest with the Worker's own retry: a used isolate is recycled by a memory reset before anything runs. */
-async function selftest(ns: NS, vm: string, hint: string | null, cmd: string, mem: number, timeoutSec: number, opts?: { outMax?: number; env?: Record<string, string> }): Promise<Record<string, unknown>> {
+async function selftest(ns: NS, vm: string, hint: string | null, cmd: string, mem: number, timeoutSec: number, opts?: { outMax?: number; env?: Record<string, string>; disk?: Record<string, unknown> }): Promise<Record<string, unknown>> {
 	let replays = 0;
 	const t0 = Date.now();
 	for (let attempt = 0; ; attempt++) {
@@ -314,6 +320,7 @@ export class CI extends DurableObject {
 	#hint(shard: number): string | null { return (this.#sql.exec("SELECT hint FROM shards WHERE idx = ?", shard).toArray()[0]?.hint as string | null) ?? null; }
 
 	#spec(): RunSpec & { pool: string } { return JSON.parse(this.#get("spec") ?? "{}"); }
+	#layoutOpt(): { layout?: string; disk?: Record<string, unknown> } { const sp = this.#spec(), l = sp.diskLayout; return { ...(typeof l === "string" ? { layout: l } : {}), ...(sp.disk ? { disk: sp.disk } : {}) }; }
 
 	async #tick(): Promise<void> {
 		const spec = this.#spec(), now = Date.now();
@@ -416,7 +423,7 @@ export class CI extends DurableObject {
 	async #seed(idx: number, vm: string, golden: string, noImport: boolean): Promise<void> {
 		const t = Date.now();
 		let r: Record<string, unknown>;
-		try { r = await vmStub(this.#ns(), vm, this.#hint(idx)).diskPrepare(golden, noImport); } catch (e) { r = { failed: String((e as Error).message ?? e) }; }
+		try { r = await vmStub(this.#ns(), vm, this.#hint(idx)).diskPrepare(golden, noImport, this.#layoutOpt()); } catch (e) { r = { failed: String((e as Error).message ?? e) }; }
 		const ms = Date.now() - t;
 		this.#sql.exec("UPDATE shards SET rows = rows + ? WHERE idx = ?", typeof r.rowsWritten === "number" ? r.rowsWritten : 0, idx);
 		if (r.needImport) { this.#sql.exec("UPDATE shards SET state = 'import', until = 0 WHERE idx = ?", idx); return; }
@@ -450,7 +457,7 @@ export class CI extends DurableObject {
 		const t = Date.now();
 		const secrets = this.#get("secrets");
 		const r = await selftest(this.#ns(), vm, this.#hint(shard), this.#wrap(j.cmd as string, spec, "run"), j.mem as number, j.timeout as number,
-			spec.fullLogs || secrets ? { ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(secrets ? { env: JSON.parse(secrets) as Record<string, string> } : {}) } : undefined);
+			{ ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(secrets ? { env: JSON.parse(secrets) as Record<string, string> } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}) });
 		const ms = Date.now() - t;
 		if (spec.fullLogs) this.#keepLog(idx, (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.out);
 		const v = classify(r);
@@ -514,7 +521,7 @@ export class CI extends DurableObject {
 		let r: { status: number; body: Record<string, unknown> };
 		// The first fallback poll comes POLL_FALLBACK_MS after the start; the job's end normally arrives first (jobDone).
 		this.#set(`polled:${idx}`, Date.now());
-		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}), budgetMs: (j.budget_ms as number | null) ?? spec.jobBudgetMs ?? JOB_BUDGET_MS, notify: { run: this.#get("id")!, idx }, ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}) }); }
+		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}), budgetMs: (j.budget_ms as number | null) ?? spec.jobBudgetMs ?? JOB_BUDGET_MS, notify: { run: this.#get("id")!, idx }, ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}) }); }
 		catch (e) { return this.#finish(idx, shard, { state: "infra", rc: null, tail: "", note: `job API: ${(e as Error).message ?? e}` }, 0, j.mem as number); }
 		if (r.status === 202 && r.body?.id) {
 			this.#sql.exec("UPDATE jobs SET jobref = ?, note = 'job API' WHERE idx = ?", String(r.body.id), idx);
@@ -719,18 +726,33 @@ export async function ciFetch(req: Request, env: CIEnv, ctx: ExecutionContext): 
 		try { return Response.json(await vmStub(ex.VM, b.vm).diskExport(parts[2]!, !!b.replace)); }
 		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
 	}
+	// POST /ci/golden/<name>/rechunk {vm, layout}: make that golden's chunk layout (a utility VM does the work);
+	// POST /ci/golden/<name>/digest {vm}: its logical digest from the export's own objects (the reset proof's reference).
+	if (parts[1] === "golden" && parts.length === 4 && req.method === "POST" && (parts[3] === "rechunk" || parts[3] === "digest") && GOLDEN_NAME.test(parts[2]!)) {
+		let b: { vm?: string; layout?: string };
+		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		if (!b.vm || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return Response.json({ error: "need vm" }, { status: 400 });
+		const stub = vmStub(ex.VM, b.vm);
+		try { return Response.json(parts[3] === "rechunk" ? await stub.goldenRechunk(parts[2]!, String(b.layout ?? "c64")) : await stub.goldenDigest(parts[2]!)); }
+		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
+	}
 	// GET /ci/vm/<vm>/digest | /acct: a shard's data disk digest (store rows) or its rows-written counters.
-	if (parts[1] === "vm" && parts.length === 4 && req.method === "GET" && /^[A-Za-z0-9_-]{1,64}$/.test(parts[2]!) && (parts[3] === "digest" || parts[3] === "acct")) {
-		const stub = vmStub(ex.VM, parts[2]!);
-		try { return Response.json(parts[3] === "digest" ? await stub.diskDigest() : await stub.acct()); }
+	if (parts[1] === "vm" && parts.length === 4 && req.method === "GET" && /^[A-Za-z0-9_-]{1,64}$/.test(parts[2]!) && (parts[3] === "digest" || parts[3] === "acct" || parts[3] === "info" || parts[3] === "bench")) {
+		const stub = vmStub(ex.VM, parts[2]!) as VMStub & { diskInfo(): Promise<Record<string, unknown>>; storeBench(): Promise<Record<string, unknown>> };
+		try { return Response.json(parts[3] === "digest" ? await stub.diskDigest() : parts[3] === "info" ? await stub.diskInfo() : parts[3] === "bench" ? await stub.storeBench() : await stub.acct()); }
+		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
+	}
+	// POST /ci/vm/<vm>/wipe: delete everything that VM stores (VM.diskWipe; refused while it runs something).
+	if (parts[1] === "vm" && parts.length === 4 && req.method === "POST" && parts[3] === "wipe" && /^[A-Za-z0-9_-]{1,64}$/.test(parts[2]!)) {
+		try { return Response.json(await (vmStub(ex.VM, parts[2]!) as VMStub & { diskWipe(): Promise<Record<string, unknown>> }).diskWipe()); }
 		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
 	}
 	// POST /ci/vm/<vm>/prepare {golden}: make that VM's disk the golden (a pool reset, or an import), e.g. to build a new golden from it.
 	if (parts[1] === "vm" && parts.length === 4 && req.method === "POST" && parts[3] === "prepare" && /^[A-Za-z0-9_-]{1,64}$/.test(parts[2]!)) {
-		let b: { golden?: string };
+		let b: { golden?: string; layout?: string; disk?: Record<string, unknown> };
 		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 		if (!b.golden || !/^[A-Za-z0-9._-]{1,64}$/.test(b.golden)) return Response.json({ error: "need golden" }, { status: 400 });
-		try { return Response.json(await vmStub(ex.VM, parts[2]!).diskPrepare(b.golden)); }
+		try { return Response.json(await vmStub(ex.VM, parts[2]!).diskPrepare(b.golden, false, { ...(b.layout ? { layout: b.layout } : {}), ...(b.disk && typeof b.disk === "object" ? { disk: b.disk } : {}) })); }
 		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
 	}
 	if (parts[1] && /^r-[a-z0-9-]{1,40}$/.test(parts[1])) {

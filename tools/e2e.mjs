@@ -2,7 +2,8 @@
 // End-to-end stages against a running local `cf dev` (started by ../e2e.sh). One line per stage:
 //   PASS|FAIL  <stage>  <seconds>  <detail>
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
-// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages).
+// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
+// object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
 import { appendFileSync } from "node:fs";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
@@ -13,6 +14,11 @@ const LOG = process.env.E2E_LOG;
 const tag = `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const auth = { authorization: `Bearer ${RUN}` };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const EXTRA = JSON.parse(process.env.E2E_HEADERS || "{}");
+if (Object.keys(EXTRA).length) {
+	const f = globalThis.fetch;
+	globalThis.fetch = (u, o = {}) => f(u, { ...o, headers: { ...EXTRA, ...Object.fromEntries(new Headers(o.headers)) } });
+}
 
 /** A failing stage's details: to E2E_LOG (local runs, printed by e2e.sh at the end), else straight to stdout (--url). */
 function log(name, what) {
@@ -61,7 +67,7 @@ async function job(vm, spec, maxMs = 180000) {
 /** The terminal: wait for a prompt, send each command, collect the screen; resolve when `until` matches. */
 function term(vm, cmds, until, maxMs) {
 	return new Promise((resolve, reject) => {
-		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`);
+		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`, Object.keys(EXTRA).length ? { headers: EXTRA } : undefined);
 		ws.binaryType = "arraybuffer";
 		const dec = new TextDecoder();
 		let out = "", sent = 0, i = 0;
@@ -146,6 +152,16 @@ const stages = [
 		// At least the forced one; a real platform reset on a brand-new object (prod) can add more.
 		must(j.replays >= 1 && res(j, 0).code === 0 && /WROTE/.test(res(j, 0).out) && j.synced === true, `replays ${j.replays} code ${res(j, 0).code}`, brief(j));
 		return `simulated reset on save 2 -> replays ${j.replays}, rc 0, synced:true, saves ${j.disk?.saves}`;
+	}],
+	["reset/data", async () => {
+		// A run that dies after its overwrite of /data/keep was saved (save 12 throws the reset; at save 3 nothing of it was) is replayed on the disk as it was before
+		// it: the replay must read the previous run's /data/keep, not the first attempt's overwrite of it.
+		const sum = "sudo md5sum /data/keep | cut -c1-32";
+		const a = await run(`${tag}-rd`, [`sudo dd if=/dev/urandom of=/data/keep bs=1M count=8 2>/dev/null && sync && ${sum}`], { timeoutSec: 120 });
+		const j = await run(`${tag}-rd`, [`echo BEFORE $(${sum}); test ! -e /data/once || { echo SEEN-BEFORE; exit 1; }; sudo dd if=/dev/urandom of=/data/keep bs=1M count=8 conv=notrunc 2>/dev/null && sync && sudo dd if=/dev/urandom of=/data/once bs=1M count=24 2>/dev/null && sync && echo WROTE`], { timeoutSec: 120, failSaveAt: 12 });
+		const want = res(a, 0).out.trim(), got = res(j, 0).out.match(/^BEFORE (\S+)/m)?.[1];
+		must(/^[0-9a-f]{32}$/.test(want) && got === want && j.replays >= 1 && j.rolledBackBlocks > 0 && /WROTE/.test(res(j, 0).out), `keep ${want} replay read ${got}, replays ${j.replays}, rolled back ${j.rolledBackBlocks}`, brief(j));
+		return `replays ${j.replays}, rolled back ${j.rolledBackBlocks}, replay read the pre-run file`;
 	}],
 	["clock", async () => {
 		// Guest time against host wall time, at 64 and 96 MiB: a CPU loop, then (64 MiB) a swap-heavy hog. The guest's
@@ -268,7 +284,8 @@ const stages = [
 ];
 stages.push(...stages.splice(stages.findIndex(([n]) => n === "ci"), 1)); // last: it ran alongside the others
 if (FULL) stages.push(["swap/terminal", async () => {
-	const out = await term(`${tag}-t2`, [hog(192)], /HOG_OK|\$ $/, 240000);
+	// Anchored: the terminal echoes the command, whose text contains "echo HOG_OK" (an unanchored match ended the wait at once).
+	const out = await term(`${tag}-t2`, [hog(192)], /^HOG_OK \d+MB/m, 240000);
 	must(/^HOG_OK \d+MB/m.test(out), "hog in the terminal", out.slice(-2000));
 	return out.match(/^HOG_OK \d+MB.*/m)[0];
 }]);

@@ -17,7 +17,8 @@ import type { BaseDisk, CowDisk } from "../unkernel/js/core/block.ts";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
 import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../unkernel/js/core/snapshot.ts";
 import { starve, vclock, yieldGate } from "../unkernel/js/core/wasi.ts";
-import { ioPulse, journalRows, rollbackJournal, storedGen } from "./store.ts";
+import { ioPulse, journalRows, rollbackJournal, storedGen, clearJournal, compactLog, guestPrelude, type DiskConfig } from "./store.ts";
+const guestPreludeOf = (c: Record<string, unknown>) => guestPrelude(c as unknown as DiskConfig);
 import { socketsBackend, type EgressPolicy } from "./net.ts";
 import { swapLine } from "./swap.ts";
 
@@ -59,7 +60,11 @@ export interface JobDeps {
 	/** The distro image (alpine.erofs), with a stable identity. */
 	distro(): Promise<BaseDisk>;
 	/** The data disk, journaled; "refuse" a store of another identity (a restore). */
-	dataDisk(log: (m: string) => void, opts: { journal: boolean; onMismatch: "clear" | "refuse" }): Promise<CowDisk>;
+	dataDisk(log: (m: string) => void, opts: { journal: boolean; onMismatch: "clear" | "refuse"; disk?: Record<string, unknown> }): Promise<CowDisk>;
+	/** The effective disk config for a job's `disk` (store.ts DiskConfig), recorded with the job. */
+	diskConfig?(over?: unknown): Record<string, unknown> & { memoryMiB: number };
+	/** The open data disk's store counters (rows, syncs, memory), for the hop record. */
+	diskStats?(): Record<string, unknown>;
 	/** Kernels started in this isolate so far, and count one more. */
 	kernels(): number;
 	addKernel(): void;
@@ -89,7 +94,9 @@ export interface JobSpec {
 	notify?: { run: string; idx: number };
 	/** Bytes of the output's end kept in outTail (default TAIL; the CI platform asks for its full logs). */
 	outMax?: number;
-	/** Swapfile MiB (swap.ts), turned on at the job's start; 0 for none. index.ts fills in the default. */
+	/** Storage and memory knobs (store.ts DiskConfig); recorded with the job as `config`, its memoryMiB wins. */
+	disk?: Record<string, unknown>;
+	/** Swapfile MiB (swap.ts), turned on at the job's start; 0 for none. index.ts fills in the default (DiskConfig.swapMiB wins). */
 	swap?: number;
 	/** Test only: in hop `crashHop`, at this CPU estimate, exhaust memory once (a reset, as a real memory limit is). */
 	crashAtMs?: number; crashHop?: number;
@@ -100,6 +107,8 @@ export interface JobSpec {
 interface Hop { n: number; kind: string; phase: string; startedAt: number; version?: string }
 interface Job {
 	id: string; vm: string; cmds: string[]; memoryMiB: number; budgetMs: number; timeoutSec: number; maxHops: number; outMax?: number; swap?: number;
+	/** The job's disk config as given (`disk`), and as it ran (`config`). */
+	disk?: Record<string, unknown>; config?: Record<string, unknown>;
 	state: "running" | "done" | "failed" | "lost" | "timeout" | "cancelled";
 	rc: number | null; startedAt: number; finishedAt: number | null; error?: string;
 	notify?: { run: string; idx: number };
@@ -215,7 +224,8 @@ export class JobRunner {
 		sql.exec("DELETE FROM jobsnap");
 		sql.exec("DELETE FROM jobctl WHERE k = 'drain'"); // a drain left over from before (the CI starts no job while it drains)
 		const j: Job = {
-			id, vm, cmds: spec.cmds, memoryMiB: clamp(spec.memoryMiB, 64, 128, 96), budgetMs: clamp(spec.budgetMs, 5000, 270000, 240000),
+			id, vm, cmds: spec.cmds, memoryMiB: clamp(spec.disk && typeof spec.disk.memoryMiB === "number" ? spec.disk.memoryMiB : spec.memoryMiB, 64, 128, 96),
+			...(spec.disk && typeof spec.disk === "object" ? { disk: spec.disk, config: this.#d.diskConfig?.({ memoryMiB: spec.memoryMiB, swapMiB: spec.swap, ...spec.disk }) } : {}), budgetMs: clamp(spec.budgetMs, 5000, 270000, 240000),
 			timeoutSec: clamp(spec.timeoutSec, 60, 86400, 7200), maxHops: clamp(spec.maxHops, 1, 500, 50), outMax: clamp(spec.outMax, TAIL, 960000, TAIL), swap: clamp(spec.swap, 0, 8192, 0),
 			state: "running", rc: null, startedAt: Date.now(), finishedAt: null, hops: 0, checkpoints: 0, slot: null,
 			baseGen: storedGen(sql), hop: null, retries: 0, outTail: "", cpuEstMs: 0,
@@ -224,7 +234,7 @@ export class JobRunner {
 			...(spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: { period: Math.max(1000, Number(spec.telemetry.period) || 100000), key: String(spec.telemetry.key ?? "").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 120) || `job-${id}` } } : {}),
 		};
 		this.#d.ctx.storage.transactionSync(() => {
-			sql.exec("DELETE FROM blk_undo");
+			clearJournal(sql);
 			this.#put(j);
 		});
 		await this.#d.ctx.storage.setAlarm(Date.now() + 100);
@@ -286,7 +296,7 @@ export class JobRunner {
 		j.hop = null;
 		this.#d.ctx.storage.transactionSync(() => {
 			sql.exec("DELETE FROM jobsnap");
-			sql.exec("DELETE FROM blk_undo");
+			clearJournal(sql);
 			this.#put(j);
 		});
 		await this.#d.ctx.storage.sync();
@@ -404,7 +414,7 @@ export class JobRunner {
 			const adm = await this.#d.admit?.(j.vm, j.memoryMiB);
 			if (adm) { admitted = adm.token; hop.isolate = adm.isolate; if (adm.evicted.length) hop.evicted = adm.evicted; }
 			if (!j.checkpoints) {
-				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear" });
+				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear", disk: j.disk });
 				vm = await createKernelOn(this.#d.platform, {
 					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
 					disks: [data], onOutput: () => {}, log,
@@ -418,7 +428,7 @@ export class JobRunner {
 				const snap = streamedSnapshot(() => (function* () {
 					for (const r of sql.exec("SELECT d FROM jobsnap WHERE slot = ? ORDER BY i", slot)) yield new Uint8Array(r.d as ArrayBuffer);
 				})());
-				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse" });
+				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse", disk: j.disk });
 				vm = await createKernelOn(this.#d.platform, {
 					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
 					disks: [data], onOutput: () => {}, log,
@@ -497,6 +507,7 @@ export class JobRunner {
 			});
 			j.cpuEstMs += cpu;
 			hop.rowsWritten = rowsNow();
+			try { hop.disk = this.#d.diskStats?.(); } catch { /* diagnostics only */ }
 			if (why === "done") {
 				a.phase = "finishing";
 				await within(vm.exec("/bin/sync"), 60000);
@@ -508,9 +519,12 @@ export class JobRunner {
 				Object.assign(hop, { end: "done", rc: j.rc, totalWallS: Math.round((Date.now() - j.startedAt) / 1000) });
 				this.#hopLog(j, hop);
 				// The disk now holds the job's final state: no rollback.
-				sql.exec("DELETE FROM blk_undo");
+				clearJournal(sql);
 				j.rowsWritten! += rowsNow();
 				await this.#end(j, "done");
+				// The log's overwritten blocks (store.ts compactLog): the job's journal is closed now.
+				const cm = typeof j.config?.compactMiB === "number" ? j.config.compactMiB : 64;
+				try { hop.compact = cm ? await compactLog(ctx.storage, { minDeadBytes: cm << 20 }) : null; } catch (e) { console.log(`[job] compact: ${e}`); }
 				return;
 			}
 			if (why === "exited" || why === "cancel" || why === "timeout") {
@@ -573,6 +587,8 @@ export class JobRunner {
 		const lines = ["cd /data || exit 1"];
 		// Swap on in the job's own script, so it runs once per fresh start: a restored kernel already has it.
 		if (j.swap) lines.push(`${swapLine(j.swap)} >/dev/null 2>&1 || echo "[job] swap not enabled"`);
+		// The job's zswap knobs (store.ts guestPrelude: pool %, compressor), after swap.ts's defaults.
+		if (j.config) lines.push(guestPreludeOf(j.config));
 		for (const c of j.cmds) lines.push(`printf '+ %s\\n' ${q(c)}`, c, "__rc=$?; [ $__rc -eq 0 ] || exit $__rc");
 		const script = lines.join("\n") + "\n";
 		const sh = `sudo install -d -o user /data/job ${dir} && printf %s ${b64(script)} | base64 -d > ${dir}/run.sh && ` +
@@ -622,7 +638,7 @@ export class JobRunner {
 						j.retries = 0;
 						j.hop = null;
 						ctx.storage.transactionSync(() => {
-							sql.exec("DELETE FROM blk_undo");
+							clearJournal(sql);
 							sql.exec("DELETE FROM jobsnap WHERE slot = ?", 1 - slot);
 							this.#put(j);
 						});
