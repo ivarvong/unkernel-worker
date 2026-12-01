@@ -133,6 +133,11 @@ wait is not in the DO at all: the Worker↔DO round trip, 37–42 ms p50 for a t
 once on a reused connection that closed before a byte came back. Streaming request bodies, `x-uk-pool: 0` or
 `WEB_POOL=0` use the old path. 0 errors and 0 retries in the runs below (271 reuses in prod).
 
+The pool's idle window is 4 s, under uvicorn's 5 s keep-alive, so a request after ~5 s of idle still paid a
+new kwtty CONNECT (p50 4.35 ms in 6/6 after-idle prod traces). A 3 s in-DO `GET /health` on the pool, which
+does not reset the 5-minute VM idle clock, plus an eager open at restore, closes that gap
+([t100u report](data/traces/t100u/REPORT.md)).
+
 Local, kotel on, p50 of 30 at c=1 (ms; DO and guest rows on the DO clock, workerd's 1 ms timer):
 
 | hop | health old | health new | get old | get new | post old | post new |
@@ -472,13 +477,16 @@ put a lock in front of the default entrypoint. Workers Caching sits in front of 
 requests for the same cache key arrive at one colo with no fresh entry, runs that entrypoint **once** and
 streams the response to every waiter.
 
-**Freshness:** successful responses carry `Cache-Control: public, max-age=0, must-revalidate`. The stored entry
-is stale the moment it is written, so a later request is never served that leftover body — the Worker (and the
-DO) run again. `must-revalidate` also turns off Cloudflare's default stale-if-error (otherwise a Worker 5xx
-could have served the previous body indefinitely). Errors, 429s and non-2xx are `Cache-Control: no-store` and
-do not collapse. Authenticated requests never enter `PublicFastApi`. `Set-Cookie` is stripped. POSTs are uncached
-and there is no purge-on-POST: with max-age=0 there is nothing fresh to purge. Collapsing is per cache key
-(the full URL, so each `?limit=` is distinct) and per colo; two colos that miss at once each run the DO once.
+**Freshness:** successful data responses (`/health`, `/items/{id}`, `/items?limit=`) carry
+`Cache-Control: public, max-age=0, must-revalidate`. The stored entry is stale the moment it is written, so a
+later request is never served that leftover body — the Worker (and the DO) run again. `must-revalidate` also
+turns off Cloudflare's default stale-if-error (otherwise a Worker 5xx could have served the previous body
+indefinitely). `/docs` and `/openapi.json` are static and now carry `Cache-Control: public, max-age=300` (a
+later request at the same colo can HIT and skip the origin; see [data/traces/t100u/REPORT.md](data/traces/t100u/REPORT.md)).
+Errors, 429s and non-2xx are `Cache-Control: no-store` and do not collapse. Authenticated requests never enter
+`PublicFastApi`. `Set-Cookie` is stripped. POSTs are uncached and there is no purge-on-POST: with max-age=0
+on data routes there is nothing fresh to purge. Collapsing is per cache key (the full URL, so each `?limit=`
+is distinct) and per colo; two colos that miss at once each run the DO once.
 
 `x-cache` is `HIT` only if `Cf-Cache-Status` is HIT (a leftover fresh body — not expected with max-age=0).
 A fill, a revalidation, and the waiters of a collapsed burst all see `MISS` (or EXPIRED / REVALIDATED) and
@@ -528,6 +536,34 @@ collapse is weaker than the Worker-clock 1/8 — each colo collapses only its ow
 
 fastapi-enam is still running as a point-in-time copy; it is not the public default and it diverges from fastapi
 on every write. Ivar has not decided its fate.
+
+## After-idle CONNECT, `/docs` TTL, R2, hugepages (t100u)
+
+Tuesday, December 1, 2026, afternoon ET. 83 unique public traces plus a Worker-clock A/B. Full stage table,
+round-trip counts, verdicts, and numbers: [data/traces/t100u/REPORT.md](data/traces/t100u/REPORT.md).
+
+**Fewer round trips.** Public `webPing` was already off (0/83). The leftover RT was the after-idle kwtty
+CONNECT (p50 4.35 ms). Prod now keeps the guest HTTP bridge warm (3 s heartbeat, default on). Worker-clock
+A/B, 3 repeats, n=6, idleMs=5200, DO IAD: every `off` run opened 6 connections; every `on` run opened 0 and
+reused 13. Matched DFW Worker p50 was flat (~51–53 ms) because the Worker→DO RPC dominates; the reconnect is
+still gone. Kept. Waterfalls (also written to `/workspace/`):
+[after-idle GET](data/traces/t100u/t100u-waterfall-after-idle-get.png),
+[warm POST](data/traces/t100u/t100u-waterfall-warm-post.png).
+
+**R2.** Warm requests do not touch R2. A snapshot restore after deploy reported `boot.totalMs=117` with every
+sub-counter also 117 (cannot split R2 vs SQLite vs restore). The triggering `/health` was 1633 ms client,
+mostly Worker/isolate and Worker→DO. No restore-path change.
+
+**Hugepages.** No page-fault, TLB, or THP spans in the 83 traces (kotel off; guest idle is timer / host wake
+only). No hugepage work.
+
+**Workers Cache.** `/docs` and `/openapi.json` now have `max-age=300`. First `/docs` per colo was MISS (ATL
+674.6 ms client, DFW 619.8 ms); subsequent HITs (n=22) p50 250.5 ms client, and they skip the origin (no new
+traces). Client HIT time from this box is still mostly box-to-edge RTT. Data routes stay `max-age=0,
+must-revalidate`. Kept.
+
+Shipped in PRs #43 and #44 on `unkernel-redis-poc` only, Version ID `8b219ccb-f05b-48dc-bacc-5f96fcebc59f`.
+`fastapi-enam` is still running and is not the public default.
 
 ## Reproduce
 
