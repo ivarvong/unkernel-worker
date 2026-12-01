@@ -6,27 +6,30 @@
 # stage), and removes everything, also on failure or Ctrl-C. Exit 0 only if every stage passed.
 #   --kprof  profiling on (KPROF_PERIOD=100000 in the dev server) and the "prof" stage
 #   --slow-store MS  add MS of latency after each data-disk commit (prod-like slow swap-out; E2E_HOOKS)
+#   --nativefn  the "nativefn" stage (tools/nativefn; skipped if not built). The dev server gets NATIVE_FN=${NATIVE_FN:-1}:
+#            NATIVE_FN=0 ./e2e.sh --nativefn --only nativefn shows the stage failing with the host side off
 #   --full   the slow variants too (the stock node shim, a 2x-RAM hog in the terminal)
 #   --url U --secrets-file F   run the stages against a deployed Worker at U instead (tokens VM_TOKEN and
 #            RUN_TOKEN read from F, never printed; nothing is started or created locally). E2E_HEADERS='{"h":"v"}'
 #            in the environment adds headers to every request (e.g. an access proxy in front of the Worker)
-#   --only   just these stages: auth run+sync net node reset reset/data clock swap/run job swap/job http isolate terminal ci [swap/terminal]
+#   --only   just these stages: auth run+sync net node reset reset/data clock swap/run job swap/job http isolate terminal ci [swap/terminal] [nativefn]
 # Don't edit cf-worker/src or js/ while it runs: cf dev reloads on a change and kills the runs in flight.
 # WRANGLER_REGISTRY_PATH is private to the run: local dev sessions otherwise share one registry
 # (~/Library/Preferences/.wrangler/registry), and another session of a worker named unkernel-dev starting or
 # stopping would hot-reload this one mid-run (and this one would disturb theirs).
 set -uo pipefail
 CF=$(cd "$(dirname "$0")" && pwd)
-FULL=0 ONLY="" URL="" SECRETS="" KPROF=0 SLOW=0
+FULL=0 ONLY="" URL="" SECRETS="" KPROF=0 SLOW=0 NFN=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--full) FULL=1 ;;
 		--kprof) KPROF=1 ;;
+		--nativefn) NFN=1 ;;
 		--slow-store) SLOW=${2:-0}; shift ;;
 		--only) ONLY=${2:-}; shift ;;
 		--url) URL=${2:-}; shift ;;
 		--secrets-file) SECRETS=${2:-}; shift ;;
-		-h|--help) sed -n '3,15p' "$0"; exit 0 ;;
+		-h|--help) sed -n '3,17p' "$0"; exit 0 ;;
 		*) echo "unknown argument $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -36,7 +39,7 @@ if [ -n "$URL" ]; then
 	[ -f "$SECRETS" ] || { echo "--url needs --secrets-file with VM_TOKEN and RUN_TOKEN" >&2; exit 2; }
 	tok() { grep "^$1=" "$SECRETS" | head -1 | cut -d= -f2-; }
 	echo "remote: $URL"
-	E2E_BASE="${URL%/}" E2E_RUN_TOKEN="$(tok RUN_TOKEN)" E2E_VM_TOKEN="$(tok VM_TOKEN)" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF node "$CF/tools/e2e.mjs"
+	E2E_BASE="${URL%/}" E2E_RUN_TOKEN="$(tok RUN_TOKEN)" E2E_VM_TOKEN="$(tok VM_TOKEN)" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN node "$CF/tools/e2e.mjs"
 	RC=$?; echo "e2e: $([ $RC = 0 ] && echo PASS || echo FAIL) in $(( $(date +%s) - T0 )) s"; exit $RC
 fi
 W=$(mktemp -d "${TMPDIR:-/tmp}/unkernel-e2e.XXXXXX") || exit 1
@@ -61,7 +64,7 @@ ln -s "$CF/node_modules" "$W/node_modules"
 export WRANGLER_REGISTRY_PATH="$W/registry"
 mkdir -p "$WRANGLER_REGISTRY_PATH"
 RUN_TOKEN=$(openssl rand -hex 24) VM_TOKEN=$(openssl rand -hex 24)
-( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars" )
+( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars" )
 free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
 PORT=$(free_port) IPORT=$(free_port)
 
@@ -79,7 +82,7 @@ if ! grep -q "Ready on" "$W/dev.log"; then
 fi
 echo "dev server on 127.0.0.1:$PORT after $(( $(date +%s) - T0 )) s (state in $W, removed at exit)"
 
-E2E_BASE="http://127.0.0.1:$PORT" E2E_RUN_TOKEN="$RUN_TOKEN" E2E_VM_TOKEN="$VM_TOKEN" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF \
+E2E_BASE="http://127.0.0.1:$PORT" E2E_RUN_TOKEN="$RUN_TOKEN" E2E_VM_TOKEN="$VM_TOKEN" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN \
 	E2E_LOG="$W/fail.log" node "$CF/tools/e2e.mjs"
 RC=$?
 if [ $RC != 0 ]; then
