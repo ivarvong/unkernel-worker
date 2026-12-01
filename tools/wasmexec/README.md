@@ -2,7 +2,14 @@
 
 `kwrun prog.wasm args...` (or `./prog.wasm` after a binfmt_misc registration) runs a WASI preview1 program on the host as
 V8-compiled wasm in a Worker Loader isolate; kwrun stays in the guest as the program's syscall proxy over vsock port 5556.
-Enable with a `LOADER` (Worker Loader) binding and `WASM_EXEC=1`. Host side: `src/wasmexec.ts`.
+Enable with a `LOADER` (Worker Loader) binding, a `GOLDEN` R2 bucket and `WASM_EXEC=1`. Host side: `src/wasmexec.ts`.
+
+Modules go by reference: kwrun sends the module's sha256 and size (the hash is cached in the xattr `user.kwrun.sha256`);
+the host keeps modules in R2 at `wasm/<sha256>`, and pulls a missing one from kwrun once, 1 MiB at a time, into an R2 put
+that checks the hash. The Loader call is made by `WasmHost`, a stateless entrypoint of the same Worker, which reads the
+module from R2 in its own isolate; the VM's isolate (guest RAM) only relays syscall frames. A loaded isolate is reused
+for the next run of the same module unless it still holds a previous run's memory (> 32 MiB, not yet collected); then
+the run gets a new isolate.
 
 - `kwrun.c`: the guest proxy (`zig cc -target aarch64-linux-musl -O2 kwrun.c -o kwrun`).
 - `big/`: large-file workload (gen/sha/count/copy), `cargo build --release --target wasm32-wasip1`.
