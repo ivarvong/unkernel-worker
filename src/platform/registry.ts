@@ -571,7 +571,7 @@ export class Platform extends DurableObject<PlatformEnv> {
 					if (tries >= BUILD_TRIES) this.#sql.exec("UPDATE goldens SET state = 'failed', error = ?, finished = ? WHERE name = ?", `export: ${r.failed}`, now(), name);
 					return;
 				}
-				log({ step: "export", ok: true, ms: now() - started, rows: r.rows, bytes: r.bytes, packed: r.packed, chunks: r.chunks });
+				log({ step: "export", ok: true, t0: started, ms: now() - started, rows: r.rows, bytes: r.bytes, packed: r.packed, chunks: r.chunks });
 				this.#sql.exec("UPDATE goldens SET state = 'candidate', manifest = ?, finished = ?, step_started = NULL, tries = 0 WHERE name = ?", JSON.stringify(r), now(), name);
 				this.#event("golden", `${name}: exported (${r.rows} blocks, ${Math.round(Number(r.packed) / 1048576)} MiB packed); candidate`);
 			})());
@@ -604,7 +604,10 @@ export class Platform extends DurableObject<PlatformEnv> {
 			const disk = (r.disk ?? {}) as Record<string, unknown>;
 			const ok = !r.failed && !r.error && res?.state === "done" && out.includes(s.expect) && r.synced !== false && !disk.saveErrors;
 			const tries = (g.tries as number) + 1;
-			log({ step: s.name, ok, tries, ms: now() - started, rc: res?.code ?? null, failed: r.failed ?? r.error ?? null, out: out.slice(-600), synced: r.synced ?? null });
+			// Trace (docs/ci-trace): t0 on this object's clock, bootMs/cmdMs/elapsedMs on the VM's, rows written by the step.
+			const img = r.baseImage as { source?: unknown; ms?: unknown } | undefined;
+			log({ step: s.name, ok, tries, t0: started, ms: now() - started, bootMs: r.bootMs ?? null, cmdMs: res?.ms ?? null, elapsedMs: r.elapsedMs ?? null, rows: r.rowsWritten ?? null, imageSource: img?.source ?? null,
+				rc: res?.code ?? null, failed: r.failed ?? r.error ?? null, out: out.slice(-600), synced: r.synced ?? null });
 			if (ok) this.#sql.exec("UPDATE goldens SET step = step + 1, tries = 0, step_started = NULL WHERE name = ?", name);
 			else if (tries >= BUILD_TRIES) {
 				this.#sql.exec("UPDATE goldens SET state = 'failed', error = ?, finished = ?, step_started = NULL WHERE name = ?", `${s.name}: ${String(r.failed ?? r.error ?? out.slice(-300))}`.slice(0, 500), now(), name);
