@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  parseKwtel, mysqlPackets, decodeCommand, isMysqlClientWrite, isMysqlClientRead, assignCopies,
+  parseKwtel, mysqlPackets, decodeCommand, isMysqlClientWrite, isMysqlClientRead,
 } from "./decode-kotel.mjs";
 
 const SYS_WRITE = new Set(["write", "writev", "sendto", "sendmsg", "sendmmsg", "sendfile", "pwrite64", "pwritev", "pwritev2"]);
@@ -18,14 +18,11 @@ function normSql(s) {
 
 function decodeQueries(dump) {
   const log = Buffer.from(dump.log, "base64");
-  const copies = (dump.copies || []).map((c) => ({
-    ts: c.ts, n: c.n, ret: c.ret, truncated: c.truncated, bytes: Buffer.from(c.b, "base64"),
-  }));
   const parsed = parseKwtel(log);
   const { recs, comms, faults = [], samples = [] } = parsed;
   const socks = recs.filter((r) => r.kind === "SOCK");
   const writes = socks.filter(isMysqlClientWrite).sort((a, b) => a.ts - b.ts);
-  assignCopies(writes, copies);
+  for (const w of writes) w.copyCount = w.payload ? 1 : 0;
   const bySk = new Map();
   for (const w of writes) {
     if (!bySk.has(w.sk)) bySk.set(w.sk, { sk: w.sk, comm: w.comm, laddr: w.laddr, lport: w.lport, raddr: w.raddr, rport: w.rport, writes: [] });
@@ -69,7 +66,7 @@ function decodeQueries(dump) {
     const rd = reads.find((r) => r.tid === q.tid && r.ts >= (q.ts ?? 0));
     if (rd) { q.rttNs = (rd.ts + rd.dur) - q.ts; q.rttMs = q.rttNs / 1e6; }
   }
-  return { log, copies, recs, comms, faults, samples, socks, writes, queries, streams };
+  return { log, dataRecs: parsed.dataRecs, dataTruncated: parsed.dataTruncated, recs, comms, faults, samples, socks, writes, queries, streams };
 }
 
 function parseStatus(text) {
@@ -200,15 +197,6 @@ function applyPsComms(comms, osText) {
   }
 }
 
-function looksPath(buf) {
-  if (!buf || !buf.length || buf.length > 4096) return null;
-  const z = buf.indexOf(0);
-  const s = buf.subarray(0, z >= 0 ? z : buf.length).toString("utf8");
-  if (!s || s.length < 2 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)) return null;
-  if (s.startsWith("/") || s.includes(".ibd") || s.includes("ibdata") || s.includes("ib_logfile") || s.includes("mysqld.sock") || s.includes(".frm") || s.includes("mysql")) return s;
-  return null;
-}
-
 function analyze(dump, label = "run") {
   const dec = decodeQueries(dump);
   applyPsComms(dec.comms, dump.pre?.os || "");
@@ -282,10 +270,10 @@ function analyze(dump, label = "run") {
   const onMysqlFd = sys.filter((r) => mysqlClientFds.has(`${r.tid}:${r.a0}`));
   const writeLike = onMysqlFd.filter((r) => SYS_WRITE.has(r.name) && r.ret > 0);
   const writevSend = writeLike.filter((r) => r.name === "writev" || r.name === "sendmsg" || r.name === "sendto" || r.name === "sendmmsg" || r.name === "sendfile");
-  // Payload coverage: SOCK WRITE already assigned copies. Also check SYS write/writev without SOCK?
+  // Payload coverage: each SOCK WRITE should be followed by its DATA record.
   const sockWriteMysql = socks.filter(isMysqlClientWrite);
   const writesMissingPayload = sockWriteMysql.filter((w) => !w.payload || w.payload.length !== Number(w.ret));
-  const writesZeroCopy = sockWriteMysql.filter((w) => w.copyCount === 0 && w.ret > 0);
+  const writesZeroCopy = sockWriteMysql.filter((w) => !w.payload && w.ret > 0);
 
   // First events for window timing
   const allTs = [
@@ -303,21 +291,11 @@ function analyze(dump, label = "run") {
   const windowBeforeNginx = firstHttp && tMin && firstHttp.ts - tMin > 5e6; // >5ms of records before HTTP? unusual
   const mysqlBeforeHttp = firstMysql && firstHttp && firstMysql.ts < firstHttp.ts;
 
-  // openat path correlation via copy_from_user
+  // openat paths: the kernel's PATH records (kwtel v2 path_ns) for slow enough calls
   const fdPath = new Map(); // tgid:fd -> path
   const openSys = sys.filter((r) => r.name === "openat" || r.name === "openat2");
   for (const o of openSys) {
-    if (o.ret < 0) continue;
-    const t0 = o.ts, t1 = o.ts + Math.max(o.dur, 1) + 1000;
-    let path = null;
-    for (const c of dec.copies) {
-      if (c.ts >= t0 && c.ts <= t1) {
-        const p = looksPath(c.bytes);
-        if (p) path = p;
-      }
-    }
-    const key = `${o.tgid}:${o.ret}`;
-    if (path) fdPath.set(key, path);
+    if (o.ret >= 0 && o.path) fdPath.set(`${o.tgid}:${o.ret}`, o.path);
   }
   const closeSys = sys.filter((r) => r.name === "close");
   // Don't delete on close mid-window; keep last path.
@@ -445,7 +423,8 @@ function analyze(dump, label = "run") {
       writevSendDetail: writevSend.slice(0, 20).map((r) => ({ name: r.name, ret: r.ret, tid: r.tid, fd: r.a0, comm: r.comm })),
       sockWritesMissingPayload: writesMissingPayload.length,
       sockWritesNoCopyFromUser: writesZeroCopy.length,
-      copiesDropped: dump.copiesDropped,
+      dataRecords: dec.dataRecs,
+      dataTruncated: dec.dataTruncated,
       firstRecordTs: tMin,
       firstHttp: firstHttp ? { op: firstHttp.op, ts: firstHttp.ts, relMs: (firstHttp.ts - tMin) / 1e6, lport: firstHttp.lport, rport: firstHttp.rport, comm: firstHttp.comm } : null,
       firstAccept: firstAccept ? { op: firstAccept.op, ts: firstAccept.ts, relMs: (firstAccept.ts - tMin) / 1e6, lport: firstAccept.lport, comm: firstAccept.comm } : null,
@@ -550,7 +529,7 @@ function markdown(report) {
   lines.push(`- Other INET SOCK (not :80 / :3306): ${g.otherInet.length}${g.otherInet.length ? " — " + g.otherInet.slice(0, 8).map((s) => `${s.comm} ${s.op} ${s.l}→${s.r}`).join("; ") : ""}`);
   lines.push(`- write/writev/sendto/sendmsg/sendfile on mysql client fds: ${JSON.stringify(g.sysOnMysqlFd)}`);
   lines.push(`- writev/sendmsg/sendto/sendfile SYS on mysql client fds: ${g.writevSendmsgSendtoSendfileOnMysqlFd} (php-fpm uses sendto for the MySQL wire writes)`);
-  lines.push(`- raw_copy_from_user coverage of those writes: SOCK WRITE rport=3306 with no copy payload: ${g.sockWritesNoCopyFromUser}; payload length ≠ ret: ${g.sockWritesMissingPayload}; copiesDropped: ${g.copiesDropped}. A zero here means sendto still went through raw_copy_from_user (no copy_from_iter / sendfile bypass observed).`);
+  lines.push(`- DATA coverage of those writes: SOCK WRITE rport=3306 with no DATA record: ${g.sockWritesNoCopyFromUser}; payload length ≠ ret: ${g.sockWritesMissingPayload}; DATA records ${g.dataRecords}, capped heads ${g.dataTruncated}.`);
   lines.push(`- First record → first :80 SOCK: ${g.recordsBeforeHttpMs == null ? "no :80 SOCK seen" : g.recordsBeforeHttpMs.toFixed(3) + " ms"} (${g.firstHttp ? g.firstHttp.op + " " + g.firstHttp.comm : "n/a"})`);
   lines.push(`- First ACCEPT: ${g.firstAccept ? g.firstAccept.comm + " +" + g.firstAccept.relMs.toFixed(3) + " ms lport=" + g.firstAccept.lport : "none in window"}`);
   lines.push(`- First mysql client WRITE: ${g.firstMysqlWrite ? g.firstMysqlWrite.comm + " +" + g.firstMysqlWrite.relMs.toFixed(3) + " ms" : "n/a"}`);
@@ -615,7 +594,7 @@ function markdown(report) {
     lines.push(`- ${gname}: ${v.n} recorded SYS, ${(v.durNs / 1e6).toFixed(3)} ms dur — ${fmtIo(v.byName)}`);
   }
   lines.push("");
-  lines.push("mysqld pread/pwrite/fsync attributed to paths (openat pathname from copy_from_user in the same syscall window; unmapped fds stay as fd:N):");
+  lines.push("mysqld pread/pwrite/fsync attributed to paths (openat path from the kernel's PATH record when the call took at least KOTEL_FILE_MS; unmapped fds stay as fd:N):");
   lines.push("");
   const paths = Object.values(k.mysqldIoByPath);
   if (!paths.length) lines.push("- (none attributed)");

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Decode a /vm/<id>/kotel dump: kwtel SYS/SOCK records + raw_copy_from_user
-// payloads → ordered MySQL COM_QUERY (and friends) for one WordPress GET.
+// Decode a /vm/<id>/kotel dump: kwtel SYS/SOCK records and the kernel's DATA records
+// (kwtel v2 data_cap: the first bytes of each socket read and write) → ordered MySQL
+// COM_QUERY (and friends) for one WordPress GET.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TEL = {
   PAD: 0, SAMPLE: 1, SWITCH: 2, EXEC: 3, MMAP: 4, SYS: 5, FAULT: 6, VM: 7, SOCK: 8, BLK: 9,
-  CLONE: 10, EXIT: 11, COUNTERS: 12, BOOT: 13, STACK: 100, SAMPLE_REF: 101,
+  CLONE: 10, EXIT: 11, COUNTERS: 12, BOOT: 13, DATA: 14, PATH: 15, STACK: 100, SAMPLE_REF: 101,
 };
 const SOCK_OP = { 1: "ACCEPT", 2: "CONNECT", 3: "READ", 4: "WRITE", 5: "CLOSE", 6: "SHUTDOWN" };
 const AF = { 1: "UNIX", 2: "INET", 10: "INET6" };
@@ -52,6 +53,9 @@ export function parseKwtel(buf) {
   const faults = [];
   const samples = [];
   const comms = new Map(); // tid -> comm
+  const lastSock = new Map(); // tid -> its last SOCK record (a DATA record follows it)
+  const lastSys = new Map(); // tid -> its last SYS record (a PATH record follows it)
+  let dataRecs = 0, dataTruncated = 0;
   for (let p = 0; p + HDR <= buf.length; ) {
     const type = dv.getUint16(p, true);
     const len = dv.getUint16(p + 2, true);
@@ -59,22 +63,42 @@ export function parseKwtel(buf) {
     const tid = dv.getUint32(p + 4, true);
     const ts = Number(dv.getBigUint64(p + 8, true));
     const b = p + HDR;
-    if (type === TEL.SWITCH) {
+    if (type === TEL.DATA) {
+      // struct kw_tel_data: sk u64, tgid u32, fd u32, ret s64, op u16, caplen u16, nr u32, then caplen bytes.
+      dataRecs++;
+      const s = lastSock.get(tid);
+      const sk = dv.getBigUint64(b, true).toString(16);
+      const ret = Number(dv.getBigInt64(b + 16, true));
+      const caplen = dv.getUint16(b + 26, true);
+      if (s && s.sk === sk && !s.payload) {
+        // Pad a capped head with zeros to the bytes the call moved, so MySQL packet framing stays aligned.
+        const payload = Buffer.alloc(Math.max(ret, caplen));
+        payload.set(buf.subarray(b + 32, b + 32 + caplen));
+        s.payload = payload;
+        s.truncated = caplen < ret;
+        if (s.truncated) dataTruncated++;
+      }
+      lastSock.delete(tid);
+    } else if (type === TEL.PATH) {
+      const s = lastSys.get(tid);
+      if (s && s.ts === ts) s.path = new TextDecoder().decode(buf.subarray(b + 16, b + 16 + dv.getUint32(b + 12, true)));
+      lastSys.delete(tid);
+    } else if (type === TEL.SWITCH) {
       const next = dv.getUint32(b, true);
       comms.set(next, cstr(buf, b + 32, 16));
     } else if (type === TEL.EXEC) {
       comms.set(tid, cstr(buf, b + 8, 16));
     } else if (type === TEL.SYS) {
-      recs.push({
+      lastSys.set(tid, recs[recs.push({
         kind: "SYS", ts, tid, tgid: dv.getUint32(b + 4, true),
         nr: dv.getUint32(b, true), name: SYS[dv.getUint32(b, true)] ?? `sys_${dv.getUint32(b, true)}`,
         ret: Number(dv.getBigInt64(b + 8, true)),
         dur: Number(dv.getBigUint64(b + 16, true)),
         a0: Number(dv.getBigUint64(b + 24, true)),
         a2: Number(dv.getBigUint64(b + 32, true)),
-      });
+      }) - 1]);
     } else if (type === TEL.SOCK) {
-      recs.push({
+      lastSock.set(tid, recs[recs.push({
         kind: "SOCK", ts, tid,
         op: SOCK_OP[dv.getUint16(b, true)] ?? String(dv.getUint16(b, true)),
         opId: dv.getUint16(b, true),
@@ -91,7 +115,7 @@ export function parseKwtel(buf) {
         lport: dv.getUint16(b + 56, true),
         rport: dv.getUint16(b + 58, true),
         tgid: dv.getUint32(b + 60, true),
-      });
+      }) - 1]);
     } else if (type === TEL.FAULT) {
       faults.push({
         kind: "FAULT", ts, tid,
@@ -112,7 +136,7 @@ export function parseKwtel(buf) {
   for (const r of recs) r.comm = comms.get(r.tid) || comms.get(r.tgid) || "?";
   for (const r of faults) r.comm = comms.get(r.tid) || comms.get(r.tgid) || "?";
   for (const r of samples) r.comm = comms.get(r.tid) || comms.get(r.tgid) || "?";
-  return { recs, comms, faults, samples };
+  return { recs, comms, faults, samples, dataRecs, dataTruncated };
 }
 
 export function mysqlPackets(buf) {
@@ -164,52 +188,16 @@ export function isMysqlClientRead(s) {
   return s.kind === "SOCK" && s.op === "READ" && s.ret > 0 && s.rport === 3306;
 }
 
-export function assignCopies(writes, copies) {
-  // Each SOCK WRITE covers copies whose ts is in (ts, ts+dur] of the same... we
-  // don't have tid on copies. Attribute by time window, preferring a set of
-  // copies whose total n equals the write's ret.
-  const used = new Set();
-  for (const w of writes) {
-    const t0 = w.ts, t1 = w.ts + Math.max(w.dur, 1);
-    const cands = copies.map((c, i) => ({ c, i })).filter(({ c, i }) => !used.has(i) && c.ts >= t0 && c.ts <= t1 + 1000);
-    // exact match
-    const exact = cands.filter(({ c }) => c.n === w.ret || (c.bytes.length === w.ret));
-    let chosen;
-    if (exact.length === 1) chosen = exact;
-    else {
-      // greedy: copies in order that sum to ret
-      let sum = 0;
-      chosen = [];
-      for (const x of cands) {
-        if (sum >= w.ret) break;
-        chosen.push(x);
-        sum += x.c.n;
-      }
-      if (sum !== w.ret && exact.length) chosen = exact;
-    }
-    const parts = chosen.map(({ c }) => c.bytes);
-    const n = parts.reduce((a, b) => a + b.length, 0);
-    const buf = Buffer.concat(parts, n);
-    for (const x of chosen) used.add(x.i);
-    w.payload = buf;
-    w.copyCount = chosen.length;
-  }
-}
-
 function main() {
   const src = process.argv[2];
   const outDir = process.argv[3] || dirname(src);
   if (!src) { console.error("usage: decode-kotel.mjs dump.json [outDir]"); process.exit(2); }
   const dump = JSON.parse(readFileSync(src, "utf8"));
   const log = Buffer.from(dump.log, "base64");
-  const copies = (dump.copies || []).map((c) => ({
-    ts: c.ts, n: c.n, ret: c.ret, truncated: c.truncated, bytes: Buffer.from(c.b, "base64"),
-  }));
-  const { recs, comms } = parseKwtel(log);
+  const { recs, comms, dataRecs, dataTruncated } = parseKwtel(log);
   const socks = recs.filter((r) => r.kind === "SOCK");
   const mysqlSocks = socks.filter((s) => s.rport === 3306 || s.lport === 3306);
   const writes = socks.filter(isMysqlClientWrite).sort((a, b) => a.ts - b.ts);
-  assignCopies(writes, copies);
 
   // Reassemble per socket identity (sk) in time order, parse packets.
   const bySk = new Map();
@@ -295,8 +283,9 @@ function main() {
       sock: socks.length,
       mysqlSock: mysqlSocks.length,
       mysqlWrites: writes.length,
-      copies: copies.length,
-      copiesDropped: dump.copiesDropped,
+      dataRecords: dataRecs,
+      dataTruncated,
+      writesWithoutData: writes.filter((w) => !w.payload).length,
       stats: dump.stats,
     },
     streams: streams.map((s) => ({ sk: s.sk, comm: s.comm, endpoint: `${s.laddr}:${s.lport}->${s.raddr}:${s.rport}`, writes: s.writes, bytes: s.bytes, packets: s.packets })),
@@ -314,7 +303,7 @@ function main() {
     ``,
     `HTTP ${dump.status} in ${dump.wallMs} ms, body ${dump.bodyBytes} bytes.`,
     `kwtel records: ${recs.length} (SOCK ${socks.length}, MySQL SOCK ${mysqlSocks.length}, writes ${writes.length}).`,
-    `copy_from_user payloads kept: ${copies.length} (dropped ${dump.copiesDropped ?? 0}).`,
+    `DATA records: ${dataRecs} (capped heads: ${dataTruncated}; MySQL writes without one: ${report.kwtel.writesWithoutData}).`,
     `Queries: ${queries.length}. Sum of write syscall durs: ${report.totalWriteDurMs.toFixed(3)} ms. Sum of write-to-result-read: ${report.totalRttMs.toFixed(3)} ms (${rttN} queries).`,
     ``,
     ...queries.map((q) => `${String(q.n).padStart(3, " ")}. [${(q.tRelMs).toFixed(2)} ms, syscall ${q.durMs.toFixed(3)} ms${q.rttMs != null ? `, rtt ${q.rttMs.toFixed(3)} ms` : ""}] ${q.kind}\n${q.sql}`),
