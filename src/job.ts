@@ -24,6 +24,13 @@ import { swapLine } from "./swap.ts";
 
 /** Snapshot rows: under the 2 MB SQLite row limit. */
 const ROW = 1 << 20;
+/** Throws when the disk is not durable (sync not confirmed, or a save failed): the hop must not end as done or checkpoint. */
+function notSynced(synced: boolean, disk: { stats: { saveErrors: number } } | undefined, at: string): void {
+	const saveErrors = disk?.stats.saveErrors ?? 0;
+	if (synced === true && saveErrors === 0) return;
+	throw new Error(`disk not synced at ${at}: synced=${synced}, saveErrors=${saveErrors}; rolled back to the last checkpoint and replayed`);
+}
+
 /** Snapshot rows per storage transaction (then storage.sync()). */
 const ROWS_PER_TX = 8;
 const MAX_RETRIES = 3;
@@ -401,6 +408,8 @@ export class JobRunner {
 		};
 		// Keep workerd's clock moving under a CPU-bound guest (store.ts ioPulse).
 		let admitted: symbol | undefined;
+		// The hop's data disk: its save errors decide whether the hop's end (done or checkpoint) may stand.
+		let disk: { stats: { saveErrors: number } } | undefined;
 		const unpulse = ioPulse(ctx.storage, { onPulse: (p) => { hop.ioPulses = p; } });
 		try {
 			// The disk must be the checkpoint's: put back what a hop that died had written.
@@ -417,6 +426,7 @@ export class JobRunner {
 			if (adm) { admitted = adm.token; hop.isolate = adm.isolate; if (adm.evicted.length) hop.evicted = adm.evicted; }
 			if (!j.checkpoints) {
 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear", disk: j.disk });
+				disk = data;
 				vm = await createKernelOn(this.#d.platform, {
 					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm()),
 					disks: [data], onOutput: () => {}, log,
@@ -431,6 +441,7 @@ export class JobRunner {
 					for (const r of sql.exec("SELECT d FROM jobsnap WHERE slot = ? ORDER BY i", slot)) yield new Uint8Array(r.d as ArrayBuffer);
 				})());
 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse", disk: j.disk });
+				disk = data;
 				vm = await createKernelOn(this.#d.platform, {
 					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm()),
 					disks: [data], onOutput: () => {}, log,
@@ -513,7 +524,9 @@ export class JobRunner {
 			if (why === "done") {
 				a.phase = "finishing";
 				await within(vm.exec("/bin/sync"), 60000);
-				await vm.sync();
+				// A save that failed (the isolate reset under it, a storage error) lost writes the guest saw succeed: the
+				// job is not done. The hop errors, so the next one rolls the disk back to the checkpoint and replays.
+				notSynced(await vm.sync(), disk, "job end");
 				const r = await within(vm.exec("/bin/sh", ["-c", `tail -c ${j.outMax ?? TAIL} /data/job/${j.id}/out`], { maxBuffer: 1 << 20 }), 30000);
 				if (r) j.outTail = r.stdout;
 				await this.#storeHopTel(vm, j, n, hop);
@@ -542,6 +555,8 @@ export class JobRunner {
 			j.hop!.phase = "snapshotting";
 			this.#put(j);
 			await this.#storeHopTel(vm, j, n, hop);
+			// Never checkpoint a machine whose disk lost writes: its memory would say they happened.
+			notSynced(await vm.sync(), disk, "checkpoint");
 			await ctx.storage.setAlarm(Date.now() + WATCHDOG_MS + 120000);
 			const s = await this.#checkpoint(vm, j, hop);
 			Object.assign(hop, s, { end: "checkpoint", cpuEstAtEndMs: this.#cpuEst(a), rowsWritten: rowsNow() });

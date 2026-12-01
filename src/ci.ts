@@ -163,6 +163,9 @@ function classify(r: Record<string, unknown>): Verdict {
 		if (PLATFORM_RESET.test(failed)) return { state: "reset", rc: null, tail: "", note: "platform reset (a deploy, or a fresh object): " + failed.slice(0, 250) };
 		return { state: "infra", rc: null, tail: "", note: failed.slice(0, 300) };
 	}
+	// The VM said its results are not trustworthy (index.ts RunOutcome): an infrastructure failure, retried, whatever the exit code.
+	const oc = r.outcome as { state?: string; reason?: string; detail?: string } | undefined;
+	if (oc && oc.state !== "ok") return { state: "infra", rc: null, tail: String(r.console ?? "").slice(-TAIL), note: `${oc.reason}: ${String(oc.detail ?? "").slice(0, 280)}` };
 	if (r.error) return { state: "infra", rc: null, tail: String(r.console ?? "").slice(-TAIL), note: "kernel: " + String(r.error).slice(0, 300) };
 	const res = (r.results as Array<Record<string, unknown>> | undefined)?.[0];
 	if (!res) return { state: "infra", rc: null, tail: "", note: "no result" };

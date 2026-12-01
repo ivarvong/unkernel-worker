@@ -10,16 +10,19 @@
 // Off by default: on only when the env has a LOADER binding (Worker Loader) and WASM_EXEC is "1".
 import type { KernelInstance } from "../unkernel/js/core/instance.ts";
 import type { VsockConnection } from "../unkernel/js/core/vsock.ts";
+import { reserve, type Reservation } from "./isolate.ts";
 
 export const WASMEXEC_PORT = 5556;
 /** Largest module, bytes (also the largest frame). */
 const MAX_WASM = 64 << 20;
+/** Largest other frame, bytes (a syscall reply; small read-only files arrive whole with their open reply). */
+const MAX_FRAME = MAX_WASM + (1 << 20);
 
 interface Loader { get(id: string, cb: () => unknown): { getEntrypoint(): { run(a: unknown): Promise<RunResult> } } }
 interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
 
 /** Per-isolate counters; index.ts may report the per-command difference. */
-export const wasmExecStats = { conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, loads: 0, loadMs: 0, runs: [] as unknown[] };
+export const wasmExecStats = { conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, loads: 0, loadMs: 0, refused: 0, lastRefusal: "", runs: [] as unknown[] };
 
 export function serveWasmExec(vm: KernelInstance, env: unknown): boolean {
 	const e = env as { LOADER?: Loader; WASM_EXEC?: string } | undefined;
@@ -36,22 +39,64 @@ class Frames {
 	#have = 0;
 	#off = 0;
 	constructor(r: ReadableStream<Uint8Array>) { this.#r = r.getReader(); }
-	async next(): Promise<Uint8Array | null> {
-		for (;;) {
-			const avail = this.#have - this.#off;
-			if (avail >= 4) {
-				const len = new DataView(this.#buf.buffer, this.#off, 4).getUint32(0, true);
-				if (len > MAX_WASM + (1 << 20)) throw new Error(`frame of ${len} B`);
-				if (avail >= 4 + len) { const f = this.#buf.slice(this.#off + 4, this.#off + 4 + len); this.#off += 4 + len; return f; }
-				if (4 + len > this.#buf.length) { const nb = new Uint8Array(4 + len + (1 << 16)); nb.set(this.#buf.subarray(this.#off, this.#have)); this.#have = avail; this.#off = 0; this.#buf = nb; }
-			}
+	/** Until `n` bytes are buffered (n small); false at end of stream. */
+	async #need(n: number): Promise<boolean> {
+		while (this.#have - this.#off < n) {
 			const { value, done } = await this.#r.read();
-			if (done) return null;
-			if (this.#off) { this.#buf.copyWithin(0, this.#off, this.#have); this.#have -= this.#off; this.#off = 0; }
-			if (this.#have + value.length > this.#buf.length) { const nb = new Uint8Array(Math.max(this.#buf.length * 2, this.#have + value.length)); nb.set(this.#buf.subarray(0, this.#have)); this.#buf = nb; }
-			this.#buf.set(value, this.#have);
-			this.#have += value.length;
+			if (done) return false;
+			this.#push(value);
 		}
+		return true;
+	}
+	#push(value: Uint8Array): void {
+		if (this.#off) { this.#buf.copyWithin(0, this.#off, this.#have); this.#have -= this.#off; this.#off = 0; }
+		if (this.#have + value.length > this.#buf.length) { const nb = new Uint8Array(this.#have + value.length + (1 << 16)); nb.set(this.#buf.subarray(0, this.#have)); this.#buf = nb; }
+		this.#buf.set(value, this.#have);
+		this.#have += value.length;
+	}
+	#take(n: number): Uint8Array { const f = this.#buf.slice(this.#off, this.#off + n); this.#off += n; return f; }
+	/** Fill `dst` exactly: the buffered bytes first, then straight from the stream (no intermediate copy of a big frame). */
+	async #into(dst: Uint8Array): Promise<boolean> {
+		let o = Math.min(dst.length, this.#have - this.#off);
+		dst.set(this.#buf.subarray(this.#off, this.#off + o)); this.#off += o;
+		while (o < dst.length) {
+			const { value, done } = await this.#r.read();
+			if (done) return false;
+			const k = Math.min(value.length, dst.length - o);
+			dst.set(value.subarray(0, k), o); o += k;
+			if (k < value.length) this.#push(value.subarray(k));
+		}
+		return true;
+	}
+	async next(): Promise<Uint8Array | null> {
+		if (!(await this.#need(4))) return null;
+		const len = new DataView(this.#buf.buffer, this.#off, 4).getUint32(0, true);
+		if (len > MAX_FRAME) throw new Error(`frame of ${len} B (over ${MAX_FRAME})`);
+		this.#off += 4;
+		if (len <= 1 << 16) return (await this.#need(len)) ? this.#take(len) : null;
+		// Exact size, read in place (the buffer used to double, and the frame was then copied out of it).
+		const f = new Uint8Array(len);
+		return (await this.#into(f)) ? f : null;
+	}
+	/**
+	 * The HELLO frame: [u32 len][u32 0][u32 argc][u32 envc][u32 wlen][strings][module]. The module is read into one
+	 * buffer of its exact size, reserved from the isolate's transient budget first (isolate.ts reserve): a module
+	 * that cannot fit is refused, never allocated.
+	 */
+	async hello(): Promise<{ argc: number; envc: number; strs: Uint8Array; wasm: Uint8Array; res: Reservation & { kind: "granted" } } | { refused: string } | null> {
+		if (!(await this.#need(20))) return null;
+		const v = new DataView(this.#buf.buffer, this.#off, 20);
+		const len = v.getUint32(0, true), op = v.getUint32(4, true), argc = v.getUint32(8, true), envc = v.getUint32(12, true), wlen = v.getUint32(16, true);
+		if (op !== 0) throw new Error("expected HELLO");
+		if (wlen > MAX_WASM || len < 16 + wlen || len - 16 - wlen > 1 << 20) throw new Error(`HELLO of ${len} B, module ${wlen} B`);
+		this.#off += 20;
+		if (!(await this.#need(len - 16 - wlen))) return null;
+		const strs = this.#take(len - 16 - wlen);
+		const res = await reserve("wasm module", wlen);
+		if (res.kind === "refused") return { refused: res.reason };
+		const wasm = new Uint8Array(wlen);
+		if (!(await this.#into(wasm))) { res.release(); return null; }
+		return { argc, envc, strs, wasm, res };
 	}
 }
 
@@ -63,14 +108,22 @@ async function sha256hex(b: Uint8Array): Promise<string> {
 async function handle(conn: VsockConnection, loader: Loader): Promise<void> {
 	wasmExecStats.conns++;
 	const frames = new Frames(conn.readable), writer = conn.writable.getWriter();
+	let held: Reservation | undefined;
 	try {
-		const hello = await frames.next();
+		const hello = await frames.hello();
 		if (!hello) return;
-		wasmExecStats.bytesIn += hello.length;
-		const v = new DataView(hello.buffer, hello.byteOffset, hello.byteLength);
-		if (v.getUint32(0, true) !== 0) throw new Error("expected HELLO");
-		const argc = v.getUint32(4, true), envc = v.getUint32(8, true), wlen = v.getUint32(12, true);
-		const strs = hello.subarray(16, hello.length - wlen), wasm = hello.slice(hello.length - wlen);
+		if ("refused" in hello) {
+			// The guest's kwrun sees the connection close before EXIT and fails; the reason is in the log and the stats.
+			wasmExecStats.refused++;
+			wasmExecStats.lastRefusal = hello.refused;
+			console.log(`[wasmexec] refused: ${hello.refused}`);
+			// Reset, not close: the guest is still sending the module (it would block on credit forever); RST fails its write.
+			conn.reset();
+			return;
+		}
+		held = hello.res;
+		const { argc, envc, strs, wasm } = hello, wlen = wasm.length;
+		wasmExecStats.bytesIn += 20 + strs.length + wlen;
 		const all = new TextDecoder().decode(strs).split("\0");
 		const argv = all.slice(0, argc), environ = all.slice(argc, argc + envc);
 		const t0 = performance.now();
@@ -101,6 +154,7 @@ async function handle(conn: VsockConnection, loader: Loader): Promise<void> {
 		ev.setUint32(0, 8, true); ev.setUint32(4, 1, true); ev.setUint32(8, res.code, true);
 		await writer.write(ex);
 	} finally {
+		if (held?.kind === "granted") held.release();
 		try { await writer.close(); } catch { /* the guest exited first */ }
 	}
 }

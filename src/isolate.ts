@@ -58,3 +58,59 @@ export async function admit(kind: string, vm: string, want: number, opts: { canS
 }
 
 export function release(token: symbol | undefined): void { if (token) live.delete(token); }
+
+// ---- Transient bytes: one isolate-wide budget for large short-lived buffers (a wasm module received over vsock,
+// an upload body, a guest HTTP body). Guest RAM is fixed per kernel (admit above); these come on top of it, and two
+// 15.7 MB modules held at once next to a 96 MiB guest exceeded the isolate's limit: the platform reset the isolate,
+// every disk save after it failed, and the run's writes were lost. A holder reserves its bytes first and releases
+// them when done; a reservation that cannot fit waits (backpressure) up to waitMs, then is refused (the caller
+// answers 413/503 or fails the guest's call), so these buffers can never take the isolate over its limit.
+
+/** The isolate's memory limit: 128 MB (122 MiB). */
+export const ISOLATE_LIMIT_MIB = 122;
+/**
+ * Fixed overhead not reserved per allocation (the Worker's heap, kernel code, stacks, block and row caches' working
+ * set), MiB. ISOLATE_FIXED_MIB (var) overrides it.
+ */
+export const FIXED_MIB = 12;
+/** Guest RAM a kernel may be admitted with when it is alone: the limit minus fixed overhead, base images and MIN_TRANSIENT_MIB. */
+export const MIN_TRANSIENT_MIB = 4;
+
+/** A reservation's outcome: granted (release exactly once) or refused with the reason. */
+export type Reservation =
+	| { readonly kind: "granted"; readonly bytes: number; readonly release: () => void }
+	| { readonly kind: "refused"; readonly bytes: number; readonly reason: string };
+
+let held = 0, peak = 0, refused = 0, waited = 0, testBudget: number | null = null;
+const waiters: Array<() => void> = [];
+
+/** Test only (E2E_HOOKS): a fixed transient budget in bytes, or null for the computed one. */
+export function setTransientBudgetForTest(bytes: number | null): void { testBudget = bytes; }
+
+/** Bytes of transient buffers this isolate may hold now: limit - fixed - guests' RAM - base images. */
+export function transientBudget(): number {
+	if (testBudget !== null) return testBudget;
+	return Math.max(0, Math.floor((ISOLATE_LIMIT_MIB - FIXED_MIB - used()) * 1048576 - baseImageBytes()));
+}
+
+export function transientInfo(): { heldBytes: number; peakBytes: number; budgetBytes: number; refused: number; waited: number } {
+	return { heldBytes: held, peakBytes: peak, budgetBytes: transientBudget(), refused, waited };
+}
+
+/**
+ * Reserve `bytes` of transient memory for `what`. Waits while other holders hold it (up to waitMs), refuses at once
+ * when it cannot fit even with nothing else held.
+ */
+export async function reserve(what: string, bytes: number, waitMs = 30_000): Promise<Reservation> {
+	const refuse = (why: string): Reservation => { refused++; return { kind: "refused", bytes, reason: `${what}: ${bytes} B ${why} (isolate ${isolateId()}: transient ${held} B held of ${transientBudget()} B, guests ${used()} MiB of ${ISOLATE_LIMIT_MIB})` }; };
+	if (bytes > transientBudget()) return refuse("exceeds the isolate's transient budget");
+	const until = Date.now() + waitMs;
+	while (held + bytes > transientBudget()) {
+		if (Date.now() >= until) return refuse(`did not fit within ${waitMs} ms`);
+		waited++;
+		await new Promise<void>((res) => { const t = setTimeout(res, Math.min(1000, Math.max(1, until - Date.now()))); waiters.push(() => { clearTimeout(t); res(); }); });
+	}
+	held += bytes; peak = Math.max(peak, held);
+	let done = false;
+	return { kind: "granted", bytes, release: () => { if (done) return; done = true; held -= bytes; for (const w of waiters.splice(0)) w(); } };
+}

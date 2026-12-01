@@ -24,7 +24,7 @@ import { fetchOver } from "../unkernel/js/core/http.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
-import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+import { admit, isolateBudget, isolateInfo, IsolateBusy, release, reserve, setTransientBudgetForTest, transientInfo, type Reservation } from "./isolate.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
@@ -98,7 +98,25 @@ export function trackFree(vm: KernelInstance): void {
  * on brand-new objects in their first minute, and on deploys). Its storage is gone for this instance: a save that
  * fails so must not be turned into EIO for the guest; the run is stopped and replayed on a fresh instance.
  */
-export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded/;
+export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded|exceeded its memory limit/;
+/**
+ * What a /run/ reply means, one state for callers (CI, the upload route, scripts) to switch on. "ok": every command
+ * ran and every disk write is durable. "infra": the commands' results are not trustworthy (their writes to the disk
+ * may be gone, and output read back from the guest may describe writes that were lost); the reason says why.
+ */
+export type RunOutcome =
+	| { readonly state: "ok" }
+	| { readonly state: "infra"; readonly reason: "isolate-reset" | "storage-reset" | "not-synced" | "isolate-busy" | "timeout" | "error"; readonly detail: string };
+export function runOutcome(r: Record<string, unknown>): RunOutcome {
+	const detail = String(r.error ?? r.failed ?? "").slice(0, 400);
+	if (r.done === true) return { state: "ok" };
+	if (r.isolateBusy) return { state: "infra", reason: "isolate-busy", detail };
+	const reset = String(r.storageReset ?? "") || (STORAGE_RESET.test(detail) ? detail : "");
+	if (reset) return { state: "infra", reason: /memory limit/.test(reset) ? "isolate-reset" : "storage-reset", detail: reset.slice(0, 400) };
+	if (r.notSynced) return { state: "infra", reason: "not-synced", detail };
+	if ((r.results as Array<{ state?: string }> | undefined)?.some((x) => x.state === "timeout")) return { state: "infra", reason: "timeout", detail };
+	return { state: "infra", reason: "error", detail };
+}
 const RUN_REPLAYS = 3;
 
 // workerd's clocks stand still while JavaScript runs and move only at some I/O, so the
@@ -598,7 +616,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks; transientBytes?: number } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -624,7 +642,15 @@ export class VM extends DurableObject {
 		const q0 = this.#acct.reads ?? 0;
 		const ob = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? opts.baseImage : undefined;
 		this.#imageHooks = { ...(typeof ob?.upstream === "string" ? { upstream: ob.upstream } : {}), ...(ob?.dropMemory === true ? { dropMemory: true } : {}) };
-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; this.#imageHooks = {}; }
+		// The upload body (RPC argument) is held for the run: reserve it from the isolate's transient budget (isolate.ts).
+		const hooks = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1";
+		if (hooks && typeof opts.transientBytes === "number") setTransientBudgetForTest(opts.transientBytes);
+		let inputRes: Reservation | undefined;
+		if (opts.input) {
+			inputRes = await reserve("upload body", opts.input.length);
+			if (inputRes.kind === "refused") { this.#running = false; if (hooks) setTransientBudgetForTest(null); return { failed: `busy: ${inputRes.reason}`, transientRefused: true, transient: transientInfo() }; }
+		}
+		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; this.#imageHooks = {}; if (inputRes?.kind === "granted") inputRes.release(); if (hooks && typeof opts.transientBytes === "number") setTransientBudgetForTest(null); }
 	}
 
 	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
@@ -693,7 +719,7 @@ export class VM extends DurableObject {
 				console.log(`[run] storage reset: ${msg}; isolate ${JSON.stringify(out.isolateAtReset)}`);
 				vmRef?.dispose({ reason: "storage reset" });
 			} });
-			if (failSaveAt > 0 && this.#diskStore) this.#diskStore.failAt = failSaveAt;
+			if (failSaveAt > 0 && this.#diskStore) { this.#diskStore.failAt = failSaveAt; this.#diskStore.failKind = failSaveAt >= 1000 ? "memory" : "code"; if (failSaveAt >= 1000) this.#diskStore.failAt = failSaveAt - 1000; }
 			// LOCAL kotel only (KOTEL=1 and telemetry.otel): per-request trace summaries for the reply.
 			const traceLog = new TraceLog(5, (tgid) => kotelOf()?.comm.get(tgid) ?? "?");
 			const kotelOf = (): Kotel | undefined => (vmRef as unknown as { kernel?: { telemetry?: { kotel?: Kotel } | null } } | undefined)?.kernel?.telemetry?.kotel;
@@ -806,6 +832,10 @@ export class VM extends DurableObject {
 		}
 		out.console = con.slice(-4096);
 		out.elapsedMs = Date.now() - t0;
+		out.transient = transientInfo();
+		out.outcome = runOutcome(out);
+		// Output already produced is not proof of anything once the disk lost writes: say so on every command.
+		if ((out.outcome as RunOutcome).state !== "ok") for (const r of out.results as Array<Record<string, unknown>>) r.untrusted = true;
 		return out;
 	}
 
@@ -2690,6 +2720,8 @@ export default {
 			const path = url.searchParams.get("path") ?? "", segs = path.split("/").slice(1);
 			if (!path.startsWith("/") || path.length > 200 || !segs.length || !segs.every((g) => /^[A-Za-z0-9_.-]{1,64}$/.test(g) && g !== "." && g !== "..")) return new Response("path: /seg/seg... of [A-Za-z0-9_.-]\n", { status: 400 });
 			if (Number(req.headers.get("content-length") ?? NaN) > UPLOAD_MAX) return new Response(`body over ${UPLOAD_MAX} B\n`, { status: 413 });
+			const len = Number(req.headers.get("content-length") ?? NaN);
+			if (!(len > 0)) return new Response("content-length required\n", { status: 411 });
 			const bytes = new Uint8Array(await req.arrayBuffer());
 			if (!bytes.length || bytes.length > UPLOAD_MAX) return new Response(`body: 1..${UPLOAD_MAX} B\n`, { status: 413 });
 			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
@@ -2697,7 +2729,9 @@ export default {
 			const stub = vmOf(ns, up[1]);
 			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
-			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+			// Success only when the run is done (the file is durable), not when the command's exit code was 0.
+			const outcome = (r.outcome as RunOutcome | undefined) ?? runOutcome(r);
+			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, outcome, ...(r.failed ? { failed: r.failed } : {}) }, { status: outcome.state !== "ok" ? 503 : res0?.code === 0 ? 200 : 500 });
 		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
@@ -2705,7 +2739,7 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks; transientBytes?: number };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -2714,18 +2748,19 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = vmOf(ns, run[1]);
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.transientBytes === "number" ? { transientBytes: job.transientBytes } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
 						if (r.isolateBusy && Date.now() - t0call < 180_000) { await new Promise((res) => setTimeout(res, 3000)); continue; }
-						return { ...r, recycles: attempt, replays }; }
+						return { ...r, outcome: r.outcome ?? runOutcome(r), recycles: attempt, replays }; }
 					catch (e) {
 						const msg = String((e as Error).message ?? e);
 						// A memory reset within a few seconds is selftest() recycling a used isolate, before any command ran.
 						if (((msg.includes("memory limit") && Date.now() - t < 5000) || msg.includes("recycle stale run")) && attempt < 3) continue;
 						if (STORAGE_RESET.test(msg) && replays < RUN_REPLAYS) { replays++; continue; }
-						return { failed: msg, recycles: attempt, replays };
+						// The object died mid-request: nothing it said stands.
+						return { failed: msg, outcome: runOutcome({ failed: msg }), recycles: attempt, replays };
 					}
 				}
 			};

@@ -698,6 +698,8 @@ export class SqlStore implements OverlayStore {
 	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
+	/** Test only: the error save `failAt` throws: the platform's code-update reset, or the isolate memory-limit reset. */
+	failKind: "code" | "memory" = "code";
 	/** Test only (E2E_SAVE_DELAY_MS with E2E_HOOKS): extra latency after each chunk's commit, as prod's storage has. */
 	delayMs = 0;
 
@@ -955,7 +957,7 @@ export class SqlStore implements OverlayStore {
 	 */
 	async save(puts: Array<[number, Uint8Array]>, dels: number[], meta?: { gen: number }): Promise<void> {
 		this.stats.saves++;
-		if (this.failAt && this.stats.saves === this.failAt) throw new Error("Durable Object reset because its code was updated (simulated: failSaveAt)");
+		if (this.failAt && this.stats.saves === this.failAt) throw new Error(this.failKind === "memory" ? "Durable Object's isolate exceeded its memory limit and was reset. (simulated: failSaveAt)" : "Durable Object reset because its code was updated (simulated: failSaveAt)");
 		this.stats.blocks += puts.length + dels.length;
 		if (this.#log) return this.#saveLog(puts, dels, meta);
 		const sql = this.#storage.sql, journal = this.#journal;

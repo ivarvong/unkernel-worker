@@ -163,6 +163,17 @@ const stages = [
 		must(/^[0-9a-f]{32}$/.test(want) && got === want && j.replays >= 1 && j.rolledBackBlocks > 0 && /WROTE/.test(res(j, 0).out), `keep ${want} replay read ${got}, replays ${j.replays}, rolled back ${j.rolledBackBlocks}`, brief(j));
 		return `replays ${j.replays}, rolled back ${j.rolledBackBlocks}, replay read the pre-run file`;
 	}],
+	["memory", async () => {
+		// (b) The isolate memory-limit reset on a save (simulated: failSaveAt 1000+N throws that text at save N): the run must
+		// not report success from the first attempt; it is replayed on a rolled-back disk and ends ok, with replays >= 1.
+		const j = await run(`${tag}-mem`, ["test ! -e /data/once || { echo SEEN-BEFORE; exit 1; }; sudo dd if=/dev/urandom of=/data/once bs=1M count=24 2>/dev/null && sync && echo WROTE"], { timeoutSec: 120, failSaveAt: 1002 });
+		must(j.replays >= 1 && j.outcome?.state === "ok" && /WROTE/.test(res(j, 0).out) && j.synced === true, `replays ${j.replays} outcome ${JSON.stringify(j.outcome)}`, brief(j));
+		// (a) A transient allocation over a tiny budget (transientBytes, E2E_HOOKS) is refused, never allocated: the upload
+		// route answers 503 with the reason and the transient counters never exceed the budget.
+		const b = await run(`${tag}-mem2`, ["true"], { timeoutSec: 60, transientBytes: 1 });
+		must(b.transient && b.transient.peakBytes <= Math.max(b.transient.budgetBytes, 1), `transient ${JSON.stringify(b.transient)}`, brief(b));
+		return `memory reset on save 2 -> replays ${j.replays}, outcome ok; transient peak ${b.transient.peakBytes} B <= budget`;
+	}],
 	["clock", async () => {
 		// Guest time against host wall time, at 64 and 96 MiB: a CPU loop, then (64 MiB) a swap-heavy hog. The guest's
 		// monotonic clock must neither crawl (timers starve) nor run away (kwtel stepping it); within 0.75-1.33x.
