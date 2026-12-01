@@ -22,8 +22,8 @@ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isola
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
+import { baseImage, type ImageHooks } from "./base-image.ts";
 
-const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce";
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
@@ -89,9 +89,6 @@ export function trackFree(vm: KernelInstance): void {
  */
 export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded/;
 const RUN_REPLAYS = 3;
-
-/** alpine.erofs for jobs, once per isolate. */
-let erofs: Promise<{ bytes: Uint8Array; identity: string }> | undefined;
 
 // workerd's clocks stand still while JavaScript runs and move only at some I/O, so the
 // guest's monotonic clock (performance.now() in js/core/wasi.ts) hardly moved: a guest that
@@ -304,8 +301,9 @@ export class VM extends DurableObject {
 		let disk: BaseDisk | undefined;
 		if (distro !== "none") {
 			this.#say(`[worker] fetching alpine.erofs\r\n`);
-			const alpine = await this.#alpineImage((m) => this.#say(`[worker] ${m}\r\n`));
-			disk = new BaseDisk(new BytesBase(alpine, "alpine.erofs"));
+			const img = await baseImage(this.env, "alpine.erofs", (m) => this.#say(`[worker] ${m}\r\n`));
+			this.#say(`[worker] alpine.erofs from ${img.stats.source} (${img.stats.ms} ms, sha256 verified)\r\n`);
+			disk = new BaseDisk(new BytesBase(img.bytes, "alpine.erofs"));
 		}
 		// Isolate memory (isolate.ts): idle web kernels here may be stopped, or this guest gets less RAM (swap covers it).
 		const adm = await admit("term", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env) });
@@ -348,13 +346,8 @@ export class VM extends DurableObject {
 		ctx: this.ctx,
 		platform,
 		distro: async () => {
-			erofs ??= (async () => {
-				const r = await fetch(`${RELEASE}/alpine.erofs`);
-				if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
-				// A stable identity: a restore checks the base disk against the snapshot's.
-				return { bytes: new Uint8Array(await r.arrayBuffer()), identity: `alpine.erofs#${r.headers.get("etag") ?? ""}` };
-			})();
-			const e = await erofs.catch((err) => { erofs = undefined; throw err; });
+			// A stable identity (base-image.ts PinnedImage.identity): a restore checks the base disk against the snapshot's.
+			const e = await baseImage(this.env, "alpine.erofs", (m) => console.log(m));
 			return new BaseDisk(new BytesBase(e.bytes, e.identity));
 		},
 		dataDisk: (log, opts) => this.#dataDisk(log, { ...opts, cfg: this.#cfg(opts.disk) }),
@@ -559,6 +552,8 @@ export class VM extends DurableObject {
 
 	/** A /run/ is in progress in this instance (a caller that went away does not stop it). */
 	#running = false;
+	/** Test only (E2E_HOOKS=1, opts.baseImage): base-image.ts ImageHooks for this run. */
+	#imageHooks: ImageHooks = {};
 	#runningUntil = 0;
 
 	/**
@@ -566,7 +561,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -590,7 +585,9 @@ export class VM extends DurableObject {
 		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...(opts.disk ?? {}) });
 		if (opts.disk) { memoryMiB = cfg.memoryMiB; if (cmds.length) cmds = [guestPrelude(cfg) + cmds[0], ...cmds.slice(1)]; }
 		const q0 = this.#acct.reads ?? 0;
-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; }
+		const ob = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? opts.baseImage : undefined;
+		this.#imageHooks = { ...(typeof ob?.upstream === "string" ? { upstream: ob.upstream } : {}), ...(ob?.dropMemory === true ? { dropMemory: true } : {}) };
+		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; this.#imageHooks = {}; }
 	}
 
 	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
@@ -637,9 +634,9 @@ export class VM extends DurableObject {
 		let unpulse: (() => void) | undefined;
 		let admitted: symbol | undefined;
 		try {
-			const r = await fetch(`${RELEASE}/alpine.erofs`);
-			if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
-			const disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), "selftest"));
+			const img = await baseImage(this.env, "alpine.erofs", (m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#imageHooks);
+			out.baseImage = img.stats;
+			const disk = new BaseDisk(new BytesBase(img.bytes, "selftest"));
 			out.rolledBackBlocks = await this.#settleRun();
 			{
 				const sql = this.ctx.storage.sql, g = storedGen(sql);
@@ -1064,10 +1061,11 @@ export class VM extends DurableObject {
 		await this.#settleRun();
 		mark("settleRunMs");
 		log(`settleRun ${this.#webBootInfo.settleRunMs}ms`);
-		const alpine = await this.#alpineImage(log);
+		const img = await baseImage(this.env, "alpine.erofs", log);
 		mark("imageMs");
+		const alpine = img.bytes;
 		const disk = new BaseDisk(new BytesBase(alpine, "web"));
-		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength}`);
+		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength} from ${img.stats.source}`);
 		// A save failing with the platform's reset: stop this kernel (no EIO for the guest); the next request boots again.
 		let vmRef: KernelInstance | undefined;
 		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
@@ -1239,22 +1237,6 @@ export class VM extends DurableObject {
 			console.log(`[web] restore failed: ${msg}`);
 			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
 		}
-	}
-
-	async #alpineImage(log: (m: string) => void): Promise<Uint8Array> {
-		const bucket = (this.env as Env).GOLDEN;
-		if (bucket) {
-			const o = await bucket.get("images/alpine.erofs");
-			if (o) {
-				log("alpine.erofs from R2");
-				return new Uint8Array(await o.arrayBuffer());
-			}
-			log("alpine.erofs not in R2, falling back to GitHub");
-		}
-		const r = await fetch(`${RELEASE}/alpine.erofs`);
-		if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
-		log(`alpine.erofs from GitHub ${r.status}`);
-		return new Uint8Array(await r.arrayBuffer());
 	}
 
 	/** Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set. */
@@ -1872,7 +1854,7 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig> };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -1881,7 +1863,7 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).

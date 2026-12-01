@@ -245,6 +245,40 @@ const stages = [
 		must(c.status === 200 && (await c.text()).includes("hello"), `cookie GET ${c.status}`);
 		return `401 without token, GET 200 (first, with boot: ${boot} ms), POST echo 200 (${post} ms), prefix stripped + X-Forwarded-* ok, no token in the guest, view-key cookie 200`;
 	}],
+	["base-image", async () => {
+		// The base image (src/base-image.ts): memory, then R2 (base/sha256/<hex>), then upstream; sha256 checked before use.
+		// Local only (E2E_HOOKS: opts.baseImage { upstream, dropMemory }; PUT /dev/r2/ writes the simulated bucket).
+		if (!/^http:\/\/127\.0\.0\.1:/.test(BASE)) return { skip: "local only (E2E_HOOKS, /dev/r2/)" };
+		const vm = `${tag}-img`, DEAD = "https://upstream.invalid/alpine.erofs";
+		const boot = (hooks) => run(vm, ["true"], { timeoutSec: 60, baseImage: hooks });
+		const ok = (j, src, what) => must(j.baseImage?.source === src && j.baseImage.verified === true && res(j, 0).code === 0, `${what}: want source ${src}, got ${JSON.stringify(j.baseImage)}`, brief(j));
+		const corrupt = async (sha) => {
+			const junk = new Uint8Array(4046848).fill(0x5a); // the pinned size, other bytes: only the sha256 check catches it
+			const r = await fetch(`${BASE}/dev/r2/base/sha256/${sha}`, { method: "PUT", headers: auth, body: junk });
+			must(r.ok, `/dev/r2 put ${r.status}`);
+		};
+		const seed = await boot({ dropMemory: true }); // cold bucket: upstream, then stored in R2; else R2
+		must(["upstream", "r2"].includes(seed.baseImage?.source) && (seed.baseImage.source === "r2" || seed.baseImage.r2Put === "stored"), `seed ${JSON.stringify(seed.baseImage)}`, brief(seed));
+		const sha = seed.baseImage.sha256;
+		const r2 = await boot({ dropMemory: true, upstream: DEAD }); // (i) upstream unreachable: R2 serves the boot
+		ok(r2, "r2", "upstream unreachable");
+		const mem = await boot({ upstream: DEAD }); // (iii) the next boot in this isolate: memory
+		ok(mem, "memory", "second boot");
+		await corrupt(sha); // (ii) a bad R2 object is refused, deleted, and replaced from upstream
+		const fix = await boot({ dropMemory: true });
+		ok(fix, "upstream", "corrupt R2");
+		must(fix.baseImage.r2 === "bad" && fix.baseImage.r2Put === "stored", `corrupt R2: r2 ${fix.baseImage.r2} put ${fix.baseImage.r2Put}`, brief(fix));
+		const again = await boot({ dropMemory: true, upstream: DEAD });
+		ok(again, "r2", "repaired R2");
+		await corrupt(sha); // bad R2 and no upstream: the boot is refused with a clear error, never booted from bad bytes
+		const rf = await fetch(`${BASE}/run/${vm}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmds: ["true"], timeoutSec: 60, baseImage: { dropMemory: true, upstream: DEAD } }) });
+		const refused = JSON.parse((await rf.text()).trim() || "{}");
+		const msg = String(refused.error ?? refused.failed ?? "");
+		must(!refused.results?.length && /alpine\.erofs: not in R2 \(bad\)/.test(msg), `bad R2 + dead upstream should refuse: ${msg.slice(0, 200)}`, brief(refused));
+		await boot({ dropMemory: true }); // leave the bucket and memory good for later stages
+		const f = (j) => `${j.baseImage.source} ${j.baseImage.ms} ms boot ${j.bootMs} ms`;
+		return `seed ${f(seed)}; dead upstream: ${f(r2)}; second: ${f(mem)}; corrupt R2 -> ${f(fix)} (r2 ${fix.baseImage.r2}, put ${fix.baseImage.r2Put}); repaired ${f(again)}; corrupt+dead refused: ${msg.slice(0, 80)}`;
+	}],
 	["isolate", async () => {
 		// Isolate memory budget (isolate.ts): a web kernel (96 MiB) idle for > 10 s, then a 96 MiB /run/ in the same
 		// isolate (locally every object shares one): the web kernel is stopped, or the run shrunk, never both over 110 MiB.
