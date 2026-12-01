@@ -786,11 +786,27 @@ export class VM extends DurableObject {
 	 * 2 more have finished, or DEFER_MAX_MS): a storage write before the response is sent holds the response at the
 	 * DO's output gate, and the save's sync holds the guest at its next yield (yieldGate). The flush still completes
 	 * only once durable, so fsync/fdatasync keep their meaning; only the flushing guest task waits longer.
-	 * Off unless DISK_DEFER=1: in A/B (docs/fastapi/README.md "Speed") it was within noise and it widens the
-	 * synchronous_commit=off loss window by up to DEFER_MAX_MS.
+	 * Per VM (POST /vm/<id>/web/defer {"on":true}, kept in the DO's meta table; on for the fastapi VM), or for every
+	 * VM with DISK_DEFER=1; a request's x-uk-defer: 1 / 0 forces it on / off (A/B). It widens Postgres's
+	 * synchronous_commit=off loss window by up to DEFER_MAX_MS (docs/fastapi/README.md "Durability").
 	 */
 	#httpInflight = 0;
 	#httpNoDefer = 0;
+	#httpForceDefer = 0;
+	#deferVm: boolean | undefined;
+	#deferOn(): boolean {
+		if (this.#deferVm === undefined) { this.#ensureRedisSnap(); this.#deferVm = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'diskdefer'").toArray().length > 0; }
+		return this.#deferVm || this.#httpForceDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER === "1";
+	}
+	/** This VM's deferred disk save on or off (see #httpInflight); takes effect at the next flush. */
+	async webDefer(on: boolean): Promise<Record<string, unknown>> {
+		this.#ensureRedisSnap();
+		const sql = this.ctx.storage.sql;
+		if (on) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('diskdefer', '1')");
+		else sql.exec("DELETE FROM meta WHERE k = 'diskdefer'");
+		this.#deferVm = on;
+		return { ok: true, defer: on };
+	}
 	#httpDone = 0;
 	#idleWaiters: Array<() => void> = [];
 	deferStats = { deferred: 0, waitMsTotal: 0, waitMsMax: 0, byIdle: 0, byCount: 0, byTimer: 0 };
@@ -802,7 +818,7 @@ export class VM extends DurableObject {
 	}
 	/** Resolves when no guest HTTP request is in flight, after 2 more finish, or after DEFER_MAX_MS (default 100). */
 	#afterResponses(): Promise<void> | undefined {
-		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER !== "1") return undefined;
+		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || !this.#deferOn()) return undefined;
 		const t0 = Date.now(), done0 = this.#httpDone, max = Number((this.env as { DEFER_MAX_MS?: string }).DEFER_MAX_MS) || 100;
 		this.deferStats.deferred++;
 		return new Promise<void>((resolve) => {
@@ -1285,7 +1301,7 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { ...this.deferStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { on: this.#deferOn(), ...this.deferStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	#webTelOn(): boolean {
 		this.#ensureRedisSnap();
@@ -1523,15 +1539,17 @@ export class VM extends DurableObject {
 		this.#pulseOn();
 		this.#armKeep();
 		this.#webInflight++;
-		const noDefer = req.headers.get("x-uk-defer") === "0";
+		const dh = req.headers.get("x-uk-defer"), noDefer = dh === "0", forceDefer = dh === "1";
 		this.#httpInflight++;
 		if (noDefer) this.#httpNoDefer++;
+		if (forceDefer) this.#httpForceDefer++;
 		let ended = false;
 		const end = (err?: unknown) => {
 			if (ended) return;
 			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep();
 			this.#httpInflight--;
 			if (noDefer) this.#httpNoDefer--;
+			if (forceDefer) this.#httpForceDefer--;
 			this.#httpDone++;
 			this.#kickIdle();
 			if (tr) {
@@ -2252,13 +2270,14 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
 			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
 			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
 			if (wb[2] === "traces") return Response.json(await stub.webTraces());
+			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
 			if (wb[2] === "snapshot") {
