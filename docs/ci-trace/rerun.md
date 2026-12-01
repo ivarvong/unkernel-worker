@@ -18,14 +18,14 @@ trigger. Idle = shard-seconds with no job, over the whole run (to the last job).
 | earlier today, cold (lazy, no read-through) | 1,829 | stopped at 1,862 by budget | 122/123 | 22,653 | 33,914 | not recorded | 51.3% |
 | earlier today, warm (lazy, no read-through) | 1,511 | stopped at 1,567 by budget | 122/123 | 21,998 | 36,217 | 78,305 (80.9 GB) | 54.9% |
 | this build, cold (incl. 318 s golden build) | **1,019** | **1,183** | **123/123 pass** | 12,916 | 38,034 | 4,217 (4.2 GB) | 50.5% |
-| this build, warm (golden reused) | unfinished at 880 s (121 of 122 by 614 s; `test:examples` still running) | unfinished | 122/123 pass, 1 running | 10,787 (to 880 s) | 30,052 (to 880 s) | 494 (0.5 GB) | 57.5% (to 880 s) |
+| this build, warm (golden reused) | **893** (121 of 122 by 614) | **893** | **123/123 pass** | 11,664 | 32,468 | 535 (0.55 GB) | 58.2% |
 
 The fix trades rows for fetches: 4,039 read-through rows written in the cold run (12% of its 38,034 rows; shard
 prepare 157 imports/resets, 143 shard-s), for 18x fewer R2 chunk fetches than the earlier warm run. Job-API hop idle
 (io-wait) fell from 2,898 of 6,624 hop-s (44%) to 616 of 4,659 (13%) cold.
 
 Retries, cold: 2 (`check:typecheck` hit /run/'s 300 s CPU limit at 376 s and moved to the job API, where it passed
-in 3 hops; `compare[212:226]` lost one attempt to an isolate memory admit, 181 s). Warm: no job attempt failed in the CI summary; the trace shows retry phases on two shards (red, shards 17 and 23).
+in 3 hops; `compare[212:226]` lost one attempt to an isolate memory admit, 181 s). Warm: no job attempt failed in the CI summary; the trace shows retry phases on two shards (red, shards 17 and 23) that the summary does not list (not investigated). Read-through rows written warm: 351; job-API hop idle 356 of 5,170 hop-s (7%).
 
 ![cold Gantt](rerun-cold-gantt.png)
 ![cold phases](rerun-cold-phases.png)
@@ -54,10 +54,11 @@ Cold (wall, command time, io-wait = guest idle on the job API, from `tools/ci-tr
 | compare[142:164] | 4 | run | 219.4 | 1.3 | 0.5 | 208.0 |  |  | 9.5 |  | 208.3 |  | 1 (0.0) | 182 |
 | test:libm-equiv | 13 | job | 216.7 | 4.4 | 0.2 | 188.5 | 19.6 | 4.1 |  |  | 205.0 | 2 | 1 (0.0) | 391 |
 
-Warm (to 880 s; `test:examples` unfinished):
+Warm:
 
 | job | shard | mode | wall s | dispatch | boot/restore | run | io-wait | checkpoint | vm-other | died hops / retry | guest s | hops | attempts (earlier s) | rows |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| test:examples | 2 | job | 877.1 | 3.8 | 0.0 | 805.9 | 44.0 | 23.3 |  |  | 856.5 | 5 | 1 (0.0) | 1849 |
 | test:png-mem | 1 | job | 598.2 | 4.7 | 0.2 | 551.6 | 26.4 | 15.4 |  |  | 578.8 | 4 | 1 (0.0) | 1924 |
 | test:conic | 0 | job | 575.0 | 3.9 | 0.3 | 553.9 | 1.4 | 15.5 |  |  | 556.1 | 4 | 1 (0.0) | 890 |
 | check:typecheck | 3 | job | 487.9 | 3.6 | 0.3 | 439.5 | 33.8 | 10.7 |  |  | 474.6 | 3 | 1 (0.0) | 2380 |
@@ -72,15 +73,16 @@ Warm (to 880 s; `test:examples` unfinished):
 | compare[375:383] | 23 | run | 183.2 |  | 0.0 | 49.3 |  |  | 2.6 | 131.4 | 49.5 |  | 1 (0.0) | 25 |
 | test:libm-equiv | 18 | job | 164.1 | 3.2 | 0.1 | 159.2 | 1.5 |  |  |  | 159.4 | 1 | 1 (0.0) | 83 |
 | compare[95:117] | 22 | run | 160.5 | 1.5 | 0.5 | 157.8 |  |  | 0.7 |  | 157.8 |  | 1 (0.0) | 60 |
-| test:tight-measure | 13 | job | 159.5 | 0.3 | 0.1 | 109.7 | 49.4 |  |  |  | 155.0 | 1 | 1 (0.0) | 201 |
 
 ## Critical path
 
 For the 122 jobs: `test:png-mem`, one file, on the job API from the first second of the CI run: 667 s cold (580 s
 run, 68 s io-wait, 16 s checkpoints, 4 hops), 598 s warm (552 s run, 26 s io-wait). It is CPU-bound now (io-wait 10%), so neither more shards
 nor rebalancing can bring the 122-job wall below its length; only a faster guest or splitting the file can.
-In the warm run the last job is `test:examples`, still running at 880 s on the job API although it passed in
-612 s cold (3 hops, 51 s io-wait); its hop log is only written when the attempt ends, so the cause is open.
+In the warm run the last job is `test:examples`: 877 s, 5 hops, 806 s run and 44 s io-wait, against 612 s
+(3 hops, 538 s run) cold. Its hops each used ~181 s of estimated CPU, so it needed ~1.5x the guest CPU of the cold
+run on the same disk contents: CPU-bound, and the variance between the two runs (placement, host CPU) is not
+explained here. Without it the warm 122-job wall would have been 614 s (`test:png-mem`, 598 s).
 For all 123 (cold): `check:typecheck`, which first spends 376 s on /run/ before its CPU limit moves it to the job API.
 
 ## Scheduling fixes
