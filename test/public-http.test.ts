@@ -60,3 +60,10 @@ test("publicResponse: errors pass through with status and body, never cached", a
 	assert.equal(ok.headers.get("cache-control"), "public, max-age=300");
 	assert.equal(ok.headers.get("x-trace-url"), "t");
 });
+
+test("every internal header is in the namespace the sanitizer drops", async () => {
+	const { UK, UK_PREFIX } = await import("../src/headers.ts");
+	const h = sanitizeHeaders(new Headers(Object.values(UK).map((k) => [k, "1"] as [string, string])));
+	assert.deepEqual([...h.keys()], []);
+	for (const k of Object.values(UK)) assert.ok(k.startsWith(UK_PREFIX), k);
+});

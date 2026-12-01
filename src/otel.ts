@@ -14,6 +14,7 @@
 // bridge marks (the collector intersects the brackets).
 import { vclock, starve, yieldGate, guestPeekMs } from "../unkernel/js/core/wasi.ts";
 import { syncHook } from "./store.ts";
+import { UK } from "./headers.ts";
 import type { KotelTrace } from "../unkernel/js/core/kotel.ts";
 
 /** [name, DO performance.now() ms, guestPeekMs() ms, attrs?] */
@@ -24,7 +25,7 @@ export interface WebTrace {
 	/** The caller's span (the Worker's), the DO's server span, and the bridge span the guest's spans hang under. */
 	parent: string; span: string; bridge: string;
 	method: string; path: string; status?: number; error?: string;
-	/** Worker Date.now() on arrival (x-uk-w0), DO Date.now() and performance.now() on arrival; performance.timeOrigin. */
+	/** Worker Date.now() on arrival (UK.workerAt), DO Date.now() and performance.now() on arrival; performance.timeOrigin. */
 	w0: number; d0: number; p0: number; timeOrigin: number;
 	/** The web kernel's monoOffset (ms) at the end: guest clocks to host ms. */
 	monoOffsetMs?: number;
@@ -81,7 +82,7 @@ export function beginTrace(req: Request, path: string): WebTrace | null {
 	const p0 = guestPeekMs();
 	const tr = {
 		traceId: m[1]!, parent: m[2]!, span: hex(8), bridge: hex(8), method: req.method, path,
-		w0: Number(req.headers.get("x-uk-w0")) || 0, d0: Date.now(), p0, timeOrigin: performance.timeOrigin ?? 0,
+		w0: Number(req.headers.get(UK.workerAt)) || 0, d0: Date.now(), p0, timeOrigin: performance.timeOrigin ?? 0,
 		marks: [["arrive", p0, guestPeekMs()]] as Mark[], idle: [], syncs: [],
 		yields: 0, gatedYields: 0, gateWaitMs: 0, leadMs: 0,
 		y0: starve.kinds.yield + starve.kinds.yieldGated, g0: yieldGate.waits, gw0: yieldGate.waitedMs, lead0: vclock.maxLeadMs,
