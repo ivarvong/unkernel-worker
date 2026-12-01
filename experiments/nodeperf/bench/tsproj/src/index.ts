@@ -1,0 +1,16 @@
+import { Store1, group1, parse1, type Rec1 } from "./m1.js";
+import { Store2, merge2 } from "./m2.js";
+import { group3 } from "./m3.js";
+import { parse4 } from "./m4.js";
+import { Store5 } from "./m5.js";
+import { enumLike6, type EnumLike6 } from "./m6.js";
+const s = new Store1<number, Rec1<number>>();
+for (let i = 0; i < 10; i++) s.put({ id: i, name: `n${i}`, tags: ["t" + (i % 3)] });
+const g = group1(s.query(() => true, (v) => v), (v) => v.tags[0]!);
+const s2 = new Store2<string, { id: string; name: string; tags: string[] }>();
+s2.put({ id: "a", name: "A", tags: [] });
+const m = merge2({ a: { b: 1, c: "x" } }, { a: { b: 2 } });
+const e: EnumLike6 = enumLike6.B;
+const p = parse4("1,2,3");
+const st = new Store5<string, { id: string; name: string; tags: string[] }>();
+console.log(Object.keys(g).length, m, e, p.ok, parse1("x").ok, group3([1, 2, 3], (x) => x % 2), [...st].length);

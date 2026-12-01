@@ -1,0 +1,3136 @@
+{
+ "period": 100000,
+ "bench": {
+  "label": "wp64-p100k-v6",
+  "rps": 0.368,
+  "latencyMs": {
+   "mean": 2712.3,
+   "p50": 2749.6,
+   "p95": 3788.6,
+   "p99": 4031.1,
+   "max": 4400.7
+  },
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2716.2,
+   "php": 955.5,
+   "mariadb": 501.8,
+   "nginx": 28.9,
+   "client": 77.3,
+   "other": 412.4,
+   "iowait": 1501.1,
+   "idle": 73.8
+  }
+ },
+ "derived": {
+  "requests": 100,
+  "latencyMs": 2683.259,
+  "cpuMs": {
+   "php": 884.355,
+   "mariadb": 363.309,
+   "nginx": 23.692
+  },
+  "dbWaitMs": 896.687,
+  "swapInWaitMs": 1909.901,
+  "swapInsPerReq": 361.54,
+  "zswapInsPerReq": 7060.83,
+  "majFaultsPerReq": 6053.6,
+  "blkPerReq": {
+   "reads": 2321.59,
+   "writes": 2.29,
+   "kib": 64049.7,
+   "ioMs": 2188.921
+  },
+  "samplesPerReq": 2848
+ },
+ "derivedWholeProcessCpuMs": {
+  "mariadb": 407.173,
+  "php": 889.342,
+  "nginx": 24.96
+ },
+ "check": {
+  "latencyMeanMs": {
+   "bench": 2712.3,
+   "derived": 2683.259,
+   "diffPct": -1.1
+  },
+  "wallPerReqMs": {
+   "bench": 2716.2,
+   "derived": 2715.979,
+   "diffPct": 0
+  },
+  "phpCpuMs": {
+   "bench": 955.5,
+   "derivedWholeProcess": 889.342,
+   "derivedInSpans": 884.355,
+   "diffPct": -6.9
+  },
+  "mariadbCpuMs": {
+   "bench": 501.8,
+   "derivedWholeProcess": 407.173,
+   "derivedInSpans": 363.309,
+   "diffPct": -18.9
+  },
+  "nginxCpuMs": {
+   "bench": 28.9,
+   "derivedWholeProcess": 24.96,
+   "derivedInSpans": 23.692,
+   "diffPct": -13.6
+  },
+  "requests": {
+   "bench": 100,
+   "derived": 100,
+   "clientConnects": 120
+  },
+  "swapIns": {
+   "benchPswpin": 113862,
+   "benchZswpin": 730252,
+   "derivedInSpans": 36154,
+   "derivedZswapInSpans": 706083
+  }
+ },
+ "example": {
+  "request": 22,
+  "phases": {
+   "totalMs": 2729.653,
+   "cpuMs": {
+    "nginx": 26.626,
+    "php": 1370.052,
+    "mariadb": 279.37
+   },
+   "dbWaitMs": 683.612,
+   "swapInWaitMs": 1512.701,
+   "majorFaults": 5299,
+   "swapIns": 185,
+   "zswapIns": 7122,
+   "swapOuts": 1526,
+   "blockIo": {
+    "reads": 1906,
+    "writes": 0,
+    "bytes": 51863552,
+    "ioNs": 1963721216,
+    "ioMs": 1963.721
+   },
+   "samples": 3129
+  },
+  "tree": {
+   "name": "GET (request 22)",
+   "startMs": 0,
+   "durMs": 2729.653,
+   "tid": 238,
+   "client.port": 49772,
+   "children": [
+    {
+     "name": "nginx",
+     "startMs": 4.004,
+     "durMs": 2720.344,
+     "tid": 231,
+     "comm": "nginx",
+     "request.bytes": 76,
+     "children": [
+      {
+       "name": "response write",
+       "startMs": 2643.969,
+       "durMs": 77.175,
+       "bytes": 99328,
+       "writes": 15,
+       "children": []
+      },
+      {
+       "name": "fastcgi (unix)",
+       "startMs": 52.952,
+       "durMs": 2667.793,
+       "tid": 231,
+       "children": [
+        {
+         "name": "php-fpm",
+         "startMs": 53.452,
+         "durMs": 2665.541,
+         "tid": 227,
+         "comm": "php-fpm84",
+         "children": [
+          {
+           "name": "mariadb connection",
+           "startMs": 137.834,
+           "durMs": 2544.472,
+           "queries": 31,
+           "wait.ms": 683.612,
+           "bytes.in": 119360,
+           "server.tids": [
+            150,
+            240
+           ],
+           "children": [
+            {
+             "name": "query",
+             "startMs": 163.66,
+             "durMs": 41.541,
+             "bytes.out": 127,
+             "bytes.in": 77,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 209.755,
+             "durMs": 61.76,
+             "bytes.out": 22,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 283.226,
+             "durMs": 30.48,
+             "bytes.out": 57,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 313.706,
+             "durMs": 0,
+             "bytes.out": 30,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 334.326,
+             "durMs": 3.503,
+             "bytes.out": 97,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 340.032,
+             "durMs": 3.653,
+             "bytes.out": 14,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 358.099,
+             "durMs": 64.613,
+             "bytes.out": 106,
+             "bytes.in": 32768,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 540.227,
+             "durMs": 120.918,
+             "bytes.out": 77,
+             "bytes.in": 102,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 785.016,
+             "durMs": 104.952,
+             "bytes.out": 234,
+             "bytes.in": 16384,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 939.016,
+             "durMs": 12.212,
+             "bytes.out": 85,
+             "bytes.in": 102,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 969.245,
+             "durMs": 28.878,
+             "bytes.out": 221,
+             "bytes.in": 164,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1000.626,
+             "durMs": 12.762,
+             "bytes.out": 24,
+             "bytes.in": 70,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1013.889,
+             "durMs": 18.518,
+             "bytes.out": 96,
+             "bytes.in": 23266,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1033.008,
+             "durMs": 27.477,
+             "bytes.out": 144,
+             "bytes.in": 460,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1069.543,
+             "durMs": 45.094,
+             "bytes.out": 383,
+             "bytes.in": 438,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1114.838,
+             "durMs": 4.154,
+             "bytes.out": 169,
+             "bytes.in": 1545,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1172.994,
+             "durMs": 15.415,
+             "bytes.out": 196,
+             "bytes.in": 81,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1195.266,
+             "durMs": 4.254,
+             "bytes.out": 284,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1226.296,
+             "durMs": 0.851,
+             "bytes.out": 286,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1340.207,
+             "durMs": 9.659,
+             "bytes.out": 91,
+             "bytes.in": 102,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1368.835,
+             "durMs": 2.002,
+             "bytes.out": 285,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1380.697,
+             "durMs": 18.518,
+             "bytes.out": 208,
+             "bytes.in": 84,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1404.82,
+             "durMs": 3.003,
+             "bytes.out": 52,
+             "bytes.in": 1921,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1408.524,
+             "durMs": 2.002,
+             "bytes.out": 100,
+             "bytes.in": 244,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1411.927,
+             "durMs": 24.024,
+             "bytes.out": 213,
+             "bytes.in": 2950,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1456.621,
+             "durMs": 0.951,
+             "bytes.out": 248,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1477.241,
+             "durMs": 7.958,
+             "bytes.out": 105,
+             "bytes.in": 1372,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1485.399,
+             "durMs": 1.301,
+             "bytes.out": 47,
+             "bytes.in": 1192,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2078.91,
+             "durMs": 4.4,
+             "bytes.out": 285,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2109.86,
+             "durMs": 8.758,
+             "bytes.out": 80,
+             "bytes.in": 102,
+             "children": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "exampleMostSwapWait": {
+  "request": 48,
+  "phases": {
+   "totalMs": 4359.072,
+   "cpuMs": {
+    "nginx": 28.778,
+    "php": 1282.676,
+    "mariadb": 620.959
+   },
+   "dbWaitMs": 1619.831,
+   "swapInWaitMs": 3417.528,
+   "majorFaults": 10995,
+   "swapIns": 441,
+   "zswapIns": 12026,
+   "swapOuts": 3740,
+   "blockIo": {
+    "reads": 4165,
+    "writes": 0,
+    "bytes": 132587520,
+    "ioNs": 5161128448,
+    "ioMs": 5161.128
+   },
+   "samples": 3033
+  },
+  "tree": {
+   "name": "GET (request 48)",
+   "startMs": 0,
+   "durMs": 4359.072,
+   "tid": 238,
+   "client.port": 57180,
+   "children": [
+    {
+     "name": "nginx",
+     "startMs": 6.707,
+     "durMs": 4340.454,
+     "tid": 231,
+     "comm": "nginx",
+     "request.bytes": 109,
+     "children": [
+      {
+       "name": "response write",
+       "startMs": 4198.015,
+       "durMs": 145.192,
+       "bytes": 81546,
+       "writes": 12,
+       "children": []
+      },
+      {
+       "name": "fastcgi (unix)",
+       "startMs": 53.502,
+       "durMs": 4289.204,
+       "tid": 231,
+       "children": [
+        {
+         "name": "php-fpm",
+         "startMs": 54.003,
+         "durMs": 4287.902,
+         "tid": 227,
+         "comm": "php-fpm84",
+         "children": [
+          {
+           "name": "mariadb connection",
+           "startMs": 179.025,
+           "durMs": 4090.309,
+           "queries": 43,
+           "wait.ms": 1619.831,
+           "bytes.in": 123759,
+           "server.tids": [
+            150,
+            240
+           ],
+           "children": [
+            {
+             "name": "query",
+             "startMs": 222.217,
+             "durMs": 40.89,
+             "bytes.out": 127,
+             "bytes.in": 77,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 273.867,
+             "durMs": 56.856,
+             "bytes.out": 22,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 348.69,
+             "durMs": 28.878,
+             "bytes.out": 57,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 377.569,
+             "durMs": 0,
+             "bytes.out": 30,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 404.995,
+             "durMs": 4.254,
+             "bytes.out": 97,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 412.152,
+             "durMs": 4.404,
+             "bytes.out": 14,
+             "bytes.in": 11,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 836.886,
+             "durMs": 70.669,
+             "bytes.out": 106,
+             "bytes.in": 16384,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1054.648,
+             "durMs": 193.189,
+             "bytes.out": 77,
+             "bytes.in": 102,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1431.916,
+             "durMs": 115.062,
+             "bytes.out": 234,
+             "bytes.in": 16384,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1653.933,
+             "durMs": 92.64,
+             "bytes.out": 85,
+             "bytes.in": 102,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1803.979,
+             "durMs": 66.215,
+             "bytes.out": 284,
+             "bytes.in": 3584,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1885.158,
+             "durMs": 21.221,
+             "bytes.out": 332,
+             "bytes.in": 190,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1910.883,
+             "durMs": 1.301,
+             "bytes.out": 130,
+             "bytes.in": 832,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1912.585,
+             "durMs": 2.853,
+             "bytes.out": 102,
+             "bytes.in": 265,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1959.581,
+             "durMs": 6.907,
+             "bytes.out": 196,
+             "bytes.in": 81,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 1969.14,
+             "durMs": 7.107,
+             "bytes.out": 333,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2079.948,
+             "durMs": 76.725,
+             "bytes.out": 101,
+             "bytes.in": 620,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2167.734,
+             "durMs": 12.112,
+             "bytes.out": 43,
+             "bytes.in": 897,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2315.728,
+             "durMs": 121.919,
+             "bytes.out": 91,
+             "bytes.in": 102,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2526.234,
+             "durMs": 44.644,
+             "bytes.out": 285,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2652.307,
+             "durMs": 58.357,
+             "bytes.out": 208,
+             "bytes.in": 84,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2719.823,
+             "durMs": 10.66,
+             "bytes.out": 52,
+             "bytes.in": 1921,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2731.584,
+             "durMs": 6.506,
+             "bytes.out": 100,
+             "bytes.in": 244,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2745.498,
+             "durMs": 8.809,
+             "bytes.out": 213,
+             "bytes.in": 2950,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2802.403,
+             "durMs": 7.507,
+             "bytes.out": 248,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 2882.131,
+             "durMs": 97.195,
+             "bytes.out": 237,
+             "bytes.in": 79,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3017.163,
+             "durMs": 67.266,
+             "bytes.out": 50,
+             "bytes.in": 4762,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3151.844,
+             "durMs": 68.917,
+             "bytes.out": 235,
+             "bytes.in": 79,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3222.363,
+             "durMs": 2.102,
+             "bytes.out": 50,
+             "bytes.in": 5068,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3280.42,
+             "durMs": 29.729,
+             "bytes.out": 279,
+             "bytes.in": 127,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3313.852,
+             "durMs": 7.908,
+             "bytes.out": 79,
+             "bytes.in": 2503,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3327.716,
+             "durMs": 5.806,
+             "bytes.out": 278,
+             "bytes.in": 100,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3484.619,
+             "durMs": 147.244,
+             "bytes.out": 220,
+             "bytes.in": 114,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3689.268,
+             "durMs": 28.878,
+             "bytes.out": 24,
+             "bytes.in": 70,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3728.257,
+             "durMs": 30.079,
+             "bytes.out": 70,
+             "bytes.in": 9918,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3761.739,
+             "durMs": 9.86,
+             "bytes.out": 118,
+             "bytes.in": 332,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3778.756,
+             "durMs": 36.385,
+             "bytes.out": 351,
+             "bytes.in": 285,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3815.341,
+             "durMs": 1.802,
+             "bytes.out": 144,
+             "bytes.in": 1119,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3829.355,
+             "durMs": 2.302,
+             "bytes.out": 103,
+             "bytes.in": 996,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3831.758,
+             "durMs": 1.251,
+             "bytes.out": 45,
+             "bytes.in": 1044,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3917.992,
+             "durMs": 14.864,
+             "bytes.out": 285,
+             "bytes.in": 78,
+             "children": []
+            },
+            {
+             "name": "query",
+             "startMs": 3966.689,
+             "durMs": 8.558,
+             "bytes.out": 80,
+             "bytes.in": 102,
+             "children": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "requests": [
+  {
+   "i": 20,
+   "totalMs": 1849.705,
+   "cpuMs": {
+    "nginx": 30.879,
+    "php": 451.143,
+    "mariadb": 238.583
+   },
+   "dbWaitMs": 536.323,
+   "swapInWaitMs": 1350.769,
+   "majorFaults": 4793,
+   "swapIns": 267,
+   "zswapIns": 6044,
+   "swapOuts": 1230,
+   "blockIo": {
+    "reads": 1555,
+    "writes": 2,
+    "bytes": 47386624,
+    "ioNs": 1501314816,
+    "ioMs": 1501.315
+   },
+   "samples": 3136
+  },
+  {
+   "i": 21,
+   "totalMs": 2702.996,
+   "cpuMs": {
+    "nginx": 22.622,
+    "php": 1301.889,
+    "mariadb": 261.552
+   },
+   "dbWaitMs": 651.082,
+   "swapInWaitMs": 1414.474,
+   "majorFaults": 4762,
+   "swapIns": 226,
+   "zswapIns": 5583,
+   "swapOuts": 2419,
+   "blockIo": {
+    "reads": 1905,
+    "writes": 0,
+    "bytes": 50126848,
+    "ioNs": 1754203648,
+    "ioMs": 1754.204
+   },
+   "samples": 3162
+  },
+  {
+   "i": 22,
+   "totalMs": 2729.653,
+   "cpuMs": {
+    "nginx": 26.626,
+    "php": 1370.052,
+    "mariadb": 279.37
+   },
+   "dbWaitMs": 683.612,
+   "swapInWaitMs": 1512.701,
+   "majorFaults": 5299,
+   "swapIns": 185,
+   "zswapIns": 7122,
+   "swapOuts": 1526,
+   "blockIo": {
+    "reads": 1906,
+    "writes": 0,
+    "bytes": 51863552,
+    "ioNs": 1963721216,
+    "ioMs": 1963.721
+   },
+   "samples": 3129
+  },
+  {
+   "i": 23,
+   "totalMs": 3763.739,
+   "cpuMs": {
+    "nginx": 23.674,
+    "php": 1382.842,
+    "mariadb": 516.649
+   },
+   "dbWaitMs": 1279.597,
+   "swapInWaitMs": 2449.473,
+   "majorFaults": 7716,
+   "swapIns": 344,
+   "zswapIns": 8655,
+   "swapOuts": 3122,
+   "blockIo": {
+    "reads": 3026,
+    "writes": 0,
+    "bytes": 90910720,
+    "ioNs": 2635480576,
+    "ioMs": 2635.481
+   },
+   "samples": 4346
+  },
+  {
+   "i": 24,
+   "totalMs": 3032.909,
+   "cpuMs": {
+    "nginx": 23.575,
+    "php": 748.228,
+    "mariadb": 428.517
+   },
+   "dbWaitMs": 1108.081,
+   "swapInWaitMs": 2374.416,
+   "majorFaults": 7320,
+   "swapIns": 674,
+   "zswapIns": 7988,
+   "swapOuts": 2222,
+   "blockIo": {
+    "reads": 2945,
+    "writes": 0,
+    "bytes": 79704064,
+    "ioNs": 2568998912,
+    "ioMs": 2568.999
+   },
+   "samples": 3246
+  },
+  {
+   "i": 25,
+   "totalMs": 3520.576,
+   "cpuMs": {
+    "nginx": 26.676,
+    "php": 1100.268,
+    "mariadb": 545.733
+   },
+   "dbWaitMs": 1281.854,
+   "swapInWaitMs": 2516.203,
+   "majorFaults": 8146,
+   "swapIns": 440,
+   "zswapIns": 8815,
+   "swapOuts": 2355,
+   "blockIo": {
+    "reads": 3111,
+    "writes": 4,
+    "bytes": 96468992,
+    "ioNs": 2834829312,
+    "ioMs": 2834.829
+   },
+   "samples": 3177
+  },
+  {
+   "i": 26,
+   "totalMs": 2622.685,
+   "cpuMs": {
+    "nginx": 22.12,
+    "php": 1189.961,
+    "mariadb": 265.253
+   },
+   "dbWaitMs": 669.05,
+   "swapInWaitMs": 1476.436,
+   "majorFaults": 5340,
+   "swapIns": 463,
+   "zswapIns": 6192,
+   "swapOuts": 2042,
+   "blockIo": {
+    "reads": 1975,
+    "writes": 0,
+    "bytes": 52596736,
+    "ioNs": 1753253120,
+    "ioMs": 1753.253
+   },
+   "samples": 3129
+  },
+  {
+   "i": 27,
+   "totalMs": 2918.026,
+   "cpuMs": {
+    "nginx": 26.174,
+    "php": 1181.433,
+    "mariadb": 342.706
+   },
+   "dbWaitMs": 810.765,
+   "swapInWaitMs": 1814.854,
+   "majorFaults": 6685,
+   "swapIns": 301,
+   "zswapIns": 7817,
+   "swapOuts": 1849,
+   "blockIo": {
+    "reads": 2252,
+    "writes": 0,
+    "bytes": 61931520,
+    "ioNs": 2072286208,
+    "ioMs": 2072.286
+   },
+   "samples": 3226
+  },
+  {
+   "i": 28,
+   "totalMs": 2742.446,
+   "cpuMs": {
+    "nginx": 25.275,
+    "php": 1098.701,
+    "mariadb": 302.342
+   },
+   "dbWaitMs": 739.517,
+   "swapInWaitMs": 1751.908,
+   "majorFaults": 6301,
+   "swapIns": 248,
+   "zswapIns": 7750,
+   "swapOuts": 2019,
+   "blockIo": {
+    "reads": 2149,
+    "writes": 0,
+    "bytes": 70586368,
+    "ioNs": 1860105472,
+    "ioMs": 1860.105
+   },
+   "samples": 3129
+  },
+  {
+   "i": 29,
+   "totalMs": 2735.638,
+   "cpuMs": {
+    "nginx": 25.574,
+    "php": 1130.533,
+    "mariadb": 318.557
+   },
+   "dbWaitMs": 749.827,
+   "swapInWaitMs": 1772.629,
+   "majorFaults": 6342,
+   "swapIns": 230,
+   "zswapIns": 7424,
+   "swapOuts": 1732,
+   "blockIo": {
+    "reads": 2219,
+    "writes": 0,
+    "bytes": 68001792,
+    "ioNs": 2018907136,
+    "ioMs": 2018.907
+   },
+   "samples": 3131
+  },
+  {
+   "i": 30,
+   "totalMs": 1718.927,
+   "cpuMs": {
+    "nginx": 22.071,
+    "php": 286.483,
+    "mariadb": 276.67
+   },
+   "dbWaitMs": 756.588,
+   "swapInWaitMs": 1471.741,
+   "majorFaults": 4085,
+   "swapIns": 304,
+   "zswapIns": 4089,
+   "swapOuts": 1706,
+   "blockIo": {
+    "reads": 1644,
+    "writes": 1,
+    "bytes": 48743424,
+    "ioNs": 1565526784,
+    "ioMs": 1565.527
+   },
+   "samples": 643
+  },
+  {
+   "i": 31,
+   "totalMs": 2534.172,
+   "cpuMs": {
+    "nginx": 19.719,
+    "php": 568.454,
+    "mariadb": 348.24
+   },
+   "dbWaitMs": 986.763,
+   "swapInWaitMs": 2053.052,
+   "majorFaults": 6267,
+   "swapIns": 443,
+   "zswapIns": 7230,
+   "swapOuts": 1600,
+   "blockIo": {
+    "reads": 2147,
+    "writes": 0,
+    "bytes": 56238080,
+    "ioNs": 2437019136,
+    "ioMs": 2437.019
+   },
+   "samples": 3054
+  },
+  {
+   "i": 32,
+   "totalMs": 3118.258,
+   "cpuMs": {
+    "nginx": 31.304,
+    "php": 1387.119,
+    "mariadb": 317.375
+   },
+   "dbWaitMs": 820.917,
+   "swapInWaitMs": 1741.875,
+   "majorFaults": 5618,
+   "swapIns": 279,
+   "zswapIns": 6663,
+   "swapOuts": 1722,
+   "blockIo": {
+    "reads": 1989,
+    "writes": 0,
+    "bytes": 51310592,
+    "ioNs": 2310697728,
+    "ioMs": 2310.698
+   },
+   "samples": 3230
+  },
+  {
+   "i": 33,
+   "totalMs": 3595.849,
+   "cpuMs": {
+    "nginx": 22.622,
+    "php": 1416.851,
+    "mariadb": 520.492
+   },
+   "dbWaitMs": 1293.945,
+   "swapInWaitMs": 2136.227,
+   "majorFaults": 7186,
+   "swapIns": 280,
+   "zswapIns": 8882,
+   "swapOuts": 2423,
+   "blockIo": {
+    "reads": 2864,
+    "writes": 0,
+    "bytes": 76767232,
+    "ioNs": 2663158272,
+    "ioMs": 2663.158
+   },
+   "samples": 4447
+  },
+  {
+   "i": 34,
+   "totalMs": 2015.366,
+   "cpuMs": {
+    "nginx": 15.916,
+    "php": 369.712,
+    "mariadb": 263.555
+   },
+   "dbWaitMs": 808.589,
+   "swapInWaitMs": 1672.883,
+   "majorFaults": 3860,
+   "swapIns": 437,
+   "zswapIns": 3450,
+   "swapOuts": 1619,
+   "blockIo": {
+    "reads": 1900,
+    "writes": 31,
+    "bytes": 53003264,
+    "ioNs": 1684695040,
+    "ioMs": 1684.695
+   },
+   "samples": 641
+  },
+  {
+   "i": 35,
+   "totalMs": 1490.804,
+   "cpuMs": {
+    "nginx": 13.564,
+    "php": 223.367,
+    "mariadb": 249.989
+   },
+   "dbWaitMs": 732.115,
+   "swapInWaitMs": 1244.513,
+   "majorFaults": 3702,
+   "swapIns": 251,
+   "zswapIns": 4058,
+   "swapOuts": 1219,
+   "blockIo": {
+    "reads": 1459,
+    "writes": 1,
+    "bytes": 38089728,
+    "ioNs": 1591005440,
+    "ioMs": 1591.005
+   },
+   "samples": 644
+  },
+  {
+   "i": 36,
+   "totalMs": 2294.739,
+   "cpuMs": {
+    "nginx": 27.876,
+    "php": 590.475,
+    "mariadb": 299.538
+   },
+   "dbWaitMs": 751.883,
+   "swapInWaitMs": 1751.01,
+   "majorFaults": 5112,
+   "swapIns": 463,
+   "zswapIns": 6125,
+   "swapOuts": 1791,
+   "blockIo": {
+    "reads": 2119,
+    "writes": 0,
+    "bytes": 48082944,
+    "ioNs": 2002704640,
+    "ioMs": 2002.705
+   },
+   "samples": 3043
+  },
+  {
+   "i": 37,
+   "totalMs": 1966.018,
+   "cpuMs": {
+    "nginx": 21.82,
+    "php": 489.68,
+    "mariadb": 287.631
+   },
+   "dbWaitMs": 770.301,
+   "swapInWaitMs": 1479.045,
+   "majorFaults": 4770,
+   "swapIns": 244,
+   "zswapIns": 6212,
+   "swapOuts": 1901,
+   "blockIo": {
+    "reads": 1924,
+    "writes": 0,
+    "bytes": 50225152,
+    "ioNs": 1940198144,
+    "ioMs": 1940.198
+   },
+   "samples": 3144
+  },
+  {
+   "i": 38,
+   "totalMs": 1425.441,
+   "cpuMs": {
+    "nginx": 17.367,
+    "php": 262.956,
+    "mariadb": 247.092
+   },
+   "dbWaitMs": 632.066,
+   "swapInWaitMs": 1203.877,
+   "majorFaults": 3492,
+   "swapIns": 172,
+   "zswapIns": 3974,
+   "swapOuts": 1404,
+   "blockIo": {
+    "reads": 1504,
+    "writes": 1,
+    "bytes": 44106752,
+    "ioNs": 1389351424,
+    "ioMs": 1389.351
+   },
+   "samples": 640
+  },
+  {
+   "i": 39,
+   "totalMs": 3234.691,
+   "cpuMs": {
+    "nginx": 21.721,
+    "php": 1547.761,
+    "mariadb": 338.718
+   },
+   "dbWaitMs": 913.631,
+   "swapInWaitMs": 1523.859,
+   "majorFaults": 4927,
+   "swapIns": 269,
+   "zswapIns": 6450,
+   "swapOuts": 1474,
+   "blockIo": {
+    "reads": 1877,
+    "writes": 0,
+    "bytes": 44396544,
+    "ioNs": 2224101632,
+    "ioMs": 2224.102
+   },
+   "samples": 4372
+  },
+  {
+   "i": 40,
+   "totalMs": 1884.98,
+   "cpuMs": {
+    "nginx": 23.223,
+    "php": 791.011,
+    "mariadb": 197.692
+   },
+   "dbWaitMs": 495.633,
+   "swapInWaitMs": 1196.463,
+   "majorFaults": 3355,
+   "swapIns": 297,
+   "zswapIns": 4347,
+   "swapOuts": 1731,
+   "blockIo": {
+    "reads": 1292,
+    "writes": 0,
+    "bytes": 34574336,
+    "ioNs": 1236798208,
+    "ioMs": 1236.798
+   },
+   "samples": 2045
+  },
+  {
+   "i": 41,
+   "totalMs": 1875.405,
+   "cpuMs": {
+    "nginx": 29.16,
+    "php": 944.02,
+    "mariadb": 173.22
+   },
+   "dbWaitMs": 407.748,
+   "swapInWaitMs": 1015.904,
+   "majorFaults": 3307,
+   "swapIns": 184,
+   "zswapIns": 4759,
+   "swapOuts": 1332,
+   "blockIo": {
+    "reads": 1219,
+    "writes": 0,
+    "bytes": 33042432,
+    "ioNs": 1229134336,
+    "ioMs": 1229.134
+   },
+   "samples": 2004
+  },
+  {
+   "i": 42,
+   "totalMs": 2730.621,
+   "cpuMs": {
+    "nginx": 23.173,
+    "php": 1281.721,
+    "mariadb": 249.288
+   },
+   "dbWaitMs": 623.456,
+   "swapInWaitMs": 1534.243,
+   "majorFaults": 4784,
+   "swapIns": 231,
+   "zswapIns": 6517,
+   "swapOuts": 1617,
+   "blockIo": {
+    "reads": 1821,
+    "writes": 0,
+    "bytes": 55746560,
+    "ioNs": 1767623936,
+    "ioMs": 1767.624
+   },
+   "samples": 3129
+  },
+  {
+   "i": 43,
+   "totalMs": 2886.405,
+   "cpuMs": {
+    "nginx": 23.471,
+    "php": 1093.148,
+    "mariadb": 359.268
+   },
+   "dbWaitMs": 858.405,
+   "swapInWaitMs": 1882.528,
+   "majorFaults": 5890,
+   "swapIns": 314,
+   "zswapIns": 7584,
+   "swapOuts": 2045,
+   "blockIo": {
+    "reads": 2450,
+    "writes": 0,
+    "bytes": 63533056,
+    "ioNs": 2348540416,
+    "ioMs": 2348.54
+   },
+   "samples": 3248
+  },
+  {
+   "i": 44,
+   "totalMs": 2777.91,
+   "cpuMs": {
+    "nginx": 23.222,
+    "php": 1196.827,
+    "mariadb": 310.697
+   },
+   "dbWaitMs": 781.208,
+   "swapInWaitMs": 1656.639,
+   "majorFaults": 5289,
+   "swapIns": 311,
+   "zswapIns": 6862,
+   "swapOuts": 2130,
+   "blockIo": {
+    "reads": 2108,
+    "writes": 0,
+    "bytes": 55787520,
+    "ioNs": 1926306816,
+    "ioMs": 1926.307
+   },
+   "samples": 3122
+  },
+  {
+   "i": 45,
+   "totalMs": 2727.506,
+   "cpuMs": {
+    "nginx": 24.274,
+    "php": 1205.938,
+    "mariadb": 282.722
+   },
+   "dbWaitMs": 707.785,
+   "swapInWaitMs": 1608.918,
+   "majorFaults": 5572,
+   "swapIns": 237,
+   "zswapIns": 7031,
+   "swapOuts": 1760,
+   "blockIo": {
+    "reads": 1869,
+    "writes": 0,
+    "bytes": 57933824,
+    "ioNs": 1778478848,
+    "ioMs": 1778.479
+   },
+   "samples": 3126
+  },
+  {
+   "i": 46,
+   "totalMs": 2815.694,
+   "cpuMs": {
+    "nginx": 23.073,
+    "php": 1213.741,
+    "mariadb": 302.491
+   },
+   "dbWaitMs": 777.854,
+   "swapInWaitMs": 1724.722,
+   "majorFaults": 5714,
+   "swapIns": 309,
+   "zswapIns": 7105,
+   "swapOuts": 2099,
+   "blockIo": {
+    "reads": 2130,
+    "writes": 0,
+    "bytes": 56868864,
+    "ioNs": 2112838912,
+    "ioMs": 2112.839
+   },
+   "samples": 3136
+  },
+  {
+   "i": 47,
+   "totalMs": 2664.725,
+   "cpuMs": {
+    "nginx": 22.422,
+    "php": 781.595,
+    "mariadb": 380.17
+   },
+   "dbWaitMs": 942.069,
+   "swapInWaitMs": 2148.443,
+   "majorFaults": 7026,
+   "swapIns": 339,
+   "zswapIns": 8462,
+   "swapOuts": 1742,
+   "blockIo": {
+    "reads": 2776,
+    "writes": 0,
+    "bytes": 77901824,
+    "ioNs": 2427066624,
+    "ioMs": 2427.067
+   },
+   "samples": 2914
+  },
+  {
+   "i": 48,
+   "totalMs": 4359.072,
+   "cpuMs": {
+    "nginx": 28.778,
+    "php": 1282.676,
+    "mariadb": 620.959
+   },
+   "dbWaitMs": 1619.831,
+   "swapInWaitMs": 3417.528,
+   "majorFaults": 10995,
+   "swapIns": 441,
+   "zswapIns": 12026,
+   "swapOuts": 3740,
+   "blockIo": {
+    "reads": 4165,
+    "writes": 0,
+    "bytes": 132587520,
+    "ioNs": 5161128448,
+    "ioMs": 5161.128
+   },
+   "samples": 3033
+  },
+  {
+   "i": 49,
+   "totalMs": 3328.347,
+   "cpuMs": {
+    "nginx": 19.219,
+    "php": 803.788,
+    "mariadb": 493.379
+   },
+   "dbWaitMs": 1260.881,
+   "swapInWaitMs": 2778.958,
+   "majorFaults": 9439,
+   "swapIns": 422,
+   "zswapIns": 10257,
+   "swapOuts": 2379,
+   "blockIo": {
+    "reads": 3409,
+    "writes": 37,
+    "bytes": 111292416,
+    "ioNs": 2977704704,
+    "ioMs": 2977.705
+   },
+   "samples": 3130
+  },
+  {
+   "i": 50,
+   "totalMs": 2322.566,
+   "cpuMs": {
+    "nginx": 24.223,
+    "php": 533.918,
+    "mariadb": 352.994
+   },
+   "dbWaitMs": 888.467,
+   "swapInWaitMs": 2006.811,
+   "majorFaults": 6744,
+   "swapIns": 405,
+   "zswapIns": 7447,
+   "swapOuts": 2292,
+   "blockIo": {
+    "reads": 2346,
+    "writes": 0,
+    "bytes": 76943360,
+    "ioNs": 2036436992,
+    "ioMs": 2036.437
+   },
+   "samples": 2032
+  },
+  {
+   "i": 51,
+   "totalMs": 2939.868,
+   "cpuMs": {
+    "nginx": 22.873,
+    "php": 718.151,
+    "mariadb": 479.966
+   },
+   "dbWaitMs": 1133.956,
+   "swapInWaitMs": 2453.291,
+   "majorFaults": 8433,
+   "swapIns": 379,
+   "zswapIns": 9358,
+   "swapOuts": 2085,
+   "blockIo": {
+    "reads": 3140,
+    "writes": 0,
+    "bytes": 99487744,
+    "ioNs": 2705443840,
+    "ioMs": 2705.444
+   },
+   "samples": 3119
+  },
+  {
+   "i": 52,
+   "totalMs": 3314.584,
+   "cpuMs": {
+    "nginx": 27.226,
+    "php": 785.764,
+    "mariadb": 532.62
+   },
+   "dbWaitMs": 1350.718,
+   "swapInWaitMs": 2801.532,
+   "majorFaults": 8880,
+   "swapIns": 399,
+   "zswapIns": 9244,
+   "swapOuts": 2351,
+   "blockIo": {
+    "reads": 3588,
+    "writes": 0,
+    "bytes": 110538752,
+    "ioNs": 3109286400,
+    "ioMs": 3109.286
+   },
+   "samples": 3144
+  },
+  {
+   "i": 53,
+   "totalMs": 2642.221,
+   "cpuMs": {
+    "nginx": 24.225,
+    "php": 854.086,
+    "mariadb": 323.066
+   },
+   "dbWaitMs": 792.573,
+   "swapInWaitMs": 1837.389,
+   "majorFaults": 6294,
+   "swapIns": 355,
+   "zswapIns": 7092,
+   "swapOuts": 1837,
+   "blockIo": {
+    "reads": 2083,
+    "writes": 1,
+    "bytes": 67506176,
+    "ioNs": 1872525056,
+    "ioMs": 1872.525
+   },
+   "samples": 3135
+  },
+  {
+   "i": 54,
+   "totalMs": 2723.493,
+   "cpuMs": {
+    "nginx": 25.775,
+    "php": 1168.483,
+    "mariadb": 278.92
+   },
+   "dbWaitMs": 739.92,
+   "swapInWaitMs": 1654.913,
+   "majorFaults": 5736,
+   "swapIns": 298,
+   "zswapIns": 6494,
+   "swapOuts": 2230,
+   "blockIo": {
+    "reads": 2000,
+    "writes": 0,
+    "bytes": 56291328,
+    "ioNs": 2011875840,
+    "ioMs": 2011.876
+   },
+   "samples": 3130
+  },
+  {
+   "i": 55,
+   "totalMs": 1765.372,
+   "cpuMs": {
+    "nginx": 18.667,
+    "php": 319.211,
+    "mariadb": 312.856
+   },
+   "dbWaitMs": 863.193,
+   "swapInWaitMs": 1534.295,
+   "majorFaults": 4362,
+   "swapIns": 264,
+   "zswapIns": 4560,
+   "swapOuts": 1187,
+   "blockIo": {
+    "reads": 1960,
+    "writes": 1,
+    "bytes": 58655744,
+    "ioNs": 1526741248,
+    "ioMs": 1526.741
+   },
+   "samples": 638
+  },
+  {
+   "i": 56,
+   "totalMs": 1891.045,
+   "cpuMs": {
+    "nginx": 18.016,
+    "php": 392.429,
+    "mariadb": 241.786
+   },
+   "dbWaitMs": 684.818,
+   "swapInWaitMs": 1558.722,
+   "majorFaults": 4198,
+   "swapIns": 388,
+   "zswapIns": 5219,
+   "swapOuts": 1211,
+   "blockIo": {
+    "reads": 1514,
+    "writes": 0,
+    "bytes": 39665664,
+    "ioNs": 1542407680,
+    "ioMs": 1542.408
+   },
+   "samples": 2087
+  },
+  {
+   "i": 57,
+   "totalMs": 2152.35,
+   "cpuMs": {
+    "nginx": 21.921,
+    "php": 541.679,
+    "mariadb": 294.688
+   },
+   "dbWaitMs": 769.501,
+   "swapInWaitMs": 1584.097,
+   "majorFaults": 4857,
+   "swapIns": 327,
+   "zswapIns": 6354,
+   "swapOuts": 1466,
+   "blockIo": {
+    "reads": 2055,
+    "writes": 0,
+    "bytes": 54829056,
+    "ioNs": 1859919360,
+    "ioMs": 1859.919
+   },
+   "samples": 2856
+  },
+  {
+   "i": 58,
+   "totalMs": 2476.645,
+   "cpuMs": {
+    "nginx": 22.822,
+    "php": 852.668,
+    "mariadb": 303.298
+   },
+   "dbWaitMs": 769.902,
+   "swapInWaitMs": 1685.687,
+   "majorFaults": 5492,
+   "swapIns": 333,
+   "zswapIns": 7245,
+   "swapOuts": 2125,
+   "blockIo": {
+    "reads": 2044,
+    "writes": 0,
+    "bytes": 54775808,
+    "ioNs": 1958298880,
+    "ioMs": 1958.299
+   },
+   "samples": 3224
+  },
+  {
+   "i": 59,
+   "totalMs": 2896.684,
+   "cpuMs": {
+    "nginx": 22.272,
+    "php": 1208.077,
+    "mariadb": 348.759
+   },
+   "dbWaitMs": 865.167,
+   "swapInWaitMs": 1816.751,
+   "majorFaults": 5858,
+   "swapIns": 334,
+   "zswapIns": 7421,
+   "swapOuts": 2155,
+   "blockIo": {
+    "reads": 2309,
+    "writes": 0,
+    "bytes": 55369728,
+    "ioNs": 2343118336,
+    "ioMs": 2343.118
+   },
+   "samples": 3235
+  },
+  {
+   "i": 60,
+   "totalMs": 1980.79,
+   "cpuMs": {
+    "nginx": 24.372,
+    "php": 693.837,
+    "mariadb": 264.808
+   },
+   "dbWaitMs": 665.049,
+   "swapInWaitMs": 1424.689,
+   "majorFaults": 4505,
+   "swapIns": 292,
+   "zswapIns": 6044,
+   "swapOuts": 1702,
+   "blockIo": {
+    "reads": 1687,
+    "writes": 0,
+    "bytes": 48099328,
+    "ioNs": 1657960192,
+    "ioMs": 1657.96
+   },
+   "samples": 2029
+  },
+  {
+   "i": 61,
+   "totalMs": 1294.313,
+   "cpuMs": {
+    "nginx": 17.217,
+    "php": 251.797,
+    "mariadb": 210.904
+   },
+   "dbWaitMs": 536.823,
+   "swapInWaitMs": 1094.318,
+   "majorFaults": 3380,
+   "swapIns": 217,
+   "zswapIns": 4030,
+   "swapOuts": 1387,
+   "blockIo": {
+    "reads": 1318,
+    "writes": 1,
+    "bytes": 38913024,
+    "ioNs": 1247821312,
+    "ioMs": 1247.821
+   },
+   "samples": 637
+  },
+  {
+   "i": 62,
+   "totalMs": 3022.916,
+   "cpuMs": {
+    "nginx": 23.023,
+    "php": 1485.655,
+    "mariadb": 473.586
+   },
+   "dbWaitMs": 869.067,
+   "swapInWaitMs": 1413.619,
+   "majorFaults": 4611,
+   "swapIns": 270,
+   "zswapIns": 6278,
+   "swapOuts": 1616,
+   "blockIo": {
+    "reads": 1555,
+    "writes": 0,
+    "bytes": 41021440,
+    "ioNs": 1715983104,
+    "ioMs": 1715.983
+   },
+   "samples": 3157
+  },
+  {
+   "i": 63,
+   "totalMs": 2758.044,
+   "cpuMs": {
+    "nginx": 22.921,
+    "php": 1019.189,
+    "mariadb": 348.165
+   },
+   "dbWaitMs": 875.079,
+   "swapInWaitMs": 1875.498,
+   "majorFaults": 5766,
+   "swapIns": 347,
+   "zswapIns": 7297,
+   "swapOuts": 2570,
+   "blockIo": {
+    "reads": 2326,
+    "writes": 0,
+    "bytes": 59658240,
+    "ioNs": 2221303808,
+    "ioMs": 2221.304
+   },
+   "samples": 3040
+  },
+  {
+   "i": 64,
+   "totalMs": 2571.799,
+   "cpuMs": {
+    "nginx": 22.171,
+    "php": 809.588,
+    "mariadb": 352.542
+   },
+   "dbWaitMs": 930.808,
+   "swapInWaitMs": 1967.51,
+   "majorFaults": 5951,
+   "swapIns": 344,
+   "zswapIns": 7447,
+   "swapOuts": 1749,
+   "blockIo": {
+    "reads": 2507,
+    "writes": 0,
+    "bytes": 68771840,
+    "ioNs": 2312586496,
+    "ioMs": 2312.586
+   },
+   "samples": 2837
+  },
+  {
+   "i": 65,
+   "totalMs": 2635.655,
+   "cpuMs": {
+    "nginx": 25.524,
+    "php": 881.298,
+    "mariadb": 349.292
+   },
+   "dbWaitMs": 866.596,
+   "swapInWaitMs": 1937.153,
+   "majorFaults": 6555,
+   "swapIns": 303,
+   "zswapIns": 7939,
+   "swapOuts": 1897,
+   "blockIo": {
+    "reads": 2518,
+    "writes": 0,
+    "bytes": 65118208,
+    "ioNs": 2413970176,
+    "ioMs": 2413.97
+   },
+   "samples": 2921
+  },
+  {
+   "i": 66,
+   "totalMs": 1613.224,
+   "cpuMs": {
+    "nginx": 18.117,
+    "php": 296.04,
+    "mariadb": 267.86
+   },
+   "dbWaitMs": 706.489,
+   "swapInWaitMs": 1391.358,
+   "majorFaults": 3842,
+   "swapIns": 243,
+   "zswapIns": 4406,
+   "swapOuts": 1322,
+   "blockIo": {
+    "reads": 1648,
+    "writes": 1,
+    "bytes": 49406976,
+    "ioNs": 1467224576,
+    "ioMs": 1467.225
+   },
+   "samples": 638
+  },
+  {
+   "i": 67,
+   "totalMs": 2337.681,
+   "cpuMs": {
+    "nginx": 25.826,
+    "php": 585.522,
+    "mariadb": 350.991
+   },
+   "dbWaitMs": 914.543,
+   "swapInWaitMs": 1951.1,
+   "majorFaults": 6323,
+   "swapIns": 308,
+   "zswapIns": 7731,
+   "swapOuts": 1540,
+   "blockIo": {
+    "reads": 2274,
+    "writes": 0,
+    "bytes": 65601536,
+    "ioNs": 2166712576,
+    "ioMs": 2166.713
+   },
+   "samples": 3118
+  },
+  {
+   "i": 68,
+   "totalMs": 2516.105,
+   "cpuMs": {
+    "nginx": 26.825,
+    "php": 858.64,
+    "mariadb": 318.659
+   },
+   "dbWaitMs": 814.643,
+   "swapInWaitMs": 1821.575,
+   "majorFaults": 5826,
+   "swapIns": 264,
+   "zswapIns": 7091,
+   "swapOuts": 1958,
+   "blockIo": {
+    "reads": 2173,
+    "writes": 0,
+    "bytes": 59621376,
+    "ioNs": 2099269376,
+    "ioMs": 2099.269
+   },
+   "samples": 3049
+  },
+  {
+   "i": 69,
+   "totalMs": 2877.405,
+   "cpuMs": {
+    "nginx": 21.671,
+    "php": 1050.879,
+    "mariadb": 376.77
+   },
+   "dbWaitMs": 996.222,
+   "swapInWaitMs": 1875.303,
+   "majorFaults": 5904,
+   "swapIns": 297,
+   "zswapIns": 7052,
+   "swapOuts": 2261,
+   "blockIo": {
+    "reads": 2636,
+    "writes": 0,
+    "bytes": 65286144,
+    "ioNs": 2555074560,
+    "ioMs": 2555.075
+   },
+   "samples": 3161
+  },
+  {
+   "i": 70,
+   "totalMs": 3871.19,
+   "cpuMs": {
+    "nginx": 27.228,
+    "php": 1241.732,
+    "mariadb": 871.568
+   },
+   "dbWaitMs": 1535.064,
+   "swapInWaitMs": 2480.069,
+   "majorFaults": 7927,
+   "swapIns": 381,
+   "zswapIns": 9091,
+   "swapOuts": 2051,
+   "blockIo": {
+    "reads": 3183,
+    "writes": 0,
+    "bytes": 88727552,
+    "ioNs": 2732961536,
+    "ioMs": 2732.962
+   },
+   "samples": 3236
+  },
+  {
+   "i": 71,
+   "totalMs": 2741.991,
+   "cpuMs": {
+    "nginx": 22.923,
+    "php": 1042.142,
+    "mariadb": 316.004
+   },
+   "dbWaitMs": 791.668,
+   "swapInWaitMs": 1810.116,
+   "majorFaults": 5867,
+   "swapIns": 345,
+   "zswapIns": 6995,
+   "swapOuts": 2302,
+   "blockIo": {
+    "reads": 2138,
+    "writes": 0,
+    "bytes": 67153920,
+    "ioNs": 1958104320,
+    "ioMs": 1958.104
+   },
+   "samples": 3165
+  },
+  {
+   "i": 72,
+   "totalMs": 2743.37,
+   "cpuMs": {
+    "nginx": 27.327,
+    "php": 872.546,
+    "mariadb": 351.194
+   },
+   "dbWaitMs": 901.73,
+   "swapInWaitMs": 2087.583,
+   "majorFaults": 6907,
+   "swapIns": 403,
+   "zswapIns": 7744,
+   "swapOuts": 2332,
+   "blockIo": {
+    "reads": 2475,
+    "writes": 0,
+    "bytes": 72101888,
+    "ioNs": 2251065600,
+    "ioMs": 2251.066
+   },
+   "samples": 3034
+  },
+  {
+   "i": 73,
+   "totalMs": 2657.102,
+   "cpuMs": {
+    "nginx": 25.424,
+    "php": 1194.191,
+    "mariadb": 302.294
+   },
+   "dbWaitMs": 753.131,
+   "swapInWaitMs": 1628.598,
+   "majorFaults": 5709,
+   "swapIns": 283,
+   "zswapIns": 7164,
+   "swapOuts": 1454,
+   "blockIo": {
+    "reads": 2053,
+    "writes": 0,
+    "bytes": 56692736,
+    "ioNs": 1981243648,
+    "ioMs": 1981.244
+   },
+   "samples": 3128
+  },
+  {
+   "i": 74,
+   "totalMs": 2017.306,
+   "cpuMs": {
+    "nginx": 22.222,
+    "php": 537.162,
+    "mariadb": 313.856
+   },
+   "dbWaitMs": 758.89,
+   "swapInWaitMs": 1626.786,
+   "majorFaults": 5129,
+   "swapIns": 317,
+   "zswapIns": 6033,
+   "swapOuts": 2109,
+   "blockIo": {
+    "reads": 2013,
+    "writes": 0,
+    "bytes": 59256832,
+    "ioNs": 1753961728,
+    "ioMs": 1753.962
+   },
+   "samples": 2051
+  },
+  {
+   "i": 75,
+   "totalMs": 2839.958,
+   "cpuMs": {
+    "nginx": 21.67,
+    "php": 984.259,
+    "mariadb": 383.224
+   },
+   "dbWaitMs": 927.002,
+   "swapInWaitMs": 2111.768,
+   "majorFaults": 7001,
+   "swapIns": 341,
+   "zswapIns": 8522,
+   "swapOuts": 2097,
+   "blockIo": {
+    "reads": 2578,
+    "writes": 0,
+    "bytes": 76955648,
+    "ioNs": 2265786880,
+    "ioMs": 2265.787
+   },
+   "samples": 3215
+  },
+  {
+   "i": 76,
+   "totalMs": 2788.971,
+   "cpuMs": {
+    "nginx": 23.472,
+    "php": 671.358,
+    "mariadb": 423.815
+   },
+   "dbWaitMs": 1036.912,
+   "swapInWaitMs": 2387.328,
+   "majorFaults": 7605,
+   "swapIns": 360,
+   "zswapIns": 8632,
+   "swapOuts": 2107,
+   "blockIo": {
+    "reads": 2918,
+    "writes": 0,
+    "bytes": 83677184,
+    "ioNs": 2700292096,
+    "ioMs": 2700.292
+   },
+   "samples": 2975
+  },
+  {
+   "i": 77,
+   "totalMs": 2667.955,
+   "cpuMs": {
+    "nginx": 26.425,
+    "php": 906.697,
+    "mariadb": 367.356
+   },
+   "dbWaitMs": 948.323,
+   "swapInWaitMs": 1893.195,
+   "majorFaults": 6770,
+   "swapIns": 317,
+   "zswapIns": 7951,
+   "swapOuts": 2327,
+   "blockIo": {
+    "reads": 2485,
+    "writes": 0,
+    "bytes": 70516736,
+    "ioNs": 2038429696,
+    "ioMs": 2038.43
+   },
+   "samples": 3055
+  },
+  {
+   "i": 78,
+   "totalMs": 2885.032,
+   "cpuMs": {
+    "nginx": 30.879,
+    "php": 1008.29,
+    "mariadb": 371.384
+   },
+   "dbWaitMs": 903.302,
+   "swapInWaitMs": 1957.291,
+   "majorFaults": 6791,
+   "swapIns": 338,
+   "zswapIns": 7830,
+   "swapOuts": 1830,
+   "blockIo": {
+    "reads": 2530,
+    "writes": 0,
+    "bytes": 70410240,
+    "ioNs": 2348221440,
+    "ioMs": 2348.221
+   },
+   "samples": 3219
+  },
+  {
+   "i": 79,
+   "totalMs": 3559.129,
+   "cpuMs": {
+    "nginx": 25.125,
+    "php": 1762.533,
+    "mariadb": 366.401
+   },
+   "dbWaitMs": 894.868,
+   "swapInWaitMs": 1914.005,
+   "majorFaults": 6745,
+   "swapIns": 282,
+   "zswapIns": 8059,
+   "swapOuts": 1457,
+   "blockIo": {
+    "reads": 2515,
+    "writes": 0,
+    "bytes": 77443072,
+    "ioNs": 2163797760,
+    "ioMs": 2163.798
+   },
+   "samples": 3130
+  },
+  {
+   "i": 80,
+   "totalMs": 2520.596,
+   "cpuMs": {
+    "nginx": 26.224,
+    "php": 686.51,
+    "mariadb": 375.516
+   },
+   "dbWaitMs": 925.903,
+   "swapInWaitMs": 2017.015,
+   "majorFaults": 6794,
+   "swapIns": 292,
+   "zswapIns": 7569,
+   "swapOuts": 2228,
+   "blockIo": {
+    "reads": 2553,
+    "writes": 0,
+    "bytes": 73404416,
+    "ioNs": 2257693696,
+    "ioMs": 2257.694
+   },
+   "samples": 2826
+  },
+  {
+   "i": 81,
+   "totalMs": 2931.231,
+   "cpuMs": {
+    "nginx": 27.527,
+    "php": 749.054,
+    "mariadb": 396.188
+   },
+   "dbWaitMs": 1055.029,
+   "swapInWaitMs": 2330.976,
+   "majorFaults": 7298,
+   "swapIns": 580,
+   "zswapIns": 8113,
+   "swapOuts": 2511,
+   "blockIo": {
+    "reads": 2704,
+    "writes": 2,
+    "bytes": 83427328,
+    "ioNs": 2401691904,
+    "ioMs": 2401.692
+   },
+   "samples": 3036
+  },
+  {
+   "i": 82,
+   "totalMs": 2806.188,
+   "cpuMs": {
+    "nginx": 24.474,
+    "php": 662.194,
+    "mariadb": 401.99
+   },
+   "dbWaitMs": 1055.029,
+   "swapInWaitMs": 2300.345,
+   "majorFaults": 7963,
+   "swapIns": 380,
+   "zswapIns": 8967,
+   "swapOuts": 1793,
+   "blockIo": {
+    "reads": 2725,
+    "writes": 0,
+    "bytes": 83677184,
+    "ioNs": 2435477760,
+    "ioMs": 2435.478
+   },
+   "samples": 2822
+  },
+  {
+   "i": 83,
+   "totalMs": 3674.566,
+   "cpuMs": {
+    "nginx": 24.624,
+    "php": 1336.94,
+    "mariadb": 424.114
+   },
+   "dbWaitMs": 1062.687,
+   "swapInWaitMs": 2496.639,
+   "majorFaults": 7198,
+   "swapIns": 560,
+   "zswapIns": 7253,
+   "swapOuts": 2268,
+   "blockIo": {
+    "reads": 3160,
+    "writes": 0,
+    "bytes": 84054016,
+    "ioNs": 2962421504,
+    "ioMs": 2962.422
+   },
+   "samples": 3130
+  },
+  {
+   "i": 84,
+   "totalMs": 1986.638,
+   "cpuMs": {
+    "nginx": 22.423,
+    "php": 351.792,
+    "mariadb": 308.154
+   },
+   "dbWaitMs": 789.921,
+   "swapInWaitMs": 1703.611,
+   "majorFaults": 4829,
+   "swapIns": 270,
+   "zswapIns": 4698,
+   "swapOuts": 1349,
+   "blockIo": {
+    "reads": 1968,
+    "writes": 1,
+    "bytes": 63157248,
+    "ioNs": 1612175104,
+    "ioMs": 1612.175
+   },
+   "samples": 642
+  },
+  {
+   "i": 85,
+   "totalMs": 2465.005,
+   "cpuMs": {
+    "nginx": 22.02,
+    "php": 585.976,
+    "mariadb": 314.359
+   },
+   "dbWaitMs": 815.045,
+   "swapInWaitMs": 1845.556,
+   "majorFaults": 5674,
+   "swapIns": 397,
+   "zswapIns": 6791,
+   "swapOuts": 1696,
+   "blockIo": {
+    "reads": 2170,
+    "writes": 0,
+    "bytes": 54161408,
+    "ioNs": 2319761152,
+    "ioMs": 2319.761
+   },
+   "samples": 3008
+  },
+  {
+   "i": 86,
+   "totalMs": 3784.042,
+   "cpuMs": {
+    "nginx": 24.725,
+    "php": 824.906,
+    "mariadb": 582.217
+   },
+   "dbWaitMs": 1501.815,
+   "swapInWaitMs": 2998.676,
+   "majorFaults": 7474,
+   "swapIns": 698,
+   "zswapIns": 7461,
+   "swapOuts": 2944,
+   "blockIo": {
+    "reads": 3793,
+    "writes": 0,
+    "bytes": 97230848,
+    "ioNs": 3342458368,
+    "ioMs": 3342.458
+   },
+   "samples": 4344
+  },
+  {
+   "i": 87,
+   "totalMs": 1852.758,
+   "cpuMs": {
+    "nginx": 17.868,
+    "php": 419.11,
+    "mariadb": 217.065
+   },
+   "dbWaitMs": 530.668,
+   "swapInWaitMs": 1436.543,
+   "majorFaults": 3825,
+   "swapIns": 756,
+   "zswapIns": 4065,
+   "swapOuts": 1084,
+   "blockIo": {
+    "reads": 1833,
+    "writes": 0,
+    "bytes": 43167744,
+    "ioNs": 1634793728,
+    "ioMs": 1634.794
+   },
+   "samples": 982
+  },
+  {
+   "i": 88,
+   "totalMs": 2693.192,
+   "cpuMs": {
+    "nginx": 22.872,
+    "php": 1035.307,
+    "mariadb": 381.145
+   },
+   "dbWaitMs": 853.506,
+   "swapInWaitMs": 1653.795,
+   "majorFaults": 5268,
+   "swapIns": 319,
+   "zswapIns": 6445,
+   "swapOuts": 1386,
+   "blockIo": {
+    "reads": 1980,
+    "writes": 0,
+    "bytes": 52555776,
+    "ioNs": 1989706240,
+    "ioMs": 1989.706
+   },
+   "samples": 4325
+  },
+  {
+   "i": 89,
+   "totalMs": 1439.654,
+   "cpuMs": {
+    "nginx": 17.317,
+    "php": 268.212,
+    "mariadb": 224.267
+   },
+   "dbWaitMs": 630.366,
+   "swapInWaitMs": 1186.958,
+   "majorFaults": 3229,
+   "swapIns": 257,
+   "zswapIns": 3651,
+   "swapOuts": 1051,
+   "blockIo": {
+    "reads": 1386,
+    "writes": 1,
+    "bytes": 36377600,
+    "ioNs": 1327445248,
+    "ioMs": 1327.445
+   },
+   "samples": 641
+  },
+  {
+   "i": 90,
+   "totalMs": 1569.531,
+   "cpuMs": {
+    "nginx": 15.164,
+    "php": 314.106,
+    "mariadb": 228.575
+   },
+   "dbWaitMs": 668.652,
+   "swapInWaitMs": 1293.312,
+   "majorFaults": 3806,
+   "swapIns": 263,
+   "zswapIns": 5350,
+   "swapOuts": 1336,
+   "blockIo": {
+    "reads": 1436,
+    "writes": 0,
+    "bytes": 36499456,
+    "ioNs": 1722632448,
+    "ioMs": 1722.632
+   },
+   "samples": 973
+  },
+  {
+   "i": 91,
+   "totalMs": 2196.943,
+   "cpuMs": {
+    "nginx": 24.374,
+    "php": 573.913,
+    "mariadb": 282.726
+   },
+   "dbWaitMs": 671.355,
+   "swapInWaitMs": 1667.122,
+   "majorFaults": 4491,
+   "swapIns": 365,
+   "zswapIns": 5657,
+   "swapOuts": 1363,
+   "blockIo": {
+    "reads": 2021,
+    "writes": 0,
+    "bytes": 48394240,
+    "ioNs": 2025823744,
+    "ioMs": 2025.824
+   },
+   "samples": 3165
+  },
+  {
+   "i": 92,
+   "totalMs": 2167.809,
+   "cpuMs": {
+    "nginx": 21.922,
+    "php": 747.024,
+    "mariadb": 250.945
+   },
+   "dbWaitMs": 644.979,
+   "swapInWaitMs": 1473.746,
+   "majorFaults": 4593,
+   "swapIns": 276,
+   "zswapIns": 6238,
+   "swapOuts": 1110,
+   "blockIo": {
+    "reads": 1741,
+    "writes": 0,
+    "bytes": 49373184,
+    "ioNs": 1630768384,
+    "ioMs": 1630.768
+   },
+   "samples": 3130
+  },
+  {
+   "i": 93,
+   "totalMs": 2523.098,
+   "cpuMs": {
+    "nginx": 24.373,
+    "php": 1026.124,
+    "mariadb": 320.03
+   },
+   "dbWaitMs": 749.603,
+   "swapInWaitMs": 1591.435,
+   "majorFaults": 4995,
+   "swapIns": 324,
+   "zswapIns": 6511,
+   "swapOuts": 2044,
+   "blockIo": {
+    "reads": 2046,
+    "writes": 0,
+    "bytes": 48812032,
+    "ioNs": 2041196032,
+    "ioMs": 2041.196
+   },
+   "samples": 2927
+  },
+  {
+   "i": 94,
+   "totalMs": 2743.451,
+   "cpuMs": {
+    "nginx": 24.925,
+    "php": 1042.882,
+    "mariadb": 347.412
+   },
+   "dbWaitMs": 845.884,
+   "swapInWaitMs": 1757.413,
+   "majorFaults": 5506,
+   "swapIns": 307,
+   "zswapIns": 6987,
+   "swapOuts": 1918,
+   "blockIo": {
+    "reads": 2156,
+    "writes": 0,
+    "bytes": 54894592,
+    "ioNs": 2215666176,
+    "ioMs": 2215.666
+   },
+   "samples": 3105
+  },
+  {
+   "i": 95,
+   "totalMs": 2654.392,
+   "cpuMs": {
+    "nginx": 22.621,
+    "php": 1187.071,
+    "mariadb": 270.21
+   },
+   "dbWaitMs": 671.251,
+   "swapInWaitMs": 1567.734,
+   "majorFaults": 4776,
+   "swapIns": 330,
+   "zswapIns": 6157,
+   "swapOuts": 1751,
+   "blockIo": {
+    "reads": 1919,
+    "writes": 0,
+    "bytes": 49815552,
+    "ioNs": 1988728576,
+    "ioMs": 1988.729
+   },
+   "samples": 3133
+  },
+  {
+   "i": 96,
+   "totalMs": 1603.865,
+   "cpuMs": {
+    "nginx": 16.817,
+    "php": 288.482,
+    "mariadb": 261.308
+   },
+   "dbWaitMs": 717.5,
+   "swapInWaitMs": 1340.657,
+   "majorFaults": 3594,
+   "swapIns": 227,
+   "zswapIns": 4190,
+   "swapOuts": 1119,
+   "blockIo": {
+    "reads": 1609,
+    "writes": 1,
+    "bytes": 44783104,
+    "ioNs": 1445710336,
+    "ioMs": 1445.71
+   },
+   "samples": 637
+  },
+  {
+   "i": 97,
+   "totalMs": 2784.826,
+   "cpuMs": {
+    "nginx": 18.118,
+    "php": 1257.146,
+    "mariadb": 282.872
+   },
+   "dbWaitMs": 697.576,
+   "swapInWaitMs": 1592.699,
+   "majorFaults": 5301,
+   "swapIns": 254,
+   "zswapIns": 6758,
+   "swapOuts": 1521,
+   "blockIo": {
+    "reads": 1862,
+    "writes": 0,
+    "bytes": 54693888,
+    "ioNs": 1807251968,
+    "ioMs": 1807.252
+   },
+   "samples": 3130
+  },
+  {
+   "i": 98,
+   "totalMs": 3990.593,
+   "cpuMs": {
+    "nginx": 28.678,
+    "php": 908.943,
+    "mariadb": 552.039
+   },
+   "dbWaitMs": 1368.985,
+   "swapInWaitMs": 3304.221,
+   "majorFaults": 7930,
+   "swapIns": 690,
+   "zswapIns": 8134,
+   "swapOuts": 3269,
+   "blockIo": {
+    "reads": 3408,
+    "writes": 45,
+    "bytes": 101883904,
+    "ioNs": 5503867392,
+    "ioMs": 5503.867
+   },
+   "samples": 4301
+  },
+  {
+   "i": 99,
+   "totalMs": 3215.491,
+   "cpuMs": {
+    "nginx": 22.171,
+    "php": 946.634,
+    "mariadb": 463.706
+   },
+   "dbWaitMs": 1120.943,
+   "swapInWaitMs": 2342.493,
+   "majorFaults": 6270,
+   "swapIns": 768,
+   "zswapIns": 6859,
+   "swapOuts": 1627,
+   "blockIo": {
+    "reads": 3126,
+    "writes": 0,
+    "bytes": 77766656,
+    "ioNs": 2835617536,
+    "ioMs": 2835.618
+   },
+   "samples": 4266
+  },
+  {
+   "i": 100,
+   "totalMs": 3598.01,
+   "cpuMs": {
+    "nginx": 27.625,
+    "php": 879.005,
+    "mariadb": 640.328
+   },
+   "dbWaitMs": 1478.693,
+   "swapInWaitMs": 3110.487,
+   "majorFaults": 9437,
+   "swapIns": 428,
+   "zswapIns": 10312,
+   "swapOuts": 2619,
+   "blockIo": {
+    "reads": 3863,
+    "writes": 0,
+    "bytes": 118636544,
+    "ioNs": 3163430144,
+    "ioMs": 3163.43
+   },
+   "samples": 4324
+  },
+  {
+   "i": 101,
+   "totalMs": 3737.562,
+   "cpuMs": {
+    "nginx": 28.928,
+    "php": 964.534,
+    "mariadb": 966.573
+   },
+   "dbWaitMs": 1656.945,
+   "swapInWaitMs": 2487.578,
+   "majorFaults": 7823,
+   "swapIns": 510,
+   "zswapIns": 9128,
+   "swapOuts": 1996,
+   "blockIo": {
+    "reads": 2956,
+    "writes": 0,
+    "bytes": 82722816,
+    "ioNs": 2788560640,
+    "ioMs": 2788.561
+   },
+   "samples": 3108
+  },
+  {
+   "i": 102,
+   "totalMs": 3278.899,
+   "cpuMs": {
+    "nginx": 21.27,
+    "php": 797.126,
+    "mariadb": 556.089
+   },
+   "dbWaitMs": 1362.129,
+   "swapInWaitMs": 2808.388,
+   "majorFaults": 8978,
+   "swapIns": 356,
+   "zswapIns": 9678,
+   "swapOuts": 2091,
+   "blockIo": {
+    "reads": 3765,
+    "writes": 0,
+    "bytes": 106823680,
+    "ioNs": 3232955136,
+    "ioMs": 3232.955
+   },
+   "samples": 3142
+  },
+  {
+   "i": 103,
+   "totalMs": 2433.232,
+   "cpuMs": {
+    "nginx": 27.528,
+    "php": 729.668,
+    "mariadb": 332.328
+   },
+   "dbWaitMs": 826.807,
+   "swapInWaitMs": 1919.272,
+   "majorFaults": 6628,
+   "swapIns": 300,
+   "zswapIns": 7754,
+   "swapOuts": 1752,
+   "blockIo": {
+    "reads": 2293,
+    "writes": 0,
+    "bytes": 71819264,
+    "ioNs": 2093216768,
+    "ioMs": 2093.217
+   },
+   "samples": 3158
+  },
+  {
+   "i": 104,
+   "totalMs": 2068.218,
+   "cpuMs": {
+    "nginx": 22.771,
+    "php": 478.718,
+    "mariadb": 305.449
+   },
+   "dbWaitMs": 731.765,
+   "swapInWaitMs": 1811.867,
+   "majorFaults": 5631,
+   "swapIns": 363,
+   "zswapIns": 6275,
+   "swapOuts": 2235,
+   "blockIo": {
+    "reads": 2011,
+    "writes": 0,
+    "bytes": 63041536,
+    "ioNs": 1809566464,
+    "ioMs": 1809.566
+   },
+   "samples": 2052
+  },
+  {
+   "i": 105,
+   "totalMs": 3346.407,
+   "cpuMs": {
+    "nginx": 23.923,
+    "php": 1237.058,
+    "mariadb": 480.713
+   },
+   "dbWaitMs": 1112.585,
+   "swapInWaitMs": 2181.287,
+   "majorFaults": 6990,
+   "swapIns": 702,
+   "zswapIns": 7685,
+   "swapOuts": 1760,
+   "blockIo": {
+    "reads": 2645,
+    "writes": 5,
+    "bytes": 72323072,
+    "ioNs": 2266090496,
+    "ioMs": 2266.09
+   },
+   "samples": 4298
+  },
+  {
+   "i": 106,
+   "totalMs": 2644.008,
+   "cpuMs": {
+    "nginx": 25.675,
+    "php": 1212.816,
+    "mariadb": 271.964
+   },
+   "dbWaitMs": 625.706,
+   "swapInWaitMs": 1580.589,
+   "majorFaults": 5583,
+   "swapIns": 378,
+   "zswapIns": 6336,
+   "swapOuts": 1795,
+   "blockIo": {
+    "reads": 1957,
+    "writes": 0,
+    "bytes": 51036160,
+    "ioNs": 1749449728,
+    "ioMs": 1749.45
+   },
+   "samples": 3129
+  },
+  {
+   "i": 107,
+   "totalMs": 2818.443,
+   "cpuMs": {
+    "nginx": 21.121,
+    "php": 1063.841,
+    "mariadb": 355.065
+   },
+   "dbWaitMs": 880.233,
+   "swapInWaitMs": 1923.538,
+   "majorFaults": 6434,
+   "swapIns": 419,
+   "zswapIns": 7744,
+   "swapOuts": 1963,
+   "blockIo": {
+    "reads": 2169,
+    "writes": 0,
+    "bytes": 58187776,
+    "ioNs": 1993268992,
+    "ioMs": 1993.269
+   },
+   "samples": 3224
+  },
+  {
+   "i": 108,
+   "totalMs": 2852.392,
+   "cpuMs": {
+    "nginx": 27.077,
+    "php": 1039.31,
+    "mariadb": 355.268
+   },
+   "dbWaitMs": 870.973,
+   "swapInWaitMs": 1963.292,
+   "majorFaults": 6381,
+   "swapIns": 366,
+   "zswapIns": 7675,
+   "swapOuts": 1880,
+   "blockIo": {
+    "reads": 2319,
+    "writes": 0,
+    "bytes": 64233472,
+    "ioNs": 2349801216,
+    "ioMs": 2349.801
+   },
+   "samples": 3223
+  },
+  {
+   "i": 109,
+   "totalMs": 3781.279,
+   "cpuMs": {
+    "nginx": 27.725,
+    "php": 1691.128,
+    "mariadb": 440.571
+   },
+   "dbWaitMs": 1120.283,
+   "swapInWaitMs": 2339.622,
+   "majorFaults": 7432,
+   "swapIns": 394,
+   "zswapIns": 8700,
+   "swapOuts": 1864,
+   "blockIo": {
+    "reads": 2837,
+    "writes": 0,
+    "bytes": 78905344,
+    "ioNs": 2572706304,
+    "ioMs": 2572.706
+   },
+   "samples": 2983
+  },
+  {
+   "i": 110,
+   "totalMs": 3003.881,
+   "cpuMs": {
+    "nginx": 25.675,
+    "php": 717.249,
+    "mariadb": 517.752
+   },
+   "dbWaitMs": 1283.752,
+   "swapInWaitMs": 2549.091,
+   "majorFaults": 7713,
+   "swapIns": 513,
+   "zswapIns": 8337,
+   "swapOuts": 2155,
+   "blockIo": {
+    "reads": 3411,
+    "writes": 0,
+    "bytes": 94801920,
+    "ioNs": 2787772416,
+    "ioMs": 2787.772
+   },
+   "samples": 3081
+  },
+  {
+   "i": 111,
+   "totalMs": 3391.809,
+   "cpuMs": {
+    "nginx": 25.775,
+    "php": 800.531,
+    "mariadb": 464.956
+   },
+   "dbWaitMs": 1155.527,
+   "swapInWaitMs": 2870,
+   "majorFaults": 8225,
+   "swapIns": 621,
+   "zswapIns": 8705,
+   "swapOuts": 2746,
+   "blockIo": {
+    "reads": 3101,
+    "writes": 93,
+    "bytes": 92897280,
+    "ioNs": 2807234816,
+    "ioMs": 2807.235
+   },
+   "samples": 3092
+  },
+  {
+   "i": 112,
+   "totalMs": 2330.824,
+   "cpuMs": {
+    "nginx": 25.174,
+    "php": 590.178,
+    "mariadb": 336.778
+   },
+   "dbWaitMs": 841.87,
+   "swapInWaitMs": 1984.589,
+   "majorFaults": 6632,
+   "swapIns": 358,
+   "zswapIns": 7366,
+   "swapOuts": 1672,
+   "blockIo": {
+    "reads": 2265,
+    "writes": 0,
+    "bytes": 68857856,
+    "ioNs": 1925683200,
+    "ioMs": 1925.683
+   },
+   "samples": 3130
+  },
+  {
+   "i": 113,
+   "totalMs": 2653.704,
+   "cpuMs": {
+    "nginx": 25.374,
+    "php": 898.015,
+    "mariadb": 319.809
+   },
+   "dbWaitMs": 803.679,
+   "swapInWaitMs": 1806.938,
+   "majorFaults": 5896,
+   "swapIns": 550,
+   "zswapIns": 6217,
+   "swapOuts": 1811,
+   "blockIo": {
+    "reads": 2254,
+    "writes": 0,
+    "bytes": 63668224,
+    "ioNs": 2011495168,
+    "ioMs": 2011.495
+   },
+   "samples": 3131
+  },
+  {
+   "i": 114,
+   "totalMs": 2608.629,
+   "cpuMs": {
+    "nginx": 28.177,
+    "php": 1161.328,
+    "mariadb": 256.696
+   },
+   "dbWaitMs": 640.772,
+   "swapInWaitMs": 1542.185,
+   "majorFaults": 5638,
+   "swapIns": 301,
+   "zswapIns": 6624,
+   "swapOuts": 1856,
+   "blockIo": {
+    "reads": 1814,
+    "writes": 0,
+    "bytes": 48427008,
+    "ioNs": 1741204224,
+    "ioMs": 1741.204
+   },
+   "samples": 3130
+  },
+  {
+   "i": 115,
+   "totalMs": 3587.226,
+   "cpuMs": {
+    "nginx": 23.422,
+    "php": 1544.713,
+    "mariadb": 398.068
+   },
+   "dbWaitMs": 1018.926,
+   "swapInWaitMs": 2214.751,
+   "majorFaults": 7295,
+   "swapIns": 430,
+   "zswapIns": 8078,
+   "swapOuts": 2233,
+   "blockIo": {
+    "reads": 2444,
+    "writes": 0,
+    "bytes": 74395648,
+    "ioNs": 2233654016,
+    "ioMs": 2233.654
+   },
+   "samples": 2831
+  },
+  {
+   "i": 116,
+   "totalMs": 2753.787,
+   "cpuMs": {
+    "nginx": 23.623,
+    "php": 645.176,
+    "mariadb": 428.313
+   },
+   "dbWaitMs": 1097.871,
+   "swapInWaitMs": 2310.106,
+   "majorFaults": 7447,
+   "swapIns": 403,
+   "zswapIns": 8299,
+   "swapOuts": 2047,
+   "blockIo": {
+    "reads": 2739,
+    "writes": 0,
+    "bytes": 78041088,
+    "ioNs": 2436429312,
+    "ioMs": 2436.429
+   },
+   "samples": 3030
+  },
+  {
+   "i": 117,
+   "totalMs": 2586.803,
+   "cpuMs": {
+    "nginx": 22.221,
+    "php": 665.179,
+    "mariadb": 376.968
+   },
+   "dbWaitMs": 935.563,
+   "swapInWaitMs": 2192.579,
+   "majorFaults": 7230,
+   "swapIns": 378,
+   "zswapIns": 8211,
+   "swapOuts": 2044,
+   "blockIo": {
+    "reads": 2427,
+    "writes": 0,
+    "bytes": 72835072,
+    "ioNs": 2142603776,
+    "ioMs": 2142.604
+   },
+   "samples": 2927
+  },
+  {
+   "i": 118,
+   "totalMs": 2823.358,
+   "cpuMs": {
+    "nginx": 28.679,
+    "php": 902.038,
+    "mariadb": 376.668
+   },
+   "dbWaitMs": 919.548,
+   "swapInWaitMs": 2147.14,
+   "majorFaults": 7024,
+   "swapIns": 393,
+   "zswapIns": 7896,
+   "swapOuts": 2500,
+   "blockIo": {
+    "reads": 2533,
+    "writes": 0,
+    "bytes": 71598080,
+    "ioNs": 2322922752,
+    "ioMs": 2322.923
+   },
+   "samples": 3110
+  },
+  {
+   "i": 119,
+   "totalMs": 2855.495,
+   "cpuMs": {
+    "nginx": 22.671,
+    "php": 985.349,
+    "mariadb": 397.613
+   },
+   "dbWaitMs": 992.549,
+   "swapInWaitMs": 2087.203,
+   "majorFaults": 7067,
+   "swapIns": 339,
+   "zswapIns": 7966,
+   "swapOuts": 1798,
+   "blockIo": {
+    "reads": 2482,
+    "writes": 0,
+    "bytes": 69001216,
+    "ioNs": 2208155136,
+    "ioMs": 2208.155
+   },
+   "samples": 3219
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+0	28468	58760	0/0	same	test/compare.ts
+1	287	86	0/0	DIFF	test/libm.test.ts
+2	920	1090	0/0	same	test/libm-equiv.test.ts
+3	434	216	0/0	same	test/fonts.test.ts
+4	648	403	0/0	same	test/fontcodec.test.ts
+5	472	173	0/0	same	test/lean-core.test.ts
+6	920	428	0/0	same	test/png.test.ts
+7	683	4123	1/0	DIFF	--expose-gc --test test/png-mem.test.ts
+8	6845	2232	0/0	same	test/png-palette.test.ts
+9	2865	1758	0/0	same	test/glyphcache.test.ts
+10	1708	1536	0/0	same	test/conic.test.ts
+11	64	100	0/0	same	test/view.test.ts
+12	83	93	0/0	same	test/fuzz-ticker.ts
+13	64	93	0/0	same	test/fuzz-dates.ts
+14	314	176	0/0	same	test/fuzz-rrule-dates.ts
+15	863	247	0/0	same	test/dates-api.test.ts
+16	979	401	0/0	same	test/hidpi.test.ts
+17	494	212	0/0	same	test/rgba-out.test.ts
+18	593	224	0/0	same	test/trace.test.ts
+19	523	220	0/0	same	test/rc-svg.test.ts
+20	498	201	0/0	same	test/layout-cache.test.ts
+21	1094	756	0/0	same	test/tight-measure.test.ts
+22	470	204	0/0	same	test/issue7.test.ts
+23	1455	527	0/0	same	test/issue14.test.ts
+24	496	204	0/0	same	test/grid.test.ts
+25	161	144	0/0	same	test/histogram.test.ts
+26	340	179	0/0	same	test/boxplot.test.ts
+27	328	198	0/0	same	test/pie.test.ts
+28	364	217	0/0	same	test/colorbar.test.ts
+29	560	225	0/0	same	test/colorbar-axes.test.ts
+30	467	158	0/0	same	test/title.test.ts
+31	567	220	0/0	same	test/api-errors.test.ts
+32	426	170	0/0	same	test/arrowstyle.test.ts
+33	315	172	0/0	same	test/linestyle.test.ts
+34	418	166	0/0	same	test/plots.test.ts
+35	119	99	0/0	same	test/colormap.test.ts
+36	104	88	0/0	same	test/pro-styles.test.ts
+37	419	213	0/0	same	test/style.test.ts
+38	314	197	0/0	same	test/colormap-rgba.test.ts
+39	469	187	0/0	same	test/api-docs.test.ts
+40	600	2713	1/1	same	test/examples.test.ts
+41	793	192	0/0	same	test/svg-xml.test.ts
+42	413	185	0/0	same	test/nan-svg.test.ts
+43	517	196	0/0	same	test/decimate.test.ts
+44	798	507	0/0	same	test/svg-precision.test.ts
+45	821	228	0/0	same	test/svg-geometry.test.ts
+46	1563	1034	0/0	same	test/svg-collection.test.ts
+47	1948	1385	0/0	same	test/annotate.test.ts
+48	440	178	0/0	same	test/invert.test.ts
+49	31	68	0/0	same	test/replay-dates.test.ts
+knode sum 65535 ms; native sum 83782 ms; identical stdout 48 / 50
+1 node test/libm.test.ts: 
+7 node --expose-gc --test test/png-mem.test.ts: ode M1: test.then is not bridged yet |     at Proxy.<anonymous> (file:///bundle/rt.js:198:162) |     at async default (file:///bundle/e100.js:2:18) |     at async Object.evalEsm (file:///bundle/rt.js:265:3) |     at async WorkerEntrypoint.run (file:///bundle/rt.js:354:20) |  | Node.js v24.22.3 (knode: host V8)

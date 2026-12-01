@@ -1,0 +1,198 @@
+[
+ {
+  "trace": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "name": "GET /index.html",
+  "status": 200,
+  "ms": 2.55,
+  "coverage": 0.7253,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "name": "GET /big.bin",
+  "status": 200,
+  "ms": 5.71,
+  "coverage": 0.9737,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "name": "GET /missing",
+  "status": 404,
+  "ms": 1.5,
+  "coverage": 0.8667,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "85cb1de73168b2ebad5acb958884240e",
+  "name": "GET /",
+  "status": 200,
+  "ms": 224.88,
+  "coverage": 0.407,
+  "spans": 6,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "swap-in": 3,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "4d10bc2f26d14fb26157fcabb505a09c",
+  "name": "GET /slow",
+  "status": 200,
+  "ms": 158.1,
+  "coverage": 0.0705,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "04d3bdd2c8f4c365f8388d3359a15c6a",
+  "name": "GET /file",
+  "status": 200,
+  "ms": 31.35,
+  "coverage": 0.0718,
+  "spans": 4,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "swap-in": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "31d14b856a175051dce00f42745ded0a",
+  "name": "GET /index.html",
+  "status": 200,
+  "ms": 28.2,
+  "coverage": 0.9929,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "31d14b856a175051dce00f42745ded0a",
+  "name": "GET /proxy",
+  "status": 200,
+  "ms": 229.6,
+  "coverage": 0.4673,
+  "spans": 7,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "swap-in": 1,
+   "connect": 1,
+   "httpd": 1,
+   "GET": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "4cdaf39292a11131bd2deaa19507abfb",
+  "name": "GET /boom",
+  "status": 503,
+  "ms": 20.1,
+  "coverage": 0.1616,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "0af7651916cd43dd8448eb211c80319c",
+  "name": "GET /index.html",
+  "status": 200,
+  "ms": 7.15,
+  "coverage": 0.972,
+  "spans": 3,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ },
+ {
+  "trace": "0af7651916cd43dd8448eb211c80319c",
+  "name": "GET /proxy",
+  "status": 200,
+  "ms": 52.05,
+  "coverage": 0.6715,
+  "spans": 6,
+  "queries": 0,
+  "sqlSpans": 0,
+  "ops": {},
+  "kinds": {
+   "root": 1,
+   "http.server.read_request": 1,
+   "connect": 1,
+   "httpd": 1,
+   "GET": 1,
+   "http.server.write_response": 1
+  },
+  "kept": "head"
+ }
+]

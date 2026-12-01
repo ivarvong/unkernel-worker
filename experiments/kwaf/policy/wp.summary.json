@@ -1,0 +1,142 @@
+{
+ "out": "policy/wp.json",
+ "buckets": 141,
+ "endpoints": 16,
+ "routes": 14,
+ "routeCheckFailures": 0,
+ "global": {
+  "open": 814,
+  "connect": [
+   "unix:/run/mysqld/mysqld.sock"
+  ],
+  "xmap": [
+   "[anon]"
+  ],
+  "sql": 22
+ },
+ "totals": {
+  "exec": 4,
+  "open": 821,
+  "connect": 5,
+  "sql": 80
+ },
+ "perEndpoint": {
+  "GET /": {
+   "requests": 72,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 3,
+   "example": "/"
+  },
+  "GET /?s": {
+   "requests": 74,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 1,
+   "example": "/?s=birch"
+  },
+  "GET /category/{s}/": {
+   "requests": 72,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 5,
+   "example": "/category/april-atlas/"
+  },
+  "GET /page/{n}/": {
+   "requests": 26,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 0,
+   "example": "/page/2/"
+  },
+  "GET /wp-json/kwaf-vuln/v1/bench?n": {
+   "requests": 2,
+   "exec": 0,
+   "open": 1,
+   "connect": 0,
+   "sql": 1,
+   "example": "/wp-json/kwaf-vuln/v1/bench?n=200"
+  },
+  "GET /wp-json/kwaf-vuln/v1/cmd?c": {
+   "requests": 6,
+   "exec": 2,
+   "open": 0,
+   "connect": 1,
+   "sql": 0,
+   "example": "/wp-json/kwaf-vuln/v1/cmd?c=uptime"
+  },
+  "GET /wp-json/kwaf-vuln/v1/inc?t": {
+   "requests": 6,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 0,
+   "example": "/wp-json/kwaf-vuln/v1/inc?t=banner.php"
+  },
+  "GET /wp-json/kwaf-vuln/v1/lfi?f": {
+   "requests": 6,
+   "exec": 0,
+   "open": 2,
+   "connect": 0,
+   "sql": 0,
+   "example": "/wp-json/kwaf-vuln/v1/lfi?f=help.txt"
+  },
+  "GET /wp-json/kwaf-vuln/v1/sqli?id": {
+   "requests": 12,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 1,
+   "example": "/wp-json/kwaf-vuln/v1/sqli?id=1"
+  },
+  "GET /wp-json/kwaf-vuln/v1/ssrf?u": {
+   "requests": 6,
+   "exec": 0,
+   "open": 0,
+   "connect": 1,
+   "sql": 0,
+   "example": "/wp-json/kwaf-vuln/v1/ssrf?u=http%3A%2F%2F127.0.0.1%2Fwp-content%2Fmu-plugins%2Fkwaf-vuln%2Ffeed.json"
+  },
+  "GET /wp-json/wp/v2/posts/{n}": {
+   "requests": 36,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 2,
+   "example": "/wp-json/wp/v2/posts/9"
+  },
+  "GET /wp-json/wp/v2/posts?page&per_page": {
+   "requests": 38,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 4,
+   "example": "/wp-json/wp/v2/posts?per_page=10&page=1"
+  },
+  "GET /{n}/{n}/{s}/": {
+   "requests": 252,
+   "exec": 0,
+   "open": 0,
+   "connect": 0,
+   "sql": 6,
+   "example": "/2024/01/walnut-bamboo-lumen/"
+  },
+  "POST /wp-comments-post.php": {
+   "requests": 80,
+   "exec": 0,
+   "open": 1,
+   "connect": 0,
+   "sql": 8,
+   "example": "/wp-comments-post.php"
+  }
+ },
+ "review": [
+  "GET /wp-json/kwaf-vuln/v1/cmd?c: exec /bin/sh argv0=sh",
+  "GET /wp-json/kwaf-vuln/v1/cmd?c: exec /usr/bin/uptime argv0=uptime"
+ ],
+ "refused": []
+}

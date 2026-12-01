@@ -1,0 +1,28 @@
+From a758fb7de19dcc8a45ddf02c39f9db3ee0350e37 Mon Sep 17 00:00:00 2001
+From: Ivar Vong <kernel-wasm@localhost>
+Date: Sun, 29 Nov 2026 19:35:28 +0000
+Subject: [PATCH] wasm: enable zstd, zram writeback, MGLRU and KSM in
+ kw_defconfig
+
+Config only: zstd as a zswap/zram compressor, zram writeback to a backing device, the multi-gen LRU (built, off by default: /sys/kernel/mm/lru_gen/enabled) and KSM (off until /sys/kernel/mm/ksm/run=1).
+---
+ arch/wasm/configs/kw_defconfig | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+index 1aa59c927..7e3a71312 100644
+--- a/arch/wasm/configs/kw_defconfig
++++ b/arch/wasm/configs/kw_defconfig
+@@ -191,3 +191,9 @@ CONFIG_MAGIC_SYSRQ=y
+ # CONFIG_SECTION_MISMATCH_WARN_ONLY is not set
+ # CONFIG_RUNTIME_TESTING_MENU is not set
+ # CONFIG_DEBUG_MISC is not set
++# memtier (0058): zstd for zswap/zram, zram writeback, MGLRU (off until enabled at run time), KSM (off until run=1)
++CONFIG_CRYPTO_ZSTD=y
++CONFIG_ZRAM_BACKEND_ZSTD=y
++CONFIG_ZRAM_WRITEBACK=y
++CONFIG_LRU_GEN=y
++CONFIG_KSM=y
+-- 
+2.43.0
+

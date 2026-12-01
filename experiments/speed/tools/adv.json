@@ -1,0 +1,24 @@
+{
+ "repo": "x",
+ "sha": "x",
+ "golden": "mpl-8befb5c-v2",
+ "shards": 1,
+ "pool": "adv",
+ "vmPrefix": "speed",
+ "workdir": "/data/w",
+ "jobs": [
+  {
+   "name": "adversarial",
+   "cmd": "set -e; cd /data/w\necho pr-code > /data/w/LEFTOVER; dd if=/dev/urandom of=/data/w/big bs=1M count=8 2>/dev/null; sync\nrm -f /data/w/big; truncate -s 0 /data/w/mpl/package.json; truncate -s 100M /data/w/sparse; echo x >> /data/w/sparse\nrm -rf /data/w/mpl/fixtures/ref/$(ls /data/w/mpl/fixtures/ref | head -1); mv /data/w/mpl/README.md /data/w/mpl/README.moved\nmkdir -p /data/w/d && for i in $(seq 1 200); do echo $i > /data/w/d/f$i; done; sync; rm -rf /data/w/d\nsudo sh -c 'echo 0 > /sys/module/zswap/parameters/enabled; test -f /data/swapfile || { fallocate -l 512M /data/swapfile && chmod 600 /data/swapfile && mkswap /data/swapfile >/dev/null; }; dd if=/dev/urandom of=/data/swapfile bs=1M count=4 seek=100 conv=notrunc 2>/dev/null; mkswap /data/swapfile >/dev/null; swapon /data/swapfile'\nnode -e 'const a=[];for(let i=0;i<140;i++)a.push(Buffer.alloc(1<<20,i&255));let s=0;for(const b of a)s+=b[7];console.log(\"touched\",s)'\ngrep -E \"pswpout\" /proc/vmstat\nsudo fstrim -v /data || true\nN=$(sudo blockdev --getsz /dev/wdb); echo sectors $N\nsudo dd if=/dev/urandom of=/dev/wdb bs=4096 seek=$((N/8-8)) count=8 conv=notrunc oflag=direct 2>&1 | tail -1\nsudo dd if=/dev/urandom of=/dev/wdb bs=4096 seek=300000 count=4 conv=notrunc oflag=direct 2>&1 | tail -1\nsync; echo ADV_OK",
+   "memoryMiB": 96
+  },
+  {
+   "name": "adversarial-jobapi",
+   "cmd": "set -e; cd /data/w\necho pr-code > /data/w/LEFTOVER2; dd if=/dev/urandom of=/data/w/big bs=1M count=8 2>/dev/null; sync\nrm -f /data/w/big; truncate -s 0 /data/w/mpl/package.json; truncate -s 100M /data/w/sparse; echo x >> /data/w/sparse\nrm -rf /data/w/mpl/fixtures/ref/$(ls /data/w/mpl/fixtures/ref | head -1); mv /data/w/mpl/README.md /data/w/mpl/README.moved\nmkdir -p /data/w/d && for i in $(seq 1 200); do echo $i > /data/w/d/f$i; done; sync; rm -rf /data/w/d\nsudo sh -c 'echo 0 > /sys/module/zswap/parameters/enabled; test -f /data/swapfile || { fallocate -l 512M /data/swapfile && chmod 600 /data/swapfile && mkswap /data/swapfile >/dev/null; }; dd if=/dev/urandom of=/data/swapfile bs=1M count=4 seek=100 conv=notrunc 2>/dev/null; mkswap /data/swapfile >/dev/null; swapon /data/swapfile'\nnode -e 'const a=[];for(let i=0;i<140;i++)a.push(Buffer.alloc(1<<20,i&255));let s=0;for(const b of a)s+=b[7];console.log(\"touched\",s)'\ngrep -E \"pswpout\" /proc/vmstat\nsudo fstrim -v /data || true\nN=$(sudo blockdev --getsz /dev/wdb); echo sectors $N\nsudo dd if=/dev/urandom of=/dev/wdb bs=4096 seek=$((N/8-8)) count=8 conv=notrunc oflag=direct 2>&1 | tail -1\nsudo dd if=/dev/urandom of=/dev/wdb bs=4096 seek=300000 count=4 conv=notrunc oflag=direct 2>&1 | tail -1\nsync; echo ADV_OK",
+   "memoryMiB": 96,
+   "mode": "job"
+  }
+ ],
+ "readonlyData": false,
+ "adaptive": false
+}

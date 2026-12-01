@@ -54,3 +54,10 @@ scripts/__pycache__/
 # native functions (tools/nativefn/build.sh): downloaded sources, guest git, host wasm
 build/
 src/nativefn.wasm
+
+# fastapi PoC local state
+dev/env.local
+dev/provision-*.log
+dev/node_modules
+dev/env.prod
+dev/deploy.log

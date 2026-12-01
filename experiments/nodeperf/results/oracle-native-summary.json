@@ -1,0 +1,302 @@
+[
+ {
+  "i": 0,
+  "c": "node test/compare.ts",
+  "rc": 0,
+  "ms": 58760
+ },
+ {
+  "i": 1,
+  "c": "node test/libm.test.ts",
+  "rc": 0,
+  "ms": 86
+ },
+ {
+  "i": 2,
+  "c": "node test/libm-equiv.test.ts",
+  "rc": 0,
+  "ms": 1090
+ },
+ {
+  "i": 3,
+  "c": "node test/fonts.test.ts",
+  "rc": 0,
+  "ms": 216
+ },
+ {
+  "i": 4,
+  "c": "node test/fontcodec.test.ts",
+  "rc": 0,
+  "ms": 403
+ },
+ {
+  "i": 5,
+  "c": "node test/lean-core.test.ts",
+  "rc": 0,
+  "ms": 173
+ },
+ {
+  "i": 6,
+  "c": "node test/png.test.ts",
+  "rc": 0,
+  "ms": 428
+ },
+ {
+  "i": 7,
+  "c": "node --expose-gc --test test/png-mem.test.ts",
+  "rc": 0,
+  "ms": 4123
+ },
+ {
+  "i": 8,
+  "c": "node test/png-palette.test.ts",
+  "rc": 0,
+  "ms": 2232
+ },
+ {
+  "i": 9,
+  "c": "node test/glyphcache.test.ts",
+  "rc": 0,
+  "ms": 1758
+ },
+ {
+  "i": 10,
+  "c": "node test/conic.test.ts",
+  "rc": 0,
+  "ms": 1536
+ },
+ {
+  "i": 11,
+  "c": "node test/view.test.ts",
+  "rc": 0,
+  "ms": 100
+ },
+ {
+  "i": 12,
+  "c": "node test/fuzz-ticker.ts",
+  "rc": 0,
+  "ms": 93
+ },
+ {
+  "i": 13,
+  "c": "node test/fuzz-dates.ts",
+  "rc": 0,
+  "ms": 93
+ },
+ {
+  "i": 14,
+  "c": "node test/fuzz-rrule-dates.ts",
+  "rc": 0,
+  "ms": 176
+ },
+ {
+  "i": 15,
+  "c": "node test/dates-api.test.ts",
+  "rc": 0,
+  "ms": 247
+ },
+ {
+  "i": 16,
+  "c": "node test/hidpi.test.ts",
+  "rc": 0,
+  "ms": 401
+ },
+ {
+  "i": 17,
+  "c": "node test/rgba-out.test.ts",
+  "rc": 0,
+  "ms": 212
+ },
+ {
+  "i": 18,
+  "c": "node test/trace.test.ts",
+  "rc": 0,
+  "ms": 224
+ },
+ {
+  "i": 19,
+  "c": "node test/rc-svg.test.ts",
+  "rc": 0,
+  "ms": 220
+ },
+ {
+  "i": 20,
+  "c": "node test/layout-cache.test.ts",
+  "rc": 0,
+  "ms": 201
+ },
+ {
+  "i": 21,
+  "c": "node test/tight-measure.test.ts",
+  "rc": 0,
+  "ms": 756
+ },
+ {
+  "i": 22,
+  "c": "node test/issue7.test.ts",
+  "rc": 0,
+  "ms": 204
+ },
+ {
+  "i": 23,
+  "c": "node test/issue14.test.ts",
+  "rc": 0,
+  "ms": 527
+ },
+ {
+  "i": 24,
+  "c": "node test/grid.test.ts",
+  "rc": 0,
+  "ms": 204
+ },
+ {
+  "i": 25,
+  "c": "node test/histogram.test.ts",
+  "rc": 0,
+  "ms": 144
+ },
+ {
+  "i": 26,
+  "c": "node test/boxplot.test.ts",
+  "rc": 0,
+  "ms": 179
+ },
+ {
+  "i": 27,
+  "c": "node test/pie.test.ts",
+  "rc": 0,
+  "ms": 198
+ },
+ {
+  "i": 28,
+  "c": "node test/colorbar.test.ts",
+  "rc": 0,
+  "ms": 217
+ },
+ {
+  "i": 29,
+  "c": "node test/colorbar-axes.test.ts",
+  "rc": 0,
+  "ms": 225
+ },
+ {
+  "i": 30,
+  "c": "node test/title.test.ts",
+  "rc": 0,
+  "ms": 158
+ },
+ {
+  "i": 31,
+  "c": "node test/api-errors.test.ts",
+  "rc": 0,
+  "ms": 220
+ },
+ {
+  "i": 32,
+  "c": "node test/arrowstyle.test.ts",
+  "rc": 0,
+  "ms": 170
+ },
+ {
+  "i": 33,
+  "c": "node test/linestyle.test.ts",
+  "rc": 0,
+  "ms": 172
+ },
+ {
+  "i": 34,
+  "c": "node test/plots.test.ts",
+  "rc": 0,
+  "ms": 166
+ },
+ {
+  "i": 35,
+  "c": "node test/colormap.test.ts",
+  "rc": 0,
+  "ms": 99
+ },
+ {
+  "i": 36,
+  "c": "node test/pro-styles.test.ts",
+  "rc": 0,
+  "ms": 88
+ },
+ {
+  "i": 37,
+  "c": "node test/style.test.ts",
+  "rc": 0,
+  "ms": 213
+ },
+ {
+  "i": 38,
+  "c": "node test/colormap-rgba.test.ts",
+  "rc": 0,
+  "ms": 197
+ },
+ {
+  "i": 39,
+  "c": "node test/api-docs.test.ts",
+  "rc": 0,
+  "ms": 187
+ },
+ {
+  "i": 40,
+  "c": "node test/examples.test.ts",
+  "rc": 1,
+  "ms": 2713
+ },
+ {
+  "i": 41,
+  "c": "node test/svg-xml.test.ts",
+  "rc": 0,
+  "ms": 192
+ },
+ {
+  "i": 42,
+  "c": "node test/nan-svg.test.ts",
+  "rc": 0,
+  "ms": 185
+ },
+ {
+  "i": 43,
+  "c": "node test/decimate.test.ts",
+  "rc": 0,
+  "ms": 196
+ },
+ {
+  "i": 44,
+  "c": "node test/svg-precision.test.ts",
+  "rc": 0,
+  "ms": 507
+ },
+ {
+  "i": 45,
+  "c": "node test/svg-geometry.test.ts",
+  "rc": 0,
+  "ms": 228
+ },
+ {
+  "i": 46,
+  "c": "node test/svg-collection.test.ts",
+  "rc": 0,
+  "ms": 1034
+ },
+ {
+  "i": 47,
+  "c": "node test/annotate.test.ts",
+  "rc": 0,
+  "ms": 1385
+ },
+ {
+  "i": 48,
+  "c": "node test/invert.test.ts",
+  "rc": 0,
+  "ms": 178
+ },
+ {
+  "i": 49,
+  "c": "node test/replay-dates.test.ts",
+  "rc": 0,
+  "ms": 68
+ }
+]

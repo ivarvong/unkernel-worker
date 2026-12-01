@@ -1,0 +1,1484 @@
+--- a/cf-worker/src/index.ts	2026-11-29 14:43:35
++++ b/cf-worker/src/index.ts	2026-11-29 14:55:18
+@@ -16,6 +16,8 @@
+ import { JobRunner, type JobSpec } from "./job.ts";
+ import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./golden.ts";
+ import { enableSwap, swapMiB } from "./swap.ts";
++import { profQuery, profResponse, profRun } from "./kprof.ts";
++import type { TelDecoder } from "../../js/core/kwtel-report.ts";
+ 
+ const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+ const MEMORY_MIB = 96;
+@@ -182,9 +184,12 @@
+ 		this.#say(`[worker] booting Linux in a Durable Object (${MEMORY_MIB} MiB, interpreter only)\r\n`);
+ 		// The persistent data disk (as /run/ has, on this object's own storage), so the guest can swap (swap.ts).
+ 		const data = await this.#dataDisk((m) => console.log(m));
++		// Forced telemetry (kprof.ts), off unless the KPROF_PERIOD var is set: a sample every that many user instructions.
++		const kp = kprofPeriod(this.env);
+ 		const vm = await createKernelOn(platform, {
+ 			jit: false,
+ 			memoryMiB: MEMORY_MIB,
++			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
+ 			distro: disk,
+ 			disks: [data],
+ 			net: socketsBackend((m) => console.log(m), this.#egress()),
+@@ -362,7 +367,7 @@
+ 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
+ 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
+ 	 */
+-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number } = {}): Promise<Record<string, unknown>> {
++	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; telemetry?: { period?: number; key?: string } } = {}): Promise<Record<string, unknown>> {
+ 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
+ 		const job = this.#jobs.running();
+ 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
+@@ -381,10 +386,33 @@
+ 		const outMax = Math.max(2000, Math.min(Number(opts.outMax) || 2000, 960000));
+ 		const env = opts.env && typeof opts.env === "object" ? Object.fromEntries(Object.entries(opts.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string" && v.length <= 4096).slice(0, 64)) : undefined;
+ 		const r0 = this.#acct.rows;
+-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env)); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
++		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), opts.telemetry); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+ 	}
+ 
+-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0): Promise<Record<string, unknown>> {
++	/** LOCAL kprof only: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
++	async #storeTelemetry(vm: KernelInstance, key: string): Promise<Record<string, unknown>> {
++		const t = (vm as unknown as { telemetry?: () => { log: Uint8Array[]; stats: Record<string, unknown> } | undefined }).telemetry?.();
++		if (!t) return { error: "no telemetry (kernel without kwtel?)" };
++		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
++		if (!bucket) return { ...t.stats, error: "no GOLDEN bucket" };
++		const base = `kprof/${key.replace(/[^A-Za-z0-9_.-]/g, "_")}`;
++		const name = `${base}.kwtel.gz`;
++		const gz = await new Response(new Blob(t.log as BlobPart[]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
++		await bucket.put(name, gz);
++		const out: Record<string, unknown> = { ...t.stats, object: name, gzBytes: gz.byteLength };
++		const d = (vm as unknown as { kernel?: { telemetry?: { decoder: TelDecoder } | null } }).kernel?.telemetry?.decoder;
++		if (d) {
++			try {
++				const p = await profRun(vm, d, key);
++				await bucket.put(`${base}.svg`, p.svg);
++				await bucket.put(`${base}.folded`, p.folded);
++				out.flame = { ...p.meta, svg: `${base}.svg`, folded: `${base}.folded` };
++			} catch (e) { out.flameError = String((e as Error).stack ?? e).slice(0, 400); }
++		}
++		return out;
++	}
++
++	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, tel?: { period?: number; key?: string }): Promise<Record<string, unknown>> {
+ 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
+ 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
+ 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
+@@ -413,6 +441,8 @@
+ 			const vm = await createKernelOn(platform, {
+ 				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+ 				disks: [data],
++				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
++				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
+ 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
+ 				log: (m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); },
+ 			}) as KernelInstance;
+@@ -443,6 +473,7 @@
+ 				const i1 = icount(vm), insns = i0 !== null && i1 !== null ? i1 - i0 : null;
+ 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
+ 			}
++			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+ 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
+ 			await within(vm.exec("/bin/sync"), 60000);
+ 			out.synced = await vm.sync();
+@@ -495,8 +526,11 @@
+ 		if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
+ 		const disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), "web"));
+ 		const data = await this.#dataDisk(log);
++		const kp = kprofPeriod(this.env);
+ 		const vm = await createKernelOn(platform, {
+ 			jit: false, memoryMiB: MEMORY_MIB, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data], log,
++			// Forced telemetry (kprof.ts), off unless the KPROF_PERIOD var is set.
++			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
+ 		}) as KernelInstance;
+ 		trackFree(vm);
+ 		const sw = await within(enableSwap(vm, swapMiB(undefined, this.env)), 60000);
+@@ -580,6 +614,17 @@
+ 
+ 	async fetch(req: Request): Promise<Response> {
+ 		const url = new URL(req.url);
++		// /vm/<id>/prof.svg|prof.folded|prof.json[?sec=N&comm=a,b&pid=N]: the guest's flame graph (kprof.ts), of this
++		// (run-<id>) object's web kernel, else its terminal's (the Worker checked the token).
++		const pm = /^\/vm\/[A-Za-z0-9_-]{1,64}\/prof\.(svg|folded|json)$/.exec(url.pathname);
++		if (pm) {
++			const p = this.#web ?? this.#vm;
++			if (!p) return new Response("no kernel is running on this vm\n", { status: 404 });
++			const vm = await p;
++			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; decoder: TelDecoder } | null } }).kernel?.telemetry;
++			t?.drain();
++			return profResponse(vm, t?.decoder, pm[1] as "svg" | "folded" | "json", profQuery(url));
++		}
+ 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
+ 		if (web) return this.#webFetch(req, `/vm/${web[1]}/http`, web[2] ?? "/");
+ 		if (req.headers.get("upgrade") !== "websocket") {
+@@ -660,6 +705,12 @@
+ 	finally { clearTimeout(timer); }
+ }
+ 
++/** A view key: HMAC-SHA256(token, what), 16 bytes hex (kprof: "prof:<id>"). */
++async function viewKey(token: string, what: string): Promise<string> {
++	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
++	return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(what)))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
++}
++
+ /** The view key of /vm/<id>/http/: HMAC-SHA256(RUN_TOKEN, "http:<id>"), 16 bytes hex (as the CI platform's view keys). */
+ async function httpKey(token: string, id: string): Promise<string> {
+ 	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+@@ -676,6 +727,12 @@
+ 
+ interface Env { VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string }
+ 
++/** Forced telemetry's sample period (KPROF_PERIOD, user instructions; unset, 0 or invalid: off). */
++function kprofPeriod(env: unknown): number | undefined {
++	const v = Number((env as { KPROF_PERIOD?: unknown } | undefined)?.KPROF_PERIOD);
++	return Number.isFinite(v) && v >= 1000 ? Math.floor(v) : undefined;
++}
++
+ export default {
+ 	async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+ 		const url = new URL(req.url);
+@@ -687,14 +744,14 @@
+ 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+ 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number };
++			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; outMax?: number; telemetry?: { period?: number; key?: string } };
+ 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
+ 			const call = async (): Promise<Record<string, unknown>> => {
+ 				for (let attempt = 0; ; attempt++) {
+ 					const t = Date.now();
+ 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
+-					try { const r = await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), job.swap === undefined ? {} : { swap: job.swap }); return { ...r, recycles: attempt }; }
++					try { const r = await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) }); return { ...r, recycles: attempt }; }
+ 					catch (e) {
+ 						const msg = String((e as Error).message ?? e);
+ 						// A memory reset within a few seconds is selftest() recycling a used isolate, before any command ran.
+@@ -713,6 +770,21 @@
+ 			}));
+ 			return new Response(readable, { headers: { "content-type": "application/json" } });
+ 		}
++		// LOCAL kprof/wp harness only (the KPROF_LOCAL var is "1": dev-local config, never deployed): /disk/<vm> info, /disk/<vm>/import/<name>, /disk/<vm>/wipe; GET /kprof/<name> (a stored telemetry log).
++		const dm = /^\/disk\/([A-Za-z0-9_-]{1,64})(?:\/(import|wipe)(?:\/([A-Za-z0-9_.-]{1,64}))?)?$/.exec(url.pathname);
++		const km = /^\/kprof\/([A-Za-z0-9_.-]{1,160})$/.exec(url.pathname);
++		if ((dm || km) && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1") {
++			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
++			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
++			if (km) {
++				const o = await (env as unknown as { GOLDEN: R2Bucket }).GOLDEN.get(`kprof/${km[1]}`);
++				const ct = km[1]!.endsWith(".svg") ? "image/svg+xml" : km[1]!.endsWith(".gz") ? "application/gzip" : "text/plain; charset=utf-8";
++				return o ? new Response(o.body, { headers: { "content-type": ct } }) : new Response("no such log\n", { status: 404 });
++			}
++			const stub = ns.get(ns.idFromName(`run-${dm![1]}`)) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object> };
++			const r = !dm![2] ? await stub.diskInfo() : dm![2] === "wipe" ? await stub.diskWipe() : await stub.diskImport(dm![3]!);
++			return Response.json(r);
++		}
+ 		// /job/<vm>[/<id>]: long jobs with save-and-resume across invocations (job.ts). Behind RUN_TOKEN.
+ 		const jm = /^\/job\/([A-Za-z0-9_-]{1,64})(?:\/(j-[a-z0-9]+-[a-f0-9]{6}))?$/.exec(url.pathname);
+ 		if (jm) {
+@@ -759,6 +831,26 @@
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
+ 			return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
+ 		}
++		// /vm/<id>/prof.svg|prof.folded|prof.json: the guest's flame graph (kprof.ts) on the run-<id> object (its web
++		// kernel; else <id>'s terminal). Authorization: Bearer <RUN_TOKEN>, or the read-only view key HMAC(RUN_TOKEN,
++		// "prof:<id>") given once as ?v=, answered with a redirect that sets it as an HttpOnly cookie (ukp) for this
++		// prefix and drops it from the URL. Never ?t=.
++		const pr = /^\/vm\/([A-Za-z0-9_-]{1,64})\/prof\.(?:svg|folded|json)$/.exec(url.pathname);
++		if (pr) {
++			if (!env.RUN_TOKEN || pr[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
++			const key = await viewKey(env.RUN_TOKEN, `prof:${pr[1]}`);
++			const v = url.searchParams.get("v");
++			if (v !== null) {
++				if (!sameToken(v, key)) return new Response("unauthorized\n", { status: 401 });
++				url.searchParams.delete("v");
++				return new Response(null, { status: 303, headers: { location: url.pathname + url.search, "referrer-policy": "no-referrer", "set-cookie": `ukp=${key}; HttpOnly; Secure; SameSite=Strict; Path=/vm/${pr[1]}/` } });
++			}
++			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukp="))?.slice(4) ?? "";
++			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
++			const r = await ns.get(ns.idFromName(`run-${pr[1]}`)).fetch(req);
++			if (r.status !== 404) return r;
++			return ns.get(ns.idFromName(pr[1]!)).fetch(req);
++		}
+ 		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
+ 		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a terminal's.
+ 		if (!m || m[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
+--- a/cf-worker/src/kprof.ts	1969-12-31 19:00:00
++++ b/cf-worker/src/kprof.ts	2026-11-29 14:58:34
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// Forced telemetry in the Worker (js/core/telemetry.ts, kwtel-report.ts): flame graphs of a VM's guest over its last
++// N seconds, from the kernel's samples and shadow call stacks, with no change to the guest's programs.
++//
++// Symbols come from the guest's own ELF files. For now the host reads them through its exec channel (kwvsock, the
++// same one /run/ commands use): `tail -c +O FILE | head -c N | base64`, only the headers and the symbol and string
++// tables, cached per path for the life of the isolate. That briefly runs a busybox pipeline in the guest; the next
++// step is reading the files from the disk images on the host (the overlay's upper layer in /data's ext4, the lower
++// in the distro's erofs), so the guest sees nothing at all.
++
++import type { KernelInstance } from "../../js/core/instance.ts";
++import { flameSvg, folded, foldedText, type Folded, type RangeReader, type TelDecoder } from "../../js/core/kwtel-report.ts";
++import type { ElfSyms } from "../../js/core/profile.ts";
++
++/** Parsed ELF symbol tables by guest path (null: not an ELF file, or unreadable). */
++const elfCache = new Map<string, ElfSyms | null>();
++/** Guest-time windows (ns) in which the host read symbols through exec, per decoder: their processes are left out. */
++const readWindows = new WeakMap<TelDecoder, [number, number][]>();
++const READER = new Set(["sh", "tail", "head", "base64"]);
++
++const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
++
++function b64(s: string): Uint8Array {
++	const bin = atob(s.replace(/\s+/g, ""));
++	const u = new Uint8Array(bin.length);
++	for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
++	return u;
++}
++
++/** Ranges of guest files through the host's exec channel. */
++export function guestReader(vm: KernelInstance, timeoutMs = 20000): RangeReader {
++	return async (path, off, len) => {
++		if (!path.startsWith("/") || len <= 0) return undefined;
++		const cmd = `tail -c +${off + 1} ${shq(path)} 2>/dev/null | head -c ${len} | base64`;
++		const r = await Promise.race([
++			vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: Math.ceil(len * 1.4) + 4096 }),
++			new Promise<undefined>((res) => setTimeout(() => res(undefined), timeoutMs)),
++		]);
++		if (!r || r.exitCode !== 0) return undefined;
++		return b64(r.stdout);
++	};
++}
++
++export interface ProfQuery {
++	seconds?: number;
++	comm?: string;
++	pid?: number;
++	modules?: boolean;
++	title?: string;
++}
++
++export function profQuery(url: URL): ProfQuery {
++	const n = (k: string) => { const v = Number(url.searchParams.get(k)); return Number.isFinite(v) && v > 0 ? v : undefined; };
++	return {
++		seconds: n("sec") ?? n("seconds"),
++		comm: url.searchParams.get("comm") ?? undefined,
++		pid: n("pid"),
++		modules: url.searchParams.get("modules") === "1",
++		title: url.searchParams.get("title") ?? undefined,
++	};
++}
++
++export async function profFold(vm: KernelInstance, d: TelDecoder, q: ProfQuery, drain?: () => void): Promise<Folded> {
++	const wins = readWindows.get(d) ?? (readWindows.set(d, []), readWindows.get(d)!);
++	// Close the last window: everything the reads ran is in the decoder by now.
++	const open = wins.at(-1);
++	if (open && open[1] === Infinity) open[1] = d.lastTs;
++	const w: [number, number] = [d.lastTs, Infinity];
++	wins.push(w);
++	if (wins.length > 64) wins.splice(0, wins.length - 64);
++	const read = guestReader(vm);
++	void drain;
++	return folded(d, read, {
++		skip: (s, comm) => READER.has(comm) && wins.some(([a, z]) => s.ts >= a && s.ts <= z),
++		seconds: q.seconds,
++		comms: q.comm ? new Set(q.comm.split(",")) : undefined,
++		tgids: q.pid ? new Set([q.pid]) : undefined,
++		modules: q.modules,
++	}, elfCache);
++}
++
++/** The flame graph (SVG) or folded stacks of a VM's guest, as a Response. */
++export async function profResponse(vm: KernelInstance, d: TelDecoder | undefined, kind: "svg" | "folded" | "json", q: ProfQuery): Promise<Response> {
++	if (!d) return new Response("profiling is off for this vm (KPROF_PERIOD)\n", { status: 409 });
++	const f = await profFold(vm, d, q);
++	if (kind === "folded") return new Response(foldedText(f), { headers: { "content-type": "text/plain; charset=utf-8" } });
++	const meta = { samples: f.samples, period: f.period, seconds: +((f.toTs - f.fromTs) / 1e9).toFixed(1), files: f.files, symbolizedFrames: f.symbolized, stacks: f.lines.size };
++	if (kind === "json") return Response.json(meta);
++	const title = q.title ?? `guest CPU${q.seconds ? `, last ${q.seconds} s` : ""}${q.comm ? ` (${q.comm})` : ""}`;
++	const sub = `${f.samples} samples, 1 per ${f.period.toLocaleString("en-US")} user instructions; kernel kwtel + kwemu shadow call stacks`;
++	return new Response(flameSvg(f.lines, title, sub), { headers: { "content-type": "image/svg+xml" } });
++}
++
++/** /run/ with telemetry: folded stacks and SVG of the whole run, while its kernel is still up. */
++export async function profRun(vm: KernelInstance, d: TelDecoder, title: string): Promise<{ folded: string; svg: string; meta: Record<string, unknown> }> {
++	const f = await profFold(vm, d, {});
++	const svg = flameSvg(f.lines, title, `${f.samples} samples, 1 per ${f.period.toLocaleString("en-US")} user instructions`);
++	return { folded: foldedText(f), svg, meta: { samples: f.samples, stacks: f.lines.size, files: f.files, symbolizedFrames: f.symbolized } };
++}
+--- a/js/core/kernel.ts	2026-11-29 04:38:07
++++ b/js/core/kernel.ts	2026-11-29 14:53:32
+@@ -38,6 +38,7 @@
+ import { DisplayHost, type DisplayMode, type DisplayOption } from "./display.ts";
+ import { InputHost, type InputState } from "./input.ts";
+ import { Profiler, profileOff, type ProfileOptions, type SamplerHandle, type SamplerInit } from "./profile.ts";
++import { Telemetry, type TelemetryOptions } from "./telemetry.ts";
+ import { JIT_MIRROR_WORDS, JitHost, jitBufFromMirror, jitStatsFromMirror, sumJitStats, type JitStats, type KwemuStats } from "./jit.ts";
+ import { SoundHost, type SoundOption } from "./sound.ts";
+ import { ShmDevice } from "./shm.ts";
+@@ -236,6 +237,8 @@
+ 	flushOutput?: () => void;
+ 	/** Sample guest pcs (profile.ts): time samples need spawnSampler and a shared memory. */
+ 	profile?: ProfileOptions;
++	/** Forced telemetry (telemetry.ts): armed at boot; not for a restored snapshot. */
++	telemetry?: TelemetryOptions;
+ 	/** Start the time sampler's thread (Platform.spawnSampler). */
+ 	spawnSampler?: (init: SamplerInit) => SamplerHandle;
+ }
+@@ -414,6 +417,8 @@
+ 	conDropped = 0;
+ 	/** Guest pc sampling (KernelConfig.profile), once attached to the instance. */
+ 	profiler: Profiler | null = null;
++	/** Forced telemetry (KernelConfig.telemetry), once attached. */
++	telemetry: Telemetry | null = null;
+ 
+ 	constructor(opts: KernelConfig) {
+ 		this.opts = opts;
+@@ -433,6 +438,7 @@
+ 			// their threads end; nothing they write may come out).
+ 			this.conRing?.close();
+ 			this.profiler?.stop();
++			this.telemetry?.stop();
+ 			this.result = res;
+ 			// A snapshot asked for that never reached its consistent point.
+ 			const w = this.snapshotWaiter;
+@@ -1349,6 +1355,10 @@
+ 			const p = new Profiler(this.opts.profile);
+ 			if (p.attach(this, this.opts.spawnSampler)) this.profiler = p;
+ 		} else if (restore) profileOff(this);
++		if (this.opts.telemetry && !restore) {
++			const t = new Telemetry(this.opts.telemetry);
++			if (t.attach(this)) this.telemetry = t;
++		}
+ 		const entry = restore ? "kw_resume" : "_start";
+ 		const start = WebAssembly.promising(ex[entry] as () => unknown);
+ 		this.bootTime = performance.now();
+--- a/js/core/instance.ts	2026-11-29 04:38:07
++++ b/js/core/instance.ts	2026-11-29 14:53:32
+@@ -12,6 +12,7 @@
+ import type { Evdev, InputHost, InputState, InputStats } from "./input.ts";
+ import type { JitStats, KwemuStats } from "./jit.ts";
+ import type { ProfileOptions, ProfileReport, SamplerHandle, SamplerInit } from "./profile.ts";
++import type { TelemetryOptions, TelemetryStats } from "./telemetry.ts";
+ import type { SoundHost, SoundOption, SoundState, SoundStats } from "./sound.ts";
+ import { VsockHost, type Vsock, type VsockStats } from "./vsock.ts";
+ import { inlineShm, type Shm, type ShmClient, type ShmStats } from "./shm.ts";
+@@ -286,6 +287,8 @@
+ 	 * (with a log line). Default: off.
+ 	 */
+ 	profile?: boolean | ProfileOptions;
++	/** Forced telemetry (telemetry.ts; read it with telemetry()): armed at boot. Default: off. */
++	telemetry?: TelemetryOptions;
+ 	/**
+ 	 * @internal Worker mode with the shared transport: the console ring the
+ 	 * owner reads (KernelConfig.consoleRing; console-ring.ts).
+@@ -903,6 +906,14 @@
+ 	/** With the profile option: the samples so far (profile.ts), else undefined. */
+ 	profile(): Promise<ProfileReport | undefined> {
+ 		return Promise.resolve(this.kernel.profiler?.report());
++	}
++
++	/** With the telemetry option: the drained log and its stats (telemetry.ts), else undefined. */
++	telemetry(): { log: Uint8Array[]; stats: TelemetryStats } | undefined {
++		const t = this.kernel.telemetry;
++		if (!t) return undefined;
++		t.drain();
++		return { log: t.log(), stats: t.stats() };
+ 	}
+ 
+ 	/** The kernel runs on this thread. */
+@@ -1080,6 +1091,7 @@
+ 		consoleRing: opts.consoleRing,
+ 		flushOutput: opts.flushOutput,
+ 		profile: opts.profile === true ? {} : opts.profile || undefined,
++		telemetry: opts.telemetry,
+ 		spawnSampler: platform.spawnSampler,
+ 		restore: opts.restore,
+ 		display: opts.display ?? (opts.gpu ? true : undefined),
+--- a/js/core/profile.ts	2026-11-28 10:14:24
++++ b/js/core/profile.ts	2026-11-29 14:53:32
+@@ -643,7 +643,7 @@
+ export type ProfileFileReader = (path: string) => Uint8Array | undefined | Promise<Uint8Array | undefined>;
+ 
+ /** An ELF file's code as symbolizeProfile() needs it. */
+-interface ElfSyms {
++export interface ElfSyms {
+ 	/** PT_LOAD segments: file offset range and its virtual address. */
+ 	loads: { off: number; size: number; vaddr: number }[];
+ 	/** Function symbols by address. */
+@@ -653,7 +653,7 @@
+ }
+ 
+ /** The function symbols (.symtab, else .dynsym) and PT_LOAD segments of a 64-bit little-endian ELF file, or undefined. */
+-function readElfSymbols(b: Uint8Array): ElfSyms | undefined {
++export function readElfSymbols(b: Uint8Array): ElfSyms | undefined {
+ 	if (b.length < 64 || b[0] !== 0x7f || b[1] !== 0x45 || b[2] !== 0x4c || b[3] !== 0x46 || b[4] !== 2 || b[5] !== 1) return undefined;
+ 	const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+ 	const n64 = (o: number): number => Number(dv.getBigUint64(o, true));
+@@ -698,7 +698,7 @@
+ }
+ 
+ /** The symbol at file offset `off` of an ELF file, as name+0xdelta ("?" beyond a sized symbol's end). */
+-function symbolAt(e: ElfSyms, off: number): string | undefined {
++export function symbolAt(e: ElfSyms, off: number): string | undefined {
+ 	const seg = e.loads.find((l) => off >= l.off && off < l.off + l.size);
+ 	if (!seg) return undefined;
+ 	const va = off - seg.off + seg.vaddr;
+--- a/js/core/telemetry.ts	1969-12-31 19:00:00
++++ b/js/core/telemetry.ts	2026-11-29 14:55:18
+@@ -0,0 +1,258 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// Forced telemetry (CreateKernelOptions.telemetry): the host side of the
++// kernel's kwtel (arch/wasm/kernel/kwtel.c, asm/kwtel.h).
++//
++// Before _start the host writes KW_TEL_ON and the sample period into the
++// exported struct kw_tel; the kernel then allocates a ring at boot and fills
++// it with binary records (samples with exact user stacks from kwemu's shadow
++// call stacks, task switches, exec and executable mappings, system calls,
++// faults and the swap traffic they caused, kwblk requests, sockets). Guest
++// user space cannot see or turn any of it off. This side drains the ring on
++// the kernel's thread (a timer that runs at the kernel's 20 ms yields and
++// while it idles, and at exit) into a log: the same records, except that
++// each sample's stack is replaced by an id into a table of stacks written
++// once (TEL_STACK before its first use, TEL_SAMPLE_REF for the sample).
++// Every record also goes to a TelDecoder (kwtel-report.ts: resolved
++// samples for folded stacks and flame graphs over a recent window).
++// The log is what tools/kwtel (symbolize, aggregate, flame graphs, spans,
++// OTLP) reads; its layout is the ring's (asm/kwtel.h) plus those two types.
++
++/** CreateKernelOptions.telemetry. */
++export interface TelemetryOptions {
++	/** A sample every this many user instructions of a CPU (0: none). Default 100000. */
++	period?: number;
++	/** Most bytes of log to keep (later records are counted, not kept). Default 256 MiB. */
++	maxBytes?: number;
++	/** Keep the raw log (log()); false: only the decoder's state (a long-lived VM). Default true. */
++	keepLog?: boolean;
++	/** Samples the decoder keeps (the newest). Default 500000. */
++	maxSamples?: number;
++}
++
++/** What Telemetry needs of the Kernel (kernel.ts). */
++export interface TelemetryKernel {
++	memory: WebAssembly.Memory;
++	exports: WebAssembly.Exports | undefined;
++	log: (msg: string) => void;
++}
++
++export interface TelemetryStats {
++	period: number;
++	armed: boolean;
++	records: number;
++	samples: number;
++	stacks: number;
++	bytes: number;
++	/** Records the kernel could not write (ring full). */
++	dropped: number;
++	/** Bytes the host did not keep (maxBytes). */
++	cut: number;
++	drains: number;
++	maxRingFill: number;
++}
++
++// struct kw_tel (asm/kwtel.h)
++const KW_TEL_VERSION = 1;
++const T_FLAGS = 4, T_PERIOD = 8, T_RING = 16, T_SIZE = 20, T_HEAD = 24, T_TAIL = 28, T_DROPPED = 32, T_ARMED = 36;
++const KW_TEL_ON = 1;
++export const TEL = {
++	PAD: 0, SAMPLE: 1, SWITCH: 2, EXEC: 3, MMAP: 4, SYS: 5, FAULT: 6, VM: 7, SOCK: 8, BLK: 9, CLONE: 10, EXIT: 11,
++	COUNTERS: 12, BOOT: 13,
++	/** Host log only: a stack (u32 id, u32 n, u64 pc, u64 frames[n - 1]) and a sample that names one. */
++	STACK: 100, SAMPLE_REF: 101,
++} as const;
++const HDR = 16;
++import { TelDecoder } from "./kwtel-report.ts";
++const DRAIN_MS = 20;
++
++/** The kernel's struct kw_tel, if it has one. */
++function telAddr(k: TelemetryKernel): number | undefined {
++	const g = k.exports?.kw_tel;
++	if (!(g instanceof WebAssembly.Global)) return undefined;
++	const addr = Number(g.value);
++	return new DataView(k.memory.buffer).getUint32(addr, true) === KW_TEL_VERSION ? addr : undefined;
++}
++
++export class Telemetry {
++	period: number;
++	maxBytes: number;
++	k: TelemetryKernel | undefined;
++	addr = 0;
++	timer: ReturnType<typeof setInterval> | undefined;
++	chunks: Uint8Array[] = [];
++	cur: Uint8Array;
++	pos = 0;
++	stacks = new Map<string, number>();
++	st: TelemetryStats;
++	ended = false;
++	keepLog: boolean;
++	decoder: TelDecoder;
++
++	constructor(opts: TelemetryOptions) {
++		this.keepLog = opts.keepLog ?? true;
++		this.decoder = new TelDecoder(Math.max(1000, Number(opts.maxSamples ?? 500_000)));
++		this.period = Math.max(0, Math.floor(Number(opts.period ?? 100_000) || 0));
++		if (this.period && this.period < 1000) this.period = 1000;
++		this.maxBytes = Math.max(1 << 20, Number(opts.maxBytes ?? 256 * 1048576));
++		this.cur = new Uint8Array(1 << 20);
++		this.st = { period: this.period, armed: false, records: 0, samples: 0, stacks: 0, bytes: 0, dropped: 0, cut: 0, drains: 0, maxRingFill: 0 };
++	}
++
++	/** Before _start: ask the kernel to arm it. False if this kernel has no kwtel. */
++	attach(k: TelemetryKernel): boolean {
++		const addr = telAddr(k);
++		if (addr === undefined) {
++			k.log("[host] telemetry: this kernel has no kwtel (kw_tel); nothing is recorded");
++			return false;
++		}
++		this.k = k;
++		this.addr = addr;
++		const dv = new DataView(k.memory.buffer);
++		dv.setBigUint64(addr + T_PERIOD, BigInt(this.period), true);
++		dv.setUint32(addr + T_FLAGS, KW_TEL_ON, true);
++		this.timer = setInterval(() => this.drain(), DRAIN_MS);
++		(this.timer as { unref?: () => void }).unref?.();
++		return true;
++	}
++
++	/** The kernel ended: take the rest. */
++	stop(): void {
++		if (!this.k || this.ended) return;
++		this.drain();
++		this.ended = true;
++		clearInterval(this.timer);
++		this.timer = undefined;
++	}
++
++	/** Pause or resume the records (the kernel keeps its shadow stacks either way). */
++	setOn(on: boolean): void {
++		if (!this.k) return;
++		new DataView(this.k.memory.buffer).setUint32(this.addr + T_FLAGS, on ? KW_TEL_ON : 0, true);
++	}
++
++	#room(n: number): Uint8Array | null {
++		if (this.st.bytes + n > this.maxBytes) {
++			this.st.cut += n;
++			return null;
++		}
++		if (this.pos + n > this.cur.length) {
++			this.chunks.push(this.cur.subarray(0, this.pos));
++			this.cur = new Uint8Array(Math.max(1 << 20, n));
++			this.pos = 0;
++		}
++		const out = this.cur.subarray(this.pos, this.pos + n);
++		this.pos += n;
++		this.st.bytes += n;
++		return out;
++	}
++
++	#copy(src: Uint8Array): void {
++		const out = this.#room(src.length);
++		if (out) out.set(src);
++	}
++
++	/** Take every record the ring holds. */
++	drain(): void {
++		const k = this.k;
++		if (!k || this.ended) return;
++		const buf = k.memory.buffer;
++		const dv = new DataView(buf);
++		const a = this.addr;
++		if (!dv.getUint32(a + T_ARMED, true)) return;
++		this.st.armed = true;
++		const ring = dv.getUint32(a + T_RING, true);
++		const size = dv.getUint32(a + T_SIZE, true);
++		const head = dv.getUint32(a + T_HEAD, true);
++		let tail = dv.getUint32(a + T_TAIL, true);
++		this.st.dropped = dv.getUint32(a + T_DROPPED, true);
++		this.st.drains++;
++		const fill = (head - tail) >>> 0;
++		if (fill > this.st.maxRingFill) this.st.maxRingFill = fill;
++		const u8 = new Uint8Array(buf);
++		while (tail !== head) {
++			const off = tail & (size - 1);
++			const p = ring + off;
++			const type = dv.getUint16(p, true);
++			let len = dv.getUint16(p + 2, true);
++			if (type === TEL.PAD) {
++				tail = (tail + (size - off)) >>> 0;
++				continue;
++			}
++			if (len < HDR) {
++				k.log(`[host] telemetry: bad record (type ${type}, len ${len}) at ${tail}; ring reset`);
++				tail = head;
++				break;
++			}
++			this.st.records++;
++			this.decoder.feed(dv, p);
++			if (type === TEL.SAMPLE) this.st.samples++;
++			if (!this.keepLog) { /* decoder only */ }
++			else if (type === TEL.SAMPLE) this.#sample(dv, u8, p, len);
++			else this.#copy(u8.subarray(p, p + len));
++			tail = (tail + len) >>> 0;
++			len = 0;
++		}
++		dv.setUint32(a + T_TAIL, tail, true);
++	}
++
++	/**
++	 * struct kw_tel_sample at p: u32 tgid, u16 nframes, u16 flags, u32
++	 * resync, u32 depth, u64 insns, u64 pc, u64 sp, u64 frames[nframes].
++	 */
++	#sample(dv: DataView, u8: Uint8Array, p: number, len: number): void {
++		const b = p + HDR;
++		const n = dv.getUint16(b + 4, true);
++		const fr = b + 40;
++		// key: pc and frames as hex
++		let key = dv.getBigUint64(b + 24, true).toString(36);
++		for (let i = 0; i < n; i++) key += "," + dv.getBigUint64(fr + 8 * i, true).toString(36);
++		let id = this.stacks.get(key);
++		if (id === undefined) {
++			id = this.stacks.size;
++			this.stacks.set(key, id);
++			this.st.stacks++;
++			// STACK: hdr + u32 id, u32 n (pc included), u64 pc, frames
++			const slen = HDR + 8 + 8 * (n + 1);
++			const out = this.#room(slen);
++			if (out) {
++				const o = new DataView(out.buffer, out.byteOffset, out.byteLength);
++				o.setUint16(0, TEL.STACK, true);
++				o.setUint16(2, slen, true);
++				o.setUint32(8, 0, true);
++				o.setBigUint64(8, dv.getBigUint64(p + 8, true), true);
++				o.setUint32(HDR, id, true);
++				o.setUint32(HDR + 4, n + 1, true);
++				o.setBigUint64(HDR + 8, dv.getBigUint64(b + 24, true), true);
++				out.set(u8.subarray(fr, fr + 8 * n), HDR + 16);
++			}
++		}
++		// SAMPLE_REF: hdr (tid, ts) + u32 tgid, u32 stack, u16 flags, u16 nframes, u32 resync, u32 depth, u32 _pad, u64 insns, u64 sp
++		const rlen = HDR + 40;
++		const out = this.#room(rlen);
++		if (!out) return;
++		const o = new DataView(out.buffer, out.byteOffset, out.byteLength);
++		o.setUint16(0, TEL.SAMPLE_REF, true);
++		o.setUint16(2, rlen, true);
++		o.setUint32(4, dv.getUint32(p + 4, true), true);
++		o.setBigUint64(8, dv.getBigUint64(p + 8, true), true);
++		o.setUint32(HDR, dv.getUint32(b, true), true);
++		o.setUint32(HDR + 4, id, true);
++		o.setUint16(HDR + 8, dv.getUint16(b + 6, true), true);
++		o.setUint16(HDR + 10, n, true);
++		o.setUint32(HDR + 12, dv.getUint32(b + 8, true), true);
++		o.setUint32(HDR + 16, dv.getUint32(b + 12, true), true);
++		o.setBigUint64(HDR + 24, dv.getBigUint64(b + 16, true), true);
++		o.setBigUint64(HDR + 32, dv.getBigUint64(b + 32, true), true);
++		void len;
++	}
++
++	/** The log so far (one array per chunk). */
++	log(): Uint8Array[] {
++		return [...this.chunks, this.cur.subarray(0, this.pos)];
++	}
++
++	stats(): TelemetryStats {
++		return { ...this.st };
++	}
++}
+--- a/js/core/kwtel-report.ts	1969-12-31 19:00:00
++++ b/js/core/kwtel-report.ts	2026-11-29 14:58:34
+@@ -0,0 +1,485 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// Forced telemetry (telemetry.ts): decode kwtel records into resolved
++// samples, and turn them into folded stacks and a flame graph SVG.
++//
++// TelDecoder takes records one at a time (live, from Telemetry.drain(), or
++// from a stored log) and keeps what samples need: each process's executable
++// file mappings (EXEC resets them, MMAP adds, CLONE of a new process copies
++// the parent's), each thread's command, and the samples themselves with
++// their stacks resolved at once to (file, file offset) frames, so mappings
++// that change later do not matter. Samples live in a bounded window (the
++// newest `maxSamples`). folded() names the frames with ELF symbols through
++// an ElfSource (the host reads the guest's files), and flameSvg() draws.
++
++import { readElfSymbols, symbolAt, type ElfSyms } from "./profile.ts";
++
++export const KWT = {
++	PAD: 0, SAMPLE: 1, SWITCH: 2, EXEC: 3, MMAP: 4, SYS: 5, FAULT: 6, VM: 7, SOCK: 8, BLK: 9, CLONE: 10, EXIT: 11,
++	COUNTERS: 12, BOOT: 13, STACK: 100, SAMPLE_REF: 101,
++} as const;
++const HDR = 16;
++const dec = new TextDecoder();
++
++interface Map1 { start: bigint; end: bigint; off: bigint; file: number }
++
++/** A resolved frame: file index (-1: anonymous or unmapped) and offset in it (or the raw address). */
++export interface Frame { file: number; off: number }
++
++export interface TelSample { ts: number; tid: number; tgid: number; stack: number }
++
++export class TelDecoder {
++	maxSamples: number;
++	files: string[] = [];
++	fileIds = new Map<string, number>();
++	maps = new Map<number, Map1[]>();
++	comms = new Map<number, string>();
++	procComm = new Map<number, string>();
++	/** Resolved stacks (leaf first), deduplicated: (file, offset) pairs. */
++	stacks: Float64Array[] = [];
++	/** Stack ids by a 52-bit hash of their frames (a collision merges two stacks; at 1e5 stacks, odds ~1e-6). */
++	stackIds = new Map<number, number>();
++	/** Most distinct stacks kept; past it, those no sample in the window names are dropped. */
++	maxStacks: number;
++	/** Log stacks (STACK records) by their id: raw addresses, pc first. */
++	rawStacks = new Map<number, bigint[]>();
++	/** The newest maxSamples samples, a ring: ts, tid, tgid, stack. */
++	sTs: Float64Array;
++	sTid: Int32Array;
++	sTgid: Int32Array;
++	sStack: Int32Array;
++	sHead = 0;
++	sCount = 0;
++	dropped = 0;
++	period = 0;
++	records = 0;
++	firstTs = 0;
++	lastTs = 0;
++
++	constructor(maxSamples = 2_000_000, maxStacks = 200_000) {
++		this.maxSamples = maxSamples;
++		this.maxStacks = maxStacks;
++		this.sTs = new Float64Array(maxSamples);
++		this.sTid = new Int32Array(maxSamples);
++		this.sTgid = new Int32Array(maxSamples);
++		this.sStack = new Int32Array(maxSamples);
++	}
++
++	/** The samples in the window, oldest first. */
++	*samples(): Generator<TelSample> {
++		const n = this.maxSamples;
++		for (let k = 0; k < this.sCount; k++) {
++			const i = (this.sHead - this.sCount + k + n) % n;
++			yield { ts: this.sTs[i]!, tid: this.sTid[i]!, tgid: this.sTgid[i]!, stack: this.sStack[i]! };
++		}
++	}
++
++	/** Drop the stacks no sample in the window names (ids are renumbered). */
++	#pruneStacks(): void {
++		const n = this.maxSamples, used = new Map<number, number>(), keep: Float64Array[] = [];
++		for (let k = 0; k < this.sCount; k++) {
++			const i = (this.sHead - this.sCount + k + n) % n, id = this.sStack[i]!;
++			let nid = used.get(id);
++			if (nid === undefined) { nid = keep.length; keep.push(this.stacks[id]!); used.set(id, nid); }
++			this.sStack[i] = nid;
++		}
++		const ids = new Map<number, number>();
++		for (const [h, id] of this.stackIds) { const nid = used.get(id); if (nid !== undefined) ids.set(h, nid); }
++		this.stacks = keep;
++		this.stackIds = ids;
++	}
++
++	#file(path: string): number {
++		let id = this.fileIds.get(path);
++		if (id === undefined) {
++			id = this.files.length;
++			this.files.push(path);
++			this.fileIds.set(path, id);
++		}
++		return id;
++	}
++
++	/** Feed every record of a log (or a ring's copy). */
++	feedLog(b: Uint8Array): void {
++		const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
++		for (let p = 0; p + HDR <= b.length;) {
++			const len = dv.getUint16(p + 2, true);
++			if (len < HDR) break;
++			this.feed(dv, p);
++			p += len;
++		}
++	}
++
++	/** One record at p (its header first). */
++	feed(dv: DataView, p: number): void {
++		const type = dv.getUint16(p, true);
++		const tid = dv.getUint32(p + 4, true);
++		const ts = Number(dv.getBigUint64(p + 8, true));
++		const b = p + HDR;
++		this.records++;
++		if (ts) {
++			if (!this.firstTs) this.firstTs = ts;
++			if (ts > this.lastTs) this.lastTs = ts;
++		}
++		switch (type) {
++		case KWT.BOOT:
++			this.period = Number(dv.getBigUint64(b, true));
++			break;
++		case KWT.SWITCH: {
++			const next = dv.getUint32(b, true);
++			const comm = cstr(dv, b + 32, 16);
++			this.comms.set(next, comm);
++			break;
++		}
++		case KWT.EXEC: {
++			const tgid = dv.getUint32(b, true);
++			this.maps.set(tgid, []);
++			const comm = cstr(dv, b + 8, 16);
++			this.comms.set(tid, comm);
++			this.procComm.set(tgid, comm);
++			break;
++		}
++		case KWT.MMAP: {
++			const tgid = dv.getUint32(b, true);
++			const n = dv.getUint32(b + 44, true);
++			const path = dec.decode(new Uint8Array(dv.buffer, dv.byteOffset + b + 48, n));
++			const m: Map1 = { start: dv.getBigUint64(b + 8, true), end: dv.getBigUint64(b + 16, true), off: dv.getBigUint64(b + 24, true), file: this.#file(path) };
++			let list = this.maps.get(tgid);
++			if (!list) this.maps.set(tgid, list = []);
++			// A new mapping replaces what it overlaps.
++			const kept = list.filter((x) => x.end <= m.start || x.start >= m.end);
++			kept.push(m);
++			kept.sort((x, y) => (x.start < y.start ? -1 : 1));
++			this.maps.set(tgid, kept);
++			break;
++		}
++		case KWT.CLONE: {
++			const child = dv.getUint32(b, true), ctgid = dv.getUint32(b + 4, true), tgid = dv.getUint32(b + 16, true);
++			if (ctgid !== tgid) this.maps.set(ctgid, [...(this.maps.get(tgid) ?? [])]);
++			const c = this.comms.get(tid);
++			if (c) this.comms.set(child, c);
++			break;
++		}
++		case KWT.EXIT: {
++			const tgid = dv.getUint32(b, true);
++			if (tid === tgid) this.maps.delete(tgid);
++			break;
++		}
++		case KWT.STACK: {
++			const id = dv.getUint32(b, true), n = dv.getUint32(b + 4, true);
++			const fr: bigint[] = [];
++			for (let i = 0; i < n; i++) fr.push(dv.getBigUint64(b + 8 + 8 * i, true));
++			this.rawStacks.set(id, fr);
++			break;
++		}
++		case KWT.SAMPLE: {
++			const tgid = dv.getUint32(b, true), n = dv.getUint16(b + 4, true);
++			const fr: bigint[] = [dv.getBigUint64(b + 24, true)];
++			for (let i = 0; i < n; i++) fr.push(dv.getBigUint64(b + 40 + 8 * i, true));
++			this.#sample(ts, tid, tgid, fr, (dv.getUint16(b + 6, true) & 1) !== 0);
++			break;
++		}
++		case KWT.SAMPLE_REF: {
++			const tgid = dv.getUint32(b, true), id = dv.getUint32(b + 4, true);
++			const fr = this.rawStacks.get(id);
++			if (fr) this.#sample(ts, tid, tgid, fr, (dv.getUint16(b + 8, true) & 1) !== 0);
++			break;
++		}
++		}
++	}
++
++	#sample(ts: number, tid: number, tgid: number, raw: bigint[], trunc = false): void {
++		const maps = this.maps.get(tgid) ?? [];
++		const frames = new Float64Array(2 * (raw.length + (trunc ? 1 : 0)));
++		let h1 = 0x811c9dc5, h2 = 0x01000193;
++		// Deeper than the kernel kept: a marker between the leaf and the kept frames.
++		if (trunc) frames[2] = -2;
++		for (let i = 0; i < raw.length; i++) {
++			// Return addresses point after the call: name the call.
++			const a = i === 0 ? raw[i]! : raw[i]! - 4n;
++			const m = findMap(maps, a);
++			const file = m ? m.file : -1, off = m ? Number(a - m.start + m.off) : Number(a);
++			const j = i === 0 || !trunc ? i : i + 1;
++			frames[2 * j] = file;
++			frames[2 * j + 1] = off;
++			h1 = Math.imul(h1 ^ (file + 7), 0x01000193) ^ (off >>> 0);
++			h1 = Math.imul(h1, 0x5bd1e995);
++			h2 = Math.imul(h2 ^ ((off / 4294967296) | 0) ^ (i << 8), 0x85ebca6b) ^ (h1 >>> 13);
++		}
++		if (trunc) h2 ^= 0x7f4a7c15;
++		const key = (h1 >>> 0) * 1048576 + ((h2 >>> 0) & 0xfffff) + raw.length / 1024;
++		let id = this.stackIds.get(key);
++		if (id === undefined) {
++			if (this.stacks.length >= this.maxStacks) this.#pruneStacks();
++			id = this.stacks.length;
++			this.stacks.push(frames);
++			this.stackIds.set(key, id);
++		}
++		const i = this.sHead;
++		this.sTs[i] = ts; this.sTid[i] = tid; this.sTgid[i] = tgid; this.sStack[i] = id;
++		this.sHead = (i + 1) % this.maxSamples;
++		if (this.sCount < this.maxSamples) this.sCount++;
++	}
++}
++
++function cstr(dv: DataView, at: number, n: number): string {
++	const u = new Uint8Array(dv.buffer, dv.byteOffset + at, n);
++	const z = u.indexOf(0);
++	return dec.decode(z < 0 ? u : u.subarray(0, z));
++}
++
++function findMap(list: Map1[], a: bigint): Map1 | undefined {
++	let lo = 0, hi = list.length - 1;
++	while (lo <= hi) {
++		const mid = (lo + hi) >> 1;
++		const m = list[mid]!;
++		if (a < m.start) hi = mid - 1;
++		else if (a >= m.end) lo = mid + 1;
++		else return m;
++	}
++	return undefined;
++}
++
++// ---- symbols ---------------------------------------------------------------------
++
++/** Reads `len` bytes at `off` of a guest file (undefined: not available). */
++export type RangeReader = (path: string, off: number, len: number) => Promise<Uint8Array | undefined>;
++
++/**
++ * The function symbols of a guest ELF file, read in pieces (the header, the
++ * program and section headers, then only the symbol and string tables), so
++ * a 30 MB server costs a few hundred KB.
++ */
++export async function readElfSparse(path: string, read: RangeReader): Promise<ElfSyms | undefined> {
++	const h = await read(path, 0, 64);
++	if (!h || h.length < 64 || h[0] !== 0x7f || h[1] !== 0x45 || h[4] !== 2 || h[5] !== 1) return undefined;
++	const dv = new DataView(h.buffer, h.byteOffset, h.byteLength);
++	const phoff = Number(dv.getBigUint64(32, true)), shoff = Number(dv.getBigUint64(40, true));
++	const phsz = dv.getUint16(54, true) * dv.getUint16(56, true), shsz = dv.getUint16(58, true) * dv.getUint16(60, true);
++	const parts: { off: number; b: Uint8Array }[] = [{ off: 0, b: h }];
++	const ph = await read(path, phoff, phsz);
++	if (ph) parts.push({ off: phoff, b: ph });
++	const sh = shsz ? await read(path, shoff, shsz) : undefined;
++	if (sh) {
++		parts.push({ off: shoff, b: sh });
++		const sv = new DataView(sh.buffer, sh.byteOffset, sh.byteLength);
++		const n = sh.length / 64;
++		const want = new Set<number>();
++		for (let i = 0; i < n; i++) {
++			const t = sv.getUint32(i * 64 + 4, true);
++			if (t === 2 || t === 11) { want.add(i); want.add(sv.getUint32(i * 64 + 40, true)); }
++		}
++		// .symtab first: a file with one needs no .dynsym
++		for (const i of want) {
++			const off = Number(sv.getBigUint64(i * 64 + 24, true)), size = Number(sv.getBigUint64(i * 64 + 32, true));
++			if (size > 64 << 20) continue;
++			const b = await read(path, off, size);
++			if (b) parts.push({ off, b });
++		}
++	}
++	const end = Math.max(...parts.map((x) => x.off + x.b.length));
++	const all = new Uint8Array(end);
++	for (const x of parts) all.set(x.b, x.off);
++	const e = readElfSymbols(all);
++	if (!e || !ph) return e;
++	// Function starts from .eh_frame_hdr (PT_GNU_EH_FRAME): a stripped file still has one per function.
++	const pv = new DataView(ph.buffer, ph.byteOffset, ph.byteLength);
++	for (let o = 0; o + 56 <= ph.length; o += 56) {
++		if (pv.getUint32(o, true) !== 0x6474e550) continue;
++		const off = Number(pv.getBigUint64(o + 8, true)), vaddr = Number(pv.getBigUint64(o + 16, true)), size = Number(pv.getBigUint64(o + 32, true));
++		const hb = size > 0 && size < 32 << 20 ? await read(path, off, size) : undefined;
++		if (hb) (e as ElfFns).starts = ehStarts(hb, vaddr);
++	}
++	return e;
++}
++
++export interface ElfFns extends ElfSyms { starts?: Float64Array }
++
++/** The function start addresses of a .eh_frame_hdr at vaddr (its binary search table), sorted; empty if its encoding is not the usual one. */
++function ehStarts(b: Uint8Array, vaddr: number): Float64Array {
++	const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
++	if (b.length < 12 || b[0] !== 1) return new Float64Array(0);
++	const ptrEnc = b[1]!, cntEnc = b[2]!, tabEnc = b[3]!;
++	let p = 4;
++	const readEnc = (enc: number): number => {
++		const f = enc & 0x0f;
++		let v: number;
++		if (f === 0x03) { v = dv.getUint32(p, true); p += 4; }
++		else if (f === 0x0b) { v = dv.getInt32(p, true); p += 4; }
++		else if (f === 0x04 || f === 0x0c) { v = Number(dv.getBigInt64(p, true)); p += 8; }
++		else throw new Error("enc");
++		return v;
++	};
++	try {
++		readEnc(ptrEnc);
++		const n = readEnc(cntEnc);
++		if (tabEnc !== 0x3b || n <= 0 || p + n * 8 > b.length) return new Float64Array(0);
++		const out = new Float64Array(n);
++		for (let i = 0; i < n; i++) out[i] = vaddr + dv.getInt32(p + i * 8, true);
++		out.sort();
++		return out;
++	} catch {
++		return new Float64Array(0);
++	}
++}
++
++/** The function at file offset `off`: its symbol, or `base+0x<start>` from the unwind table, or undefined. */
++function fnAt(e: ElfFns, off: number, base: string): string | undefined {
++	const seg = e.loads.find((l) => off >= l.off && off < l.off + l.size);
++	if (!seg) return undefined;
++	const va = off - seg.off + seg.vaddr;
++	let start = -1;
++	const st = e.starts;
++	if (st && st.length) {
++		let lo = 0, hi = st.length - 1;
++		while (lo <= hi) { const mid = (lo + hi) >> 1; if (st[mid]! <= va) { start = st[mid]!; lo = mid + 1; } else hi = mid - 1; }
++	}
++	const s = symbolAt(e, off);
++	if (s) {
++		const m = /^(.*)\+0x([0-9a-f]+)(\??)$/.exec(s)!;
++		const symStart = va - parseInt(m[2]!, 16);
++		// A symbol that starts at or after the function's start (or no unwind table) names it.
++		if (start < 0 || symStart >= start) {
++			if (!m[3] || start < 0) return m[1];
++		}
++	}
++	if (start >= 0) return `${base}+0x${(start - seg.vaddr + seg.off).toString(16)}`;
++	return undefined;
++}
++
++export interface FoldOptions {
++	/** Only samples at or after this many seconds before the last record. */
++	seconds?: number;
++	/** Only these processes (tgid) or commands. */
++	tgids?: Set<number>;
++	comms?: Set<string>;
++	/** Prefix each frame with its file's basename (lib`sym). */
++	modules?: boolean;
++	/** Leave out a sample (the host's own symbol reads, say). */
++	skip?: (s: TelSample, comm: string) => boolean;
++}
++
++export interface Folded {
++	lines: Map<string, number>;
++	samples: number;
++	fromTs: number;
++	toTs: number;
++	period: number;
++	files: number;
++	symbolized: number;
++}
++
++/** Folded stacks (root first, `;`-separated, a count per line) of the decoder's samples. */
++export async function folded(d: TelDecoder, read: RangeReader | undefined, o: FoldOptions = {}, cache = new Map<string, ElfSyms | null>()): Promise<Folded> {
++	const toTs = d.lastTs;
++	const fromTs = o.seconds ? toTs - o.seconds * 1e9 : 0;
++	const picked = [...d.samples()].filter((s) => s.ts >= fromTs && (!o.tgids || o.tgids.has(s.tgid)) && (!o.comms || o.comms.has(d.comms.get(s.tid) ?? "")) && !o.skip?.(s, d.comms.get(s.tid) ?? ""));
++	const counts = new Map<number, number>();
++	for (const s of picked) counts.set(s.stack, (counts.get(s.stack) ?? 0) + 1);
++	// The files the picked stacks name.
++	const used = new Set<number>();
++	for (const id of counts.keys()) { const fr = d.stacks[id]!; for (let i = 0; i < fr.length; i += 2) if (fr[i]! >= 0) used.add(fr[i]!); }
++	let symbolized = 0;
++	if (read) {
++		for (const fi of used) {
++			const path = d.files[fi]!;
++			if (cache.has(path)) continue;
++			let e: ElfSyms | undefined;
++			try { e = await readElfSparse(path, read); } catch { e = undefined; }
++			cache.set(path, e ?? null);
++		}
++	}
++	const name = (f: Frame): string => {
++		if (f.file === -2) return "[truncated]";
++		if (f.file < 0) return `[anon 0x${f.off.toString(16)}]`;
++		const path = d.files[f.file]!;
++		const base = path.slice(path.lastIndexOf("/") + 1);
++		const e = cache.get(path);
++		const fn = e ? fnAt(e, f.off, base) : undefined;
++		if (fn) {
++			symbolized++;
++			return o.modules && !fn.startsWith(base + "+") ? `${base}\`${fn}` : fn;
++		}
++		return `${base}+0x${f.off.toString(16)}`;
++	};
++	const lines = new Map<string, number>();
++	const byStackTid = new Map<string, number>();
++	for (const s of picked) {
++		const k = `${s.stack}/${s.tgid}/${d.comms.get(s.tid) ?? ""}`;
++		byStackTid.set(k, (byStackTid.get(k) ?? 0) + 1);
++	}
++	for (const [k, n] of byStackTid) {
++		const [sid, , comm] = k.split("/");
++		const fr = d.stacks[Number(sid)]!;
++		const parts = [comm || "?"];
++		for (let i = fr.length - 2; i >= 0; i -= 2) parts.push(name({ file: fr[i]!, off: fr[i + 1]! }).replace(/;/g, ":"));
++		const line = parts.join(";");
++		lines.set(line, (lines.get(line) ?? 0) + n);
++	}
++	return { lines, samples: picked.length, fromTs, toTs, period: d.period, files: used.size, symbolized };
++}
++
++export function foldedText(f: Folded): string {
++	return [...f.lines].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([l, n]) => `${l} ${n}`).join("\n") + "\n";
++}
++
++// ---- flame graph -------------------------------------------------------------------
++
++interface Node { name: string; n: number; kids: Map<string, Node> }
++
++const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
++
++function hue(name: string): string {
++	let h = 0;
++	for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
++	const r = 205 + (h % 50), g = 60 + ((h >> 8) % 140), b = (h >> 16) % 55;
++	return `rgb(${r},${g},${b})`;
++}
++
++/** A flame graph (root at the bottom, width by samples) of folded stacks, as a standalone SVG. */
++export function flameSvg(lines: Map<string, number>, title: string, subtitle = "", width = 1200): string {
++	const root: Node = { name: "all", n: 0, kids: new Map() };
++	let depth = 0;
++	for (const [line, n] of lines) {
++		const parts = line.split(";");
++		depth = Math.max(depth, parts.length);
++		let at = root;
++		at.n += n;
++		for (const p of parts) {
++			let k = at.kids.get(p);
++			if (!k) at.kids.set(p, k = { name: p, n: 0, kids: new Map() });
++			k.n += n;
++			at = k;
++		}
++	}
++	const fh = 16, pad = 10, top = 46;
++	const height = top + (depth + 1) * fh + pad + 20;
++	const total = root.n || 1;
++	const scale = (width - 2 * pad) / total;
++	const out: string[] = [];
++	out.push(`<?xml version="1.0" standalone="no"?>`);
++	out.push(`<svg version="1.1" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" font-family="Verdana,sans-serif" font-size="11">`);
++	out.push(`<style>.f:hover rect{stroke:#000;stroke-width:0.5} text{pointer-events:none}</style>`);
++	out.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#fdfdf6"/>`);
++	out.push(`<text x="${width / 2}" y="20" text-anchor="middle" font-size="15">${esc(title)}</text>`);
++	if (subtitle) out.push(`<text x="${width / 2}" y="36" text-anchor="middle" fill="#555">${esc(subtitle)}</text>`);
++	const draw = (n: Node, x: number, level: number): void => {
++		const w = n.n * scale;
++		if (w < 0.3) return;
++		const y = height - pad - 20 - (level + 1) * fh;
++		const pct = ((100 * n.n) / total).toFixed(2);
++		out.push(`<g class="f"><title>${esc(n.name)} (${n.n} samples, ${pct}%)</title><rect x="${x.toFixed(2)}" y="${y}" width="${w.toFixed(2)}" height="${fh - 1}" fill="${level === 0 ? "#c8c8c8" : hue(n.name)}" rx="2"/>`);
++		const chars = Math.floor((w - 4) / 6.5);
++		if (chars >= 3) out.push(`<text x="${(x + 3).toFixed(2)}" y="${y + fh - 4}">${esc(n.name.length > chars ? n.name.slice(0, chars - 2) + ".." : n.name)}</text>`);
++		out.push(`</g>`);
++		let cx = x;
++		for (const k of [...n.kids.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
++			draw(k, cx, level + 1);
++			cx += k.n * scale;
++		}
++	};
++	draw(root, pad, 0);
++	out.push(`<text x="${pad}" y="${height - 6}" fill="#555">${total} samples</text>`);
++	out.push(`</svg>`);
++	return out.join("\n");
++}
+--- a/src/a64/state.zig	2026-11-28 10:14:24
++++ b/src/a64/state.zig	2026-11-29 14:53:32
+@@ -62,4 +62,10 @@
+     stop_tier: u32 = 0,
+     _stop_pad: u32 = 0,
+     stop_block: u64 = 0,
++    /// Forced telemetry (tel.zig): the current task's shadow call stack
++    /// (struct kw_tel_cs, 0: none), set by the kernel before each kw_run,
++    /// and whether the decoder marks call and return ops.
++    tel_cs: u64 = 0,
++    tel_on: u32 = 0,
++    _tel_pad: u32 = 0,
+ };
+--- a/src/a64/run.zig	2026-11-28 10:14:24
++++ b/src/a64/run.zig	2026-11-29 14:53:32
+@@ -15,6 +15,7 @@
+ const decode = @import("decode.zig");
+ const branch = @import("branch.zig");
+ const tier = @import("tier.zig");
++const tel = @import("tel.zig");
+ const kw_h = @import("kw_h");
+ const options = @import("kwemu_options");
+ 
+@@ -142,6 +143,10 @@
+     // (js/core/jit.ts) needs to read them.
+     @export(&kw_debug_run_ref, .{ .name = "kw_debug_run_ref" });
+     @export(&kw_debug_last_stop, .{ .name = "kw_debug_last_stop" });
++    // Not part of the ABI either: forced telemetry's shadow call stacks
++    // (tel.zig; the kernel's kwtel.c).
++    @export(&kw_tel_enable, .{ .name = "kw_tel_enable" });
++    @export(&kw_tel_stack, .{ .name = "kw_tel_stack" });
+     if (kwemu.stats_on) @export(&kw_debug_stats, .{ .name = "kw_debug_stats" });
+     if (kwemu.stats_on and @import("../emu/jitcore.zig").enabled)
+         @export(&kwemu.kw_debug_cpu_of_jit_buf, .{ .name = "kw_debug_cpu_of_jit_buf" });
+@@ -157,6 +162,15 @@
+     block.* = cpu.priv.a64.stop_block;
+     return cpu.priv.a64.stop_tier;
+ }
++/// Forced telemetry (tel.zig): mark call and return ops from now on (drops
++/// all decoded code when it changes); returns the new state.
++fn kw_tel_enable(cpu: *Cpu, on: u32) callconv(.c) u32 {
++    return tel.enable(cpu, on != 0);
++}
++/// The shadow call stack (struct kw_tel_cs) of the task the next kw_run runs, or 0.
++fn kw_tel_stack(cpu: *Cpu, cs: u64) callconv(.c) void {
++    cpu.priv.a64.tel_cs = cs;
++}
+ /// Word by word through volatile pointers (a struct copy would call memmove).
+ fn kw_debug_stats(cpu: *Cpu, out: *kwemu.Stats) callconv(.c) void {
+     const n = @sizeOf(kwemu.Stats) / 8;
+--- a/src/a64/tier.zig	2026-11-28 10:14:24
++++ b/src/a64/tier.zig	2026-11-29 14:53:32
+@@ -26,6 +26,7 @@
+ const kwemu = @import("../emu/kwemu.zig");
+ const jc = @import("../emu/jitcore.zig");
+ const jit = @import("jit/emit.zig");
++const tel = @import("tel.zig");
+ const Op = ops.Op;
+ const Cpu = kwemu.Cpu;
+ const Block = kwemu.Block;
+@@ -102,6 +103,14 @@
+                     }
+                 }
+             }
++            // Forced telemetry (tel.zig): mark calls and returns.
++            if (cpu.priv.a64.tel_on != 0) switch (d.op.h) {
++                .bl, .bl_f, .blr => d.op.g = tel.mark,
++                .br => if (tel.isRet(inst)) {
++                    d.op.g = tel.mark;
++                },
++                else => {},
++            };
+             o[n] = d.op;
+             n += 1;
+             if (end or cur & page_mask == 0 or cur & ~page_mask != vpage) break;
+--- a/src/a64/opexec.zig	2026-11-28 10:14:24
++++ b/src/a64/opexec.zig	2026-11-29 14:53:32
+@@ -18,6 +18,7 @@
+ const ops = @import("ops.zig");
+ const decode = @import("decode.zig");
+ const tier = @import("tier.zig");
++const tel = @import("tel.zig");
+ const kwemu = @import("../emu/kwemu.zig");
+ const Op = ops.Op;
+ const H = ops.H;
+@@ -609,6 +610,7 @@
+         .b_f => return .cont,
+         .bl_f => {
+             x[30] = (imm & ~@as(u64, 0xfff)) +% ((w >> 32) & 0xffff);
++            if (fld(w, 7) != 0) tel.push(cpu, x[30], x[31]);
+             return .cont;
+         },
+         .b => {
+@@ -618,16 +620,20 @@
+         .bl => {
+             x[30] = end_pc;
+             x[ops.zr] = imm;
++            if (fld(w, 7) != 0) tel.push(cpu, end_pc, x[31]);
+             return .done;
+         },
+         .br => {
+-            x[ops.zr] = slot(x, w, 2).*;
++            const t = slot(x, w, 2).*;
++            x[ops.zr] = t;
++            if (fld(w, 7) != 0) tel.pop(cpu, t, x[31]);
+             return .done;
+         },
+         .blr => {
+             const t = slot(x, w, 2).*;
+             x[30] = end_pc;
+             x[ops.zr] = t;
++            if (fld(w, 7) != 0) tel.push(cpu, end_pc, x[31]);
+             return .done;
+         },
+         .goto => {
+--- a/src/a64/jit/branch.zig	2026-11-28 10:14:24
++++ b/src/a64/jit/branch.zig	2026-11-29 14:53:32
+@@ -48,6 +48,7 @@
+ const Region = jc.Region;
+ const W = jc.W;
+ const alu = @import("alu.zig");
++const tel = @import("../tel.zig");
+ 
+ pub const kinds = [_]ops.H{
+     .bcond_x, .cbz_x, .tbz_x, .b_f, .bl_f, .bcond, .cbz, .tbz, .b, .bl, .br, .blr, .goto,
+@@ -68,12 +69,33 @@
+         .bcond_x, .bcond => .{ .flags_read = true },
+         .cbz_x, .tbz_x, .cbz, .tbz => cm.rd(o.a),
+         .b_f, .b, .goto => .{},
+-        .bl_f, .bl => cm.wr(30),
+-        .br => cm.rd(o.b),
+-        .blr => cm.rd(o.b).with(cm.wr(30)),
++        .bl_f, .bl => if (o.g != 0) cm.wr(30).with(cm.rd(31)) else cm.wr(30),
++        .br => if (o.g != 0) cm.rd(o.b).with(cm.rd(31)) else cm.rd(o.b),
++        .blr => if (o.g != 0) cm.rd(o.b).with(cm.wr(30)).with(cm.rd(31)) else cm.rd(o.b).with(cm.wr(30)),
+         else => unreachable,
+     };
++}
++
++/// Forced telemetry (tel.zig): a marked call or return calls tel.jitTel
++/// (cpu, kind, value, sp) through the table; false without a table, and
++/// the op is handed back to the decoded tier, which keeps the stack.
++fn telCall(e: *Emit, at: At, kind: u64, value: Use_v) bool {
++    if (!e.table) {
++        e.handBack(at.k, at.pc);
++        return false;
++    }
++    e.get(jc.l_cpu);
++    e.k64(kind);
++    switch (value) {
++        .k => |v| e.k64(v),
++        .reg => |r| cm.get(e, r),
++    }
++    cm.get(e, 31);
++    e.callTable(@intFromPtr(&tel.jitTel));
++    e.op(W.drop);
++    return true;
+ }
++const Use_v = union(enum) { k: u64, reg: u8 };
+ 
+ /// x30 of a followed BL: (imm & ~0xfff) + d:e (tier.zig, decode).
+ fn link(o: Op) u64 {
+@@ -145,17 +167,23 @@
+         },
+         .b_f => {},
+         .bl_f => {
++            if (o.g != 0 and !telCall(e, at, 0, .{ .k = link(o) })) return;
+             e.k64(link(o));
+             cm.set(e, 30);
+         },
+         .b, .bl, .goto => {
+             if (o.h == .bl) {
++                if (o.g != 0 and !telCall(e, at, 0, .{ .k = at.b.end_pc })) return;
+                 e.k64(at.b.end_pc);
+                 cm.set(e, 30);
+             }
+             if (at.self_loop) e.backEdge(at.b) else e.exit(o.imm, jc.code_done);
+         },
+         .br, .blr => {
++            if (o.g != 0) {
++                const ok = if (o.h == .blr) telCall(e, at, 0, .{ .k = at.b.end_pc }) else telCall(e, at, 1, .{ .reg = o.b });
++                if (!ok) return;
++            }
+             jit.sync(e);
+             // The target first: BLR X30 jumps to the old x30.
+             cm.get(e, o.b);
+--- a/src/a64/tel.zig	1969-12-31 19:00:00
++++ b/src/a64/tel.zig	2026-11-29 14:56:26
+@@ -0,0 +1,117 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Copyright (C) 2026 Ivar Vong
++//! Forced telemetry (the kernel's kwtel.c, asm/kwtel.h): a shadow call
++//! stack per guest thread, kept by kwemu on BL, BLR and RET, so the kernel's
++//! instruction samples get exact user stacks without frame pointers or
++//! DWARF. Not part of the ABI (like kw_debug_last_stop): the kernel owns the
++//! stack (`struct kw_tel_cs`, one per task) and names the current task's
++//! before every kw_run (`kw_tel_stack`); kwemu only writes it.
++//!
++//! Off (`kw_tel_enable(cpu, 0)`, the default) nothing changes: the decoder
++//! marks no op and compiled code calls nothing. On, `tier.decode` marks the
++//! call and return ops (`Op.g = mark`: bl, bl_f, blr, and br when the word
++//! is a RET); the decoded tier calls `push`/`pop` for them and the JIT one
++//! helper through the function table (`jitTel`), or hands the op back
++//! without a table. Turning it on or off drops all decoded code.
++//!
++//! Each entry is (return address, sp at the call). Live callers' entries
++//! always have sp >= the current sp, so entries with sp below it belong to
++//! frames that are gone (longjmp, an exception unwind, a coroutine switch):
++//! every push, pop and the kernel's sample drop those first. A RET whose
++//! target is not the top entry's return address is a mismatch (a signal
++//! handler's return to its restorer, a RET used as a jump): the entry stays
++//! and `resync` counts it. Only the bottom `cap` entries are kept (the
++//! roots, which a flame graph needs): deeper calls only count `depth`, and
++//! since their frames lie below the last kept entry's sp, pruning past that
++//! entry drops them all. `lo` is unused (0).
++
++const kwemu = @import("../emu/kwemu.zig");
++const Cpu = kwemu.Cpu;
++
++/// Op.g of a marked op.
++pub const mark: u8 = 1;
++
++/// struct kw_tel_cs (asm/kwtel.h): the header the kernel owns per task.
++pub const Cs = extern struct {
++    depth: u32,
++    lo: u32,
++    resync: u32,
++    /// Entries in `ents` (a power of two).
++    cap: u32,
++    /// Address of u64[2 * cap]: return address, sp.
++    ents: u64,
++    pushes: u64,
++    pops: u64,
++};
++
++inline fn cs(cpu: *Cpu) ?*Cs {
++    const a = cpu.priv.a64.tel_cs;
++    if (a == 0) return null;
++    return @ptrFromInt(@as(usize, @intCast(a)));
++}
++
++inline fn ent(s: *Cs, i: u32) [*]u64 {
++    const e: [*]u64 = @ptrFromInt(@as(usize, @intCast(s.ents)));
++    return e + 2 * @as(usize, i);
++}
++
++/// Drop the entries of frames that are gone (sp below the current one).
++inline fn prune(s: *Cs, sp: u64) u32 {
++    var d = s.depth;
++    // Unkept deeper frames are below the last kept one: gone with it.
++    if (d > s.cap and ent(s, s.cap - 1)[1] < sp) d = s.cap;
++    if (d > s.cap) return d;
++    while (d > 0 and ent(s, d - 1)[1] < sp) d -= 1;
++    return d;
++}
++
++/// BL, BLR (and a followed BL): `ret` is the new x30.
++pub noinline fn push(cpu: *Cpu, ret: u64, sp: u64) void {
++    const s = cs(cpu) orelse return;
++    var d = prune(s, sp);
++    if (d < s.cap) {
++        const e = ent(s, d);
++        e[0] = ret;
++        e[1] = sp;
++    }
++    d += 1;
++    s.depth = d;
++    s.pushes +%= 1;
++}
++
++/// RET to `target`.
++pub noinline fn pop(cpu: *Cpu, target: u64, sp: u64) void {
++    const s = cs(cpu) orelse return;
++    var d = prune(s, sp);
++    s.pops +%= 1;
++    if (d > s.cap) {
++        d -= 1; // an unkept frame: taken on trust
++    } else if (d > 0) {
++        if (ent(s, d - 1)[0] == target) {
++            d -= 1;
++        } else s.resync +%= 1;
++    }
++    s.depth = d;
++}
++
++/// Compiled code's call (jit/branch.zig; type 0 of jitcore's table calls):
++/// kind 0 push, 1 pop.
++pub fn jitTel(cpu: u64, kind: u64, v: u64, sp: u64) callconv(.c) u64 {
++    const cp: *Cpu = @ptrFromInt(@as(usize, @intCast(cpu)));
++    if (kind == 0) push(cp, v, sp) else pop(cp, v, sp);
++    return 0;
++}
++
++/// Is the A64 word a RET (BR, BLR and RET share an op kind)?
++pub inline fn isRet(inst: u32) bool {
++    return inst & 0xfffffc1f == 0xd65f0000;
++}
++
++pub fn enable(cpu: *Cpu, on: bool) u32 {
++    const v: u32 = @intFromBool(on);
++    if (cpu.priv.a64.tel_on != v) {
++        cpu.priv.a64.tel_on = v;
++        cpu.resetCache();
++    }
++    return v;
++}

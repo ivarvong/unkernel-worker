@@ -66,6 +66,9 @@ write, and [SECURITY.md](SECURITY.md) to report a problem.
   jobs with `/run/` and long ones with the job API, and retries infrastructure failures.
 - **kprof** (`src/kprof.ts`): the fork's kwtel kernel patch and kwemu's shadow call stack. It is off
   unless `KPROF_PERIOD` is set.
+- **kotel** (`src/kotel.ts`, `unkernel/js/core/kotel.ts`): live OpenTelemetry traces of unmodified guest
+  servers, built from kernel events alone (kwtel v2) and exported as OTLP/HTTP JSON. Off unless `KOTEL=1`. See
+  [kotel](#kotel-live-traces).
 
 Design notes: [docs/design.md](docs/design.md). Measured results: [docs/results.md](docs/results.md).
 
@@ -82,6 +85,7 @@ Design notes: [docs/design.md](docs/design.md). Measured results: [docs/results.
 | `fetch-kernel.sh` | downloads `src/unkernel.wasm` (sha256 pinned) |
 | `e2e.sh`, `tools/` | end-to-end test, `run.sh` (POST /run/), `wsclient.mjs` (scripted terminal), `nativefn/` (optional native functions for git) |
 | `docs/`, `hillclimb/`, `scripts/`, `README-kotel.md` | design notes, measured results, and the experiments below, with their scripts and raw output |
+| `tools/kotel/` | `otlp-recv.mjs` (a validating OTLP/HTTP JSON receiver), `replay.ts` (a stored kwtel log through kotel offline) |
 
 ## Setup
 
@@ -132,6 +136,20 @@ chmod 600 .env
 npx cf deploy --secrets-file .env
 ```
 
+Seed the guest's base image into the bucket (optional, recommended before the first boot):
+
+```sh
+tools/seed-base-image.sh unkernel-golden    # alpine.erofs -> base/sha256/<hex>, verified after upload
+```
+
+Every boot path (`/run/`, jobs, the terminal, `/vm/<id>/http/`) gets the base image from `src/base-image.ts`, where
+each image is pinned by sha256 and size. Read order: this isolate's memory (one shared copy per image, 3.9 MiB in
+total), then R2 at `base/sha256/<hex>`, then the upstream release URL as a last resort. Bytes from R2 or upstream are
+used only if they match the pin. A mismatching R2 object is deleted and the image is fetched upstream. A mismatching
+upstream download fails the boot with an error. An upstream load is written to R2 once, so a Worker with an empty
+bucket seeds it on its first boot, and later boots no longer depend on upstream. `/run/` replies report the load
+in `baseImage` (`source`: memory, r2 or upstream; `ms`; `verified`).
+
 Open `https://unkernel.<your-subdomain>.workers.dev/?t=<VM_TOKEN>&vm=<id>` for a terminal, or run commands:
 
 ```sh
@@ -153,10 +171,50 @@ A deploy resets every live Durable Object. Jobs replay from their last checkpoin
 | `SWAP_MIB`, `ISOLATE_BUDGET_MIB`, `KPROF_PERIOD` | vars, optional | unkernel | swapfile size (1024), isolate memory budget (110), kprof sample period (off) |
 | `DISK_LAYOUT` | var, optional | unkernel | layout of disks created from now on: `log` (default, 1 MiB segments), `log4`, or in-place chunks `c64` ... `c1024`. Existing disks keep theirs |
 | `NATIVE_FN` | var, optional | unkernel | `1` turns on native functions for git (needs `src/nativefn.wasm`, see below). Off by default |
+| `OTEL_EXPORTER_OTLP_HEADERS` | secret, optional | unkernel | kotel's export headers, `k=v,k2=v2` with URL-encoded values (e.g. `authorization=Bearer%20...`) |
+| `KOTEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `KOTEL_*` | vars, optional | unkernel | kotel on (`1`), the OTLP/HTTP base URL, and the tuning vars in [kotel](#kotel-live-traces) |
 | `WATCH`, `BUILTIN_CONFIGS`, `MAX_SHARDS`, `MAX_CONCURRENT_RUNS`, `GC_EXECUTE` | vars | unkernel-ci | watched repos, example configs for repos without a `.unkernel-ci.json`, quotas, and GC (a dry run unless `GC_EXECUTE=1`) |
 
 Keep the tokens in `.env` (gitignored) and pass the file with `--secrets-file`. `E2E_HOOKS` turns on test-only hooks.
 Never set it on a deployed Worker.
+
+## kotel (live traces)
+
+With `KOTEL=1`, every HTTP request a guest server answers becomes a trace, with nothing in the guest changed,
+configured or preloaded. The kernel (kwtel v2, the fork's `wasm-kwtel-payload-heads-...` patch) adds two records
+to the forced-telemetry ring: DATA, the first bytes of each socket read and write, and PATH, the file of each slow
+file call. The host (`unkernel/js/core/kotel.ts`) builds spans live as the ring drains: the request (method,
+route, status, sizes, the caller's `traceparent`, `client.address` from X-Forwarded-For), FastCGI and the PHP
+execution behind it, each SQL command (normalized text, rows, the server's CPU), slow file I/O with its path,
+outbound connects and HTTP calls, swap-in waits and slow system calls. Spans are exported as OTLP/HTTP JSON in
+batches (up to 1000 spans or every 2 s, one POST in flight, a 10 s timeout, one retry).
+
+| variable | default | what |
+| --- | --- | --- |
+| `KOTEL` | off | `1` turns kotel on for the web kernel (`/vm/<id>/http/`); the sample period is `KPROF_PERIOD`, else 100000 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | none | OTLP/HTTP base URL; `/v1/traces` is appended. Unset: spans are built and counted, not sent |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | none | the full traces URL (takes precedence) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | none | **a secret**: `k=v,k2=v2`, URL-encoded values |
+| `OTEL_RESOURCE_ATTRIBUTES` | none | `k=v,...` added to every resource |
+| `KOTEL_SAMPLE` | 1 | head sampling ratio (parent-based when the caller sends `traceparent`) |
+| `KOTEL_SLOW_MS` | 1000 | requests at least this slow are always kept (so are 5xx and error spans) |
+| `KOTEL_SYSCALL_MS` | 10 | system calls at least this slow become spans |
+| `KOTEL_FILE_MS` | 1 | file calls at least this slow become spans with their path (the kernel's `path_ns`) |
+| `KOTEL_DATA_CAP` | 1024 | bytes of each socket read and write the kernel copies (max 4096; the kernel's `data_cap`) |
+
+Set the header secret with the `cf` CLI's secret command, never in a config file. Locally, `.dev.vars` (gitignored)
+holds it. To check an export without a collector: `node tools/kotel/otlp-recv.mjs 24319 out.jsonl` and point
+`OTEL_EXPORTER_OTLP_ENDPOINT` at `http://127.0.0.1:24319`. It answers 400 with every error for a request that
+breaks the OTLP proto3 JSON mapping.
+
+Limits:
+- Node's (and any single-process server's) own JavaScript time is not split into spans; it is the root's
+  `kotel.cpu.ms`, so tree coverage is low for such servers. WordPress behind FastCGI covers at least 99.5%.
+- Payload heads are capped at `KOTEL_DATA_CAP` (1 KiB by default, 4 KiB at most): a late header or long SQL text
+  is cut (and flagged).
+- Privacy: SQL literals are replaced by `?`, but the kernel copies payload heads of every socket read and write
+  into the host, and HTTP heads (paths, queries, user agents) end up in spans. That is why kotel is off by default.
+- TLS inside the guest is opaque; HTTP/2 and gRPC are not parsed. UP kernel only.
 
 ## End-to-end test
 
@@ -220,14 +278,17 @@ These are dated experiments with their scripts and raw output. They are records,
   the `REDIS_*` vars, the `connect` handler for its TCP trigger, the one-time terminal sign-in link at
   `/terminal/code`).
 - **git repack in the guest**: [docs/repack/README.md](docs/repack/README.md).
+- **2026-11-28/29 workstreams** (wasm-native processes, guest Node on the host, kprof, kotel, kfault, kwaf, chunks,
+  memtier, PHP as wasm and the reviews): diffs, patches and results in [experiments/](experiments/README.md), with
+  which of them have since landed on `main`.
 
 ### Local hillclimb (CI-shaped benches)
 
-Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". Local miniflare only.
+Measured limits, experiments and repro commands for a CI-shaped workload (compile, tar/gzip, awk/sed, jq) live in [`hillclimb/README.md`](hillclimb/README.md). The interpreter-CPU pass (host profiles of `kw_run`, instruction-mix micros, a fused-pair experiment that was reverted) is in the same file, section "Hillclimb #1: interpreter CPU". The jq bundled-AOT experiment (interp vs unchained vs chained, local, 30 Nov 2026, America/New_York) and its disposition — stop as a CPU-win path — are in the section "Exceptional-CPU / jq AOT experiment". Local miniflare only; the shipped `src/unkernel.wasm` pin is unchanged.
 
 ### WordPress SQL via kwtel (local)
 
-A kernel-trace capture of every SQL query for one WordPress post render (34 queries, matched MariaDB's own log 34/34) is documented in [README-kotel.md](README-kotel.md). Results and images live in [docs/kotel/](docs/kotel/). Local miniflare only; the `/kotel` route is gated by `KOTEL_LOCAL=1`.
+A kernel-trace capture of every SQL query for one WordPress post render (34 queries, matched MariaDB's own log 34/34) is documented in [README-kotel.md](README-kotel.md). Results and images live in [docs/kotel/](docs/kotel/). Local miniflare only; the `/kotel` route is gated by `KOTEL_LOCAL=1`, and the SQL payloads come from the kernel's DATA records, so it also needs `KOTEL=1`.
 
 ## Native functions for git (optional, off by default)
 

@@ -1,0 +1,4 @@
+job j-mx26kyoo-d6c1ec on chunks-local-kill-log-77415
+killing workerd 68884 of d8 at checkpoints=2 (hop running)
+d8 ready :9178
+kill PASS {'state': 'done', 'rc': 0, 'hops': 6, 'checkpoints': 4, 'rolledBack': [63], 'tail': '/download/release/v26.13.1/node-v26.13.1-linux-arm64-musl.tar.gz\nverified 48/48\n', 'rows': 1634}

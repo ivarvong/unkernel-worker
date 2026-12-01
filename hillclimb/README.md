@@ -34,7 +34,7 @@ A live `/job` checkpoint of a 96 MiB guest was **22,153,382 B** raw (22 rows in 
 
 ## Guest vs native (CI-shaped suite)
 
-Same fixtures under `hillclimb/workloads/` (regenerate with `generate-workloads.mjs`). Guest tools: Alpine 3.24.4, **gcc 15.2.0**, **jq 1.8.2**, busybox awk / gawk, busybox tar/gzip. Native box: **gcc 14.2.0**, **jq 1.7**, **mawk 1.3.4**, GNU tar/sed. 3 repeats for the guest, 5 for native. Command time only (guest `results[].ms`).
+Same fixtures under `hillclimb/workloads/` (regenerate with `generate-workloads.mjs`). Guest tools: Alpine 3.24.4, **gcc 15.2.0**, **jq 1.8.2**, **gawk** (apk; `/usr/bin/awk` is gawk once installed), GNU sed (apk `sed`; `/bin/sed` is otherwise busybox), busybox tar/gzip. Native box: **gcc 14.2.0**, **jq 1.7**, **mawk 1.3.4** and (when installed) **gawk**, GNU tar/sed. 3 repeats for the guest, 5 for native. Command time only (guest `results[].ms`).
 
 | workload | guest p50 | native p50 | slowdown |
 |---|---|---|---|
@@ -55,6 +55,7 @@ Notes:
 - Alpine **tcc** installed from community but cannot link (`libtcc1.a` not in the package). Compile numbers are gcc only.
 - 1 KB jq is mostly process startup; 1 MB is the fairer CPU comparison.
 - The awk comparison is also a tool mismatch (mawk on the box is unusually fast). gawk in the guest beat busybox awk by only ~9%.
+- **Follow-up (30 Nov 2026, local miniflare, not production):** the 444–486× figure was not an interpreter or I/O anomaly. After `apk add gawk`, guest `awk` *is* gawk (`shell_awk_sed` and `shell_gawk_sed` are the same binary). Guest `sed` was still **busybox sed**, which ran **760.8M** guest insns vs **113.0M** for GNU sed 4.9 on the same 2.1 MiB log (6.73×). Native baseline was mawk at 23 ms; fair native gawk+GNU sed is 50.3 ms (5 repeats, same machine, quiet). Wall ≈ user CPU; `/data` vs `/tmp` identical; decode/slow-TLB shares are tiny. Same-tree A/B on pin `worker-kernel-a039a644`, 3 repeats, identity `2\n2`: suite command p50 **9748 ms** with busybox sed → **6569 ms** with GNU sed (**−32.6%**). vs fair native: 194× → 131×. `setup-guest.mjs` now `apk add sed`. `native-bench.mjs` records mawk and gawk pipelines separately. No kernel change; pin unchanged. Details: [`hillclimb/out/awk-sed-root-cause.md`](out/awk-sed-root-cause.md).
 - `/run` boot on these warm-isolate runs was typically 60–200 ms, small next to the compile and awk jobs.
 
 ## kprof (compile)
@@ -281,6 +282,57 @@ node hillclimb/scripts/dump-and-compress-snap.mjs
 JSON: `hillclimb/out/results.json` (rollup), `suite.json`, `native.json`, `kprof-compile.json`, `experiments/*.json`.
 
 Env knobs added on this branch (defaults unchanged): `DIRTY_MAX`, `SAVE_CHUNK`, `COW_RA_MIN`, `COW_RA_MAX`, `COW_AHEAD_MAX`. They are read from `.dev.vars`.
+
+
+## Exceptional-CPU / jq AOT experiment (30 Nov 2026)
+
+Local miniflare only, America/New_York (EST, UTC-5). **Not** production. No deploy. The Worker pin `src/unkernel.wasm` is unchanged (`sha256 a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54`, tag `worker-kernel-a039a644`).
+
+After the JIT=0 pin and the awk/sed tool-mismatch fix, a minimal bundled AOT prototype was measured on jq 1 MB (identity + filter): record hot pages, offline-emit with `emit.zig`, dispatch by FNV-1a-64 page content hash + page offset, invalidate on stores into text, ASLR=0, then one in-module chaining pass. Kernel hooks live in [unkernel](https://github.com/ivarvong/unkernel) behind `-Dkwemu-aot` / `KWEMU_AOT=1` (off by default). The measurement A/B used a local workerd on **127.0.0.1:8793** (inspector 9241) so reserved ports 8787–8792 / 16379 / 16380 were left alone.
+
+Identities matched on every A/B (`jq` ident 1 MB sha256 `c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1`; filter length `21363`).
+
+### Results — interp vs unchained vs chained
+
+Unchained A/B (same day, earlier session; **medians only** — the per-repeat JSON was later overwritten by the chained run):
+
+| workload | interp med | unchained AOT med | speedup | insns/enter | handback/hits |
+|---|---:|---:|---:|---:|---:|
+| jq_ident_1mb | 3525 ms | 3422 ms | **1.030×** | ~6 | ~2.8% |
+| jq_filter_1mb | 2685 ms | 2514 ms | **1.068×** | ~6 | ~2.8% |
+
+Chained A/B (30 Nov 2026 23:51–23:52 EST), 3 repeats, same tree, `aot: false` vs `aot: true`:
+
+| workload | interp ms (3) | interp med | chained AOT ms (3) | AOT med | speedup | insns/enter | coverage | handback/hits |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| jq_ident_1mb | 3575, 3331, 3407 | **3407** | 3676, 3538, 3529 | **3538** | **0.963×** | 127.12 | 97.2% | 27.4% |
+| jq_filter_1mb | 2487, 2540, 2476 | **2487** | 2671, 2727, 2662 | **2671** | **0.931×** | 91.35 | 95.9% | 26.2% |
+
+### Disposition
+
+**Stop jq bundled-AOT as a CPU-win path.** Unchained was 1.03–1.07×, below the 1.3× kill line. Chaining did what it was asked to do (insns/enter rose from ~6 to ~127 / ~91, about 21 blocks per kernel enter) but **regressed wall time** versus both the interpreter and the unchained module. The inline data-TLB fast path was already in the emitter (`tlbCheck`); there was no separate TLB change to measure. Coverage was already ~96–97%. The only untested structural lever is a mega-function that keeps guest registers in wasm locals; expectations should be modest (the unchained ceiling already measured was ~1.07×).
+
+The shipped worker pin is unchanged. Kernel hooks may exist off-by-default in unkernel; they are not armed in this Worker.
+
+### Artifacts
+
+Write-ups and raw JSON (committed):
+
+- [`out/exceptional-cpu-profile.md`](out/exceptional-cpu-profile.md) / [`exceptional-cpu-profile.json`](out/exceptional-cpu-profile.json)
+- [`out/jq-aot-coverage.md`](out/jq-aot-coverage.md) / [`jq-aot-coverage-report.json`](out/jq-aot-coverage-report.json)
+- [`out/jq-aot-chain-writeup.md`](out/jq-aot-chain-writeup.md) / [`jq-aot-chain-ab.json`](out/jq-aot-chain-ab.json)
+- [`out/awk-sed-root-cause.md`](out/awk-sed-root-cause.md) / [`awk-sed-root-cause.json`](out/awk-sed-root-cause.json), [`awk-sed-gnused-ab.json`](out/awk-sed-gnused-ab.json)
+
+Scripts: `scripts/pack-chain.mjs`, `pack-aot.mjs`, `parse-hot.mjs`, `dump-jq-corpus.mjs`, `ab-jq-aot.mjs`, `parse-kwemu.mjs`.
+
+Large wasm is **not** committed (sha256 only):
+
+| artifact | bytes | sha256 |
+|---|---:|---|
+| chained `jq-aot.wasm` | 418780 | `eccf78d02d73cb58afbb7165edeca8babaa7ada816886989d64c94239b47b942` |
+| unchained `jq-aot.wasm` | 392292 | `ccd3b2bec127dfd2e4ec6a47dda10fbc6a40e085104bf95b4c5588029aea132d` |
+| AOT catalog (`aot_catalog.bin`) | 5304 | `ab2ca224ab2bb3e05f959d17d9b3118ec5c17609b7a5d08332c202c5bf404ebe` |
+| measurement kernel `unkernel-aot.wasm` (not a ship pin) | — | `e39e972687d9e94245b79af18af259ceab7ba3cf3b452f495a86e213034bc848` |
 
 ## Caveats
 

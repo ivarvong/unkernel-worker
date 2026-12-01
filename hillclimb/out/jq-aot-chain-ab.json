@@ -1,0 +1,358 @@
+{
+  "label": "local",
+  "repeats": 3,
+  "sides": {
+    "interp": {
+      "aot": false,
+      "benches": {
+        "jq_ident_1mb": [
+          {
+            "ms": 3575,
+            "code": 0,
+            "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+            "insns": 577080997,
+            "mips": 161.4,
+            "aot": {
+              "fills": 40313,
+              "fill_hits": 29249,
+              "lookups": 0,
+              "hits": 0,
+              "insns": 0,
+              "handbacks": 0,
+              "invalidations": 0,
+              "misses": 0
+            }
+          },
+          {
+            "ms": 3331,
+            "code": 0,
+            "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+            "insns": 578125601,
+            "mips": 173.6,
+            "aot": {
+              "fills": 40098,
+              "fill_hits": 29136,
+              "lookups": 0,
+              "hits": 0,
+              "insns": 0,
+              "handbacks": 0,
+              "invalidations": 0,
+              "misses": 0
+            }
+          },
+          {
+            "ms": 3407,
+            "code": 0,
+            "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+            "insns": 577082303,
+            "mips": 169.4,
+            "aot": {
+              "fills": 40141,
+              "fill_hits": 29100,
+              "lookups": 0,
+              "hits": 0,
+              "insns": 0,
+              "handbacks": 0,
+              "invalidations": 0,
+              "misses": 0
+            }
+          }
+        ],
+        "jq_filter_1mb": [
+          {
+            "ms": 2487,
+            "code": 0,
+            "out": "21363",
+            "insns": 430811624,
+            "mips": 173.2,
+            "aot": {
+              "fills": 1139,
+              "fill_hits": 193,
+              "lookups": 0,
+              "hits": 0,
+              "insns": 0,
+              "handbacks": 0,
+              "invalidations": 0,
+              "misses": 0
+            }
+          },
+          {
+            "ms": 2540,
+            "code": 0,
+            "out": "21363",
+            "insns": 431858124,
+            "mips": 170,
+            "aot": {
+              "fills": 1064,
+              "fill_hits": 189,
+              "lookups": 0,
+              "hits": 0,
+              "insns": 0,
+              "handbacks": 0,
+              "invalidations": 0,
+              "misses": 0
+            }
+          },
+          {
+            "ms": 2476,
+            "code": 0,
+            "out": "21363",
+            "insns": 430810747,
+            "mips": 174,
+            "aot": {
+              "fills": 1045,
+              "fill_hits": 182,
+              "lookups": 0,
+              "hits": 0,
+              "insns": 0,
+              "handbacks": 0,
+              "invalidations": 0,
+              "misses": 0
+            }
+          }
+        ]
+      },
+      "bootMs": [
+        81,
+        204,
+        188
+      ],
+      "aotHost": {
+        "enabled": false,
+        "instantiated": false,
+        "instantiateMs": 0,
+        "hops": 0
+      }
+    },
+    "aot": {
+      "aot": true,
+      "benches": {
+        "jq_ident_1mb": [
+          {
+            "ms": 3676,
+            "code": 0,
+            "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+            "insns": 577084697,
+            "mips": 157,
+            "aot": {
+              "fills": 36199,
+              "fill_hits": 24819,
+              "lookups": 7296377,
+              "hits": 4388254,
+              "insns": 559923775,
+              "handbacks": 1209062,
+              "invalidations": 0,
+              "misses": 3800334
+            }
+          },
+          {
+            "ms": 3538,
+            "code": 0,
+            "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+            "insns": 578128358,
+            "mips": 163.4,
+            "aot": {
+              "fills": 35857,
+              "fill_hits": 24591,
+              "lookups": 7343739,
+              "hits": 4411934,
+              "insns": 560848280,
+              "handbacks": 1209009,
+              "invalidations": 0,
+              "misses": 3823910
+            }
+          },
+          {
+            "ms": 3529,
+            "code": 0,
+            "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+            "insns": 578129842,
+            "mips": 163.8,
+            "aot": {
+              "fills": 36428,
+              "fill_hits": 25058,
+              "lookups": 7344600,
+              "hits": 4412422,
+              "insns": 560848437,
+              "handbacks": 1209171,
+              "invalidations": 0,
+              "misses": 3824436
+            }
+          }
+        ],
+        "jq_filter_1mb": [
+          {
+            "ms": 2671,
+            "code": 0,
+            "out": "21363",
+            "insns": 430811285,
+            "mips": 161.3,
+            "aot": {
+              "fills": 1055,
+              "fill_hits": 161,
+              "lookups": 7748839,
+              "hits": 4521732,
+              "insns": 413069671,
+              "handbacks": 1184487,
+              "invalidations": 0,
+              "misses": 3981961
+            }
+          },
+          {
+            "ms": 2727,
+            "code": 0,
+            "out": "21363",
+            "insns": 430810992,
+            "mips": 158,
+            "aot": {
+              "fills": 1131,
+              "fill_hits": 195,
+              "lookups": 7748881,
+              "hits": 4521783,
+              "insns": 413072005,
+              "handbacks": 1184541,
+              "invalidations": 0,
+              "misses": 3982036
+            }
+          },
+          {
+            "ms": 2662,
+            "code": 0,
+            "out": "21363",
+            "insns": 431856320,
+            "mips": 162.2,
+            "aot": {
+              "fills": 1086,
+              "fill_hits": 191,
+              "lookups": 7796458,
+              "hits": 4545565,
+              "insns": 413996775,
+              "handbacks": 1184548,
+              "invalidations": 0,
+              "misses": 4005834
+            }
+          }
+        ]
+      },
+      "bootMs": [
+        191,
+        216,
+        259
+      ],
+      "aotHost": {
+        "enabled": true,
+        "instantiated": true,
+        "instantiateMs": 0,
+        "hops": 0
+      }
+    }
+  },
+  "table": {
+    "jq_ident_1mb": {
+      "interp_ms": [
+        3575,
+        3331,
+        3407
+      ],
+      "aot_ms": [
+        3676,
+        3538,
+        3529
+      ],
+      "interp_med": 3407,
+      "aot_med": 3538,
+      "speedup": 0.963,
+      "identity_ok": true,
+      "identity": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+      "aot_stats_med": {
+        "fills": 35857,
+        "fill_hits": 24591,
+        "lookups": 7343739,
+        "hits": 4411934,
+        "insns": 560848280,
+        "handbacks": 1209009,
+        "invalidations": 0,
+        "misses": 3823910
+      },
+      "hit_rate": 0.5357,
+      "aot_insn_frac": 0.9719,
+      "insns_per_enter": 127.12,
+      "handback_rate": 0.274,
+      "hops": 0,
+      "enters": 4411934,
+      "insns": {
+        "interp": [
+          577080997,
+          578125601,
+          577082303
+        ],
+        "aot": [
+          577084697,
+          578128358,
+          578129842
+        ]
+      }
+    },
+    "jq_filter_1mb": {
+      "interp_ms": [
+        2487,
+        2540,
+        2476
+      ],
+      "aot_ms": [
+        2671,
+        2727,
+        2662
+      ],
+      "interp_med": 2487,
+      "aot_med": 2671,
+      "speedup": 0.931,
+      "identity_ok": true,
+      "identity": "21363",
+      "aot_stats_med": {
+        "fills": 1131,
+        "fill_hits": 195,
+        "lookups": 7748881,
+        "hits": 4521783,
+        "insns": 413072005,
+        "handbacks": 1184541,
+        "invalidations": 0,
+        "misses": 3982036
+      },
+      "hit_rate": 0.5317,
+      "aot_insn_frac": 0.9588,
+      "insns_per_enter": 91.35,
+      "handback_rate": 0.262,
+      "hops": 0,
+      "enters": 4521783,
+      "insns": {
+        "interp": [
+          430811624,
+          431858124,
+          430810747
+        ],
+        "aot": [
+          430811285,
+          430810992,
+          431856320
+        ]
+      }
+    }
+  },
+  "ok": true,
+  "reasons": [],
+  "bootMs": {
+    "interp": [
+      81,
+      204,
+      188
+    ],
+    "aot": [
+      191,
+      216,
+      259
+    ],
+    "interp_med": 188,
+    "aot_med": 216
+  }
+}

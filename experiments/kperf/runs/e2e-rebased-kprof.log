@@ -1,0 +1,17 @@
+dev server on 127.0.0.1:63302 after 2 s (state in $S/e2e-tmp/unkernel-e2e.GoGurA, removed at exit)
+PASS  auth              0.1s  page 200, 4x401, health {"ok":true}
+PASS  run+sync          1.1s  uname ok, synced:true saves 8, boot 710 ms
+PASS  net               3.0s  apk add jq ok (2251 ms); example.com http rc=1 https rc=1
+PASS  node             17.7s  apk nodejs: 2 (16905 ms)
+PASS  reset             4.9s  simulated reset on save 2 -> replays 1, rc 0, synced:true, saves 27
+PASS  clock            57.9s  96 MiB: guest 14.2 s / wall 14.2 s = 1.00; 64 MiB: guest 15.8 s / wall 15.9 s = 1.00; 64 MiB swap: guest 22.5 s / wall 22.5 s = 1.00
+PASS  swap/run         27.4s  swapfile on, HOG_OK 128MB pswpout 59770 zswpout 8390 (25684 ms); 64 MiB, isolate d9ec24a3 ["run:a26310b6:64"]
+PASS  job              33.5s  rc 0, counted 120000, 5 hops, 4 restores
+PASS  swap/job         39.6s  swapfile on, HOG_OK 128MB pswpout 64228 zswpout 12296, 4 restores, one swap entry after
+PASS  http              3.9s  401 without token, GET 200 (first, with boot: 770 ms), POST echo 200 (13 ms), prefix stripped + X-Forwarded-* ok, no token in the guest, view-key cookie 200
+PASS  isolate          12.6s  isolate d9ec24a3: 1 kernel(s), 96 MiB after admission; evicted ["web:62637180:96","web:ef6c15b7:96"]; run got 96 MiB; cross-object pulses 2
+PASS  terminal          2.1s  echo hi -> hi; swapfile on
+PASS  ci                0.0s  p-mx2i2g0t-fwaa pass {"pass":3} in 176 s from its start; 3 logs; page 200 with key, 401 without
+PASS  prof              1.2s  158 samples, svg + folded (134 lines), 4x401, view-key cookie 200, other vm 401, not running 404
+PASS  total           205.0s  0 failed
+e2e: PASS in 207 s

@@ -17,9 +17,9 @@ const cmds = [
 	"grep -q '/community$' /etc/apk/repositories || echo https://dl-cdn.alpinelinux.org/alpine/v3.24/community | sudo tee -a /etc/apk/repositories",
 	"sudo apk update 2>&1 | tail -10",
 	"sudo apk add --no-cache gcc musl-dev jq 2>&1",
-	"sudo apk add --no-cache coreutils gawk 2>&1",
+	"sudo apk add --no-cache coreutils gawk sed 2>&1",
 	"sudo apk add --no-cache tcc 2>&1 || sudo apk add --no-cache tinycc 2>&1 || echo 'NO_TCC'",
-	"echo TOOLS; command -v tcc || command -v tinycc || echo no-tcc; command -v gcc; gcc --version | head -1; jq --version; command -v gawk && gawk --version | head -1; command -v sha256sum",
+	"echo TOOLS; command -v tcc || command -v tinycc || echo no-tcc; command -v gcc; gcc --version | head -1; jq --version; command -v gawk && gawk --version | head -1; sed --version 2>&1 | head -1; command -v sha256sum",
 	"sudo mkdir -p /data/hillclimb /tmp/hc-chunks && sudo chown -R $(id -u):$(id -g) /data/hillclimb /tmp/hc-chunks && rm -rf /tmp/hc-chunks/* /data/hillclimb/workloads.tgz",
 ];
 chunks.forEach((c, i) => {

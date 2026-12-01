@@ -1,0 +1,41 @@
+samples 43205 over 40.8 s
+ 83.06% kw_run
+  4.63% (program)
+  1.22% (garbage collector)
+  0.88% .La64.tier.Blocks.validate
+  0.73% now
+  0.57% .La64.decode.exec
+  0.47% fnAt
+  0.44% exec
+  0.44% flameSvg
+  0.41% #sample
+  0.39% folded
+  0.25% .La64.opexec.execGeneric
+  0.21% foldedText
+  0.18% readElfSymbols
+  0.18% setTimeout
+  0.17% .Lemu.kwemu.Cpu.translate
+  0.16% drain
+  0.15% (idle)
+  0.14% toArray
+  0.14% (dev-entry.js:16178)
+  0.13% .La64.excl.loadAtomic
+  0.12% #room
+  0.11% b642
+  0.11% kw_set_pgd
+  0.09% symbolAt
+  0.09% feed
+  0.09% read
+  0.09% wasm-to-js
+  0.09% RegExp: ^(.*)\+0x([0-9a-f]+)(\??)$
+  0.09% .La64.common.decodeBitMasks
+  0.09% _copy_to_iter
+  0.07% enqueue
+  0.06% open
+  0.06% user_mode_loop
+  0.06% #copy
+  0.06% set kv
+  0.06% do_pte_missing
+  0.05% kw_tel_sys_exit
+  0.05% guestNowMs
+  0.05% #pump

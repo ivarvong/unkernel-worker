@@ -1,0 +1,168 @@
+--- a/src/emu/kwemu.zig
++++ b/src/emu/kwemu.zig
+@@ -894,10 +894,22 @@
+         // ops, or with new contents): it goes on counting towards the
+         // compile threshold.
+         const heat: u32 = if (jc.enabled and b.pc == pc and b.host == host and b.jx.st < jc.compiled) b.jx.st else jc.never;
++        // Without a JIT host (workerd) the tenured ring holds no compiled code: it keeps blocks that came back
++        // after a nursery reset discarded their ops instead (a second use means hot), so they survive the next
++        // reset (kperf: 62% of decodes were such re-decodes).
++        const again = !(jc.enabled and jc.table_ok) and b.pc == pc and b.host == host and b.op == op_gone;
+         if (stats_on) a64_tier.axDecode(self, b, pc, host);
+         if (stats_on and heat == jc.never) a64_tier.axLost(self, b, false);
+         if (jc.enabled) jc.drop(self, b); // its code belongs to the old contents
+         D.decode(self, b, pc, host);
++        if (again) {
++            // The nursery copy is dead once the block lives in the ring (nothing else refers to it): give the
++            // slots back, so a returning block costs no nursery space and the nursery fills more slowly.
++            const at = b.op;
++            if (self.tenuredWorn()) self.resetTenured();
++            self.tenure(b, D.slots(b));
++            if (b.op != at and at + D.slots(b) == self.priv.ops_used) self.priv.ops_used = at;
++        }
+         b.tgen = gen;
+         b.jx = if (jc.enabled) jc.newBlock(self) else .{};
+         if (jc.enabled and heat != jc.never) b.jx.st = heat;
+@@ -951,8 +963,19 @@
+     cpu.flushAll();
+     cpu.resetCache();
+     if (jc.enabled) jc.init(cpu);
++    arenaSplit(cpu);
+ }
+ 
++/// Without a JIT host the ring keeps blocks that came back after a reset (lookupSlow): give it more of the arena.
++fn arenaSplit(cpu: *Cpu) void {
++    const ring: u64 = if (jc.enabled and jc.table_ok) ten_default else nojit_ring;
++    if (cpu.priv.ten_mask + 1 == ring) return;
++    cpu.priv.nursery = nops - ring;
++    cpu.priv.ten_mask = ring - 1;
++    cpu.resetCache();
++}
++const nojit_ring: u64 = 256 * 1024;
++
+ pub fn setPgd(cpu: *Cpu, pgd: u64) void {
+     cpu.pgd = pgd;
+     cpu.flushAll();
+@@ -969,6 +992,7 @@
+ pub fn hostReset(cpu: *Cpu) void {
+     if (jc.enabled) jc.forgetHost(cpu);
+     cpu.resetCache();
++    arenaSplit(cpu);
+ }
+ 
+ /// -Dkwemu-stats with the JIT only (not part of the ABI): the struct kw_cpu
+--- a/src/a64/tier.zig
++++ b/src/a64/tier.zig
+@@ -41,6 +41,11 @@
+ pub const Blocks = struct {
+     /// Ops, a trailing goto, and the raw words (4 per slot).
+     pub const max_slots = max_block + 1 + max_block / 4;
++
++    /// Arena slots of a decoded block: its ops, then its raw words.
++    pub inline fn slots(b: *const Block) u32 {
++        return b.n + (@as(u32, b.ninsn) + 3) / 4;
++    }
+     pub const LookupError = core.Error || error{Misaligned};
+ 
+     pub inline fn check(pc: u64) LookupError!void {
+--- a/src/a64/run.zig
++++ b/src/a64/run.zig
+@@ -148,6 +148,7 @@
+     @export(&kw_tel_enable, .{ .name = "kw_tel_enable" });
+     @export(&kw_tel_stack, .{ .name = "kw_tel_stack" });
+     if (kwemu.stats_on) @export(&kw_debug_stats, .{ .name = "kw_debug_stats" });
++    if (kwemu.stats_on) @export(&kw_debug_stats_ptr, .{ .name = "kw_debug_stats_ptr" });
+     if (kwemu.stats_on and @import("../emu/jitcore.zig").enabled)
+         @export(&kwemu.kw_debug_cpu_of_jit_buf, .{ .name = "kw_debug_cpu_of_jit_buf" });
+ }
+@@ -182,6 +183,13 @@
+     for (0..n) |i| dst[i] = src[i];
+ }
+ 
++/// -Dkwemu-stats (kperf): where the counters live, so a host without a JIT
++/// (workerd) can read them in place; the core counters are brought up to date first.
++fn kw_debug_stats_ptr(cpu: *Cpu) callconv(.c) usize {
++    @import("tier.zig").axCore(cpu);
++    return @intFromPtr(&cpu.priv.stats);
++}
++
+ fn kw_cpu_init(cpu: *Cpu) callconv(.c) void {
+     cpuInit(cpu);
+ }
+--- a/src/a64/tier_tests.zig
++++ b/src/a64/tier_tests.zig
+@@ -467,6 +467,74 @@
+     try expectEv(&m, mach.EV_SYSCALL, m.run(1 << 40));
+     try t.expectEqual(@as(u64, 40 * n), m.regs.x[0]);
+     try t.expect(m.cpu.priv.ops_used < 41 * n);
++}
++
++test "a64 tier: without a JIT host, a block that returns after a nursery reset lives in the tenured ring and still sees stores into its code" {
++    if (jc.enabled and jc.table_ok) return error.SkipZigTest;
++    var m = try Machine.initSize(t.allocator, 16 << 20);
++    defer m.deinit();
++    // A small arena: a nursery of 600 slots (the filler below needs ~2100), a ring of 8192 (room for all of it).
++    m.cpu.priv.nursery = 600;
++    m.cpu.priv.ten_mask = 8191;
++    m.cpu.resetCache();
++    // f (its own RWX page): add x0, x0, #1; ret. The driver pages call it and stop.
++    const f: u64 = 0x200000;
++    m.map(f, m.frame(), R | W | X);
++    const fw = [_]u32{ A.addi(0, 0, 1), A.ret };
++    @memcpy(m.at(f)[0 .. fw.len * 4], std.mem.sliceAsBytes(&fw));
++    m.code(0x300000, &.{A.svc}); // f returns here
++    // Filler: 40 pages of 40 adds of x1 chained by branches, then svc: more than the nursery holds.
++    const n = 40;
++    var words: [41]u32 = undefined;
++    for (0..40) |i| words[i] = A.addi(1, 1, 1);
++    words[40] = A.b(@intCast((4096 - 160) / 4));
++    for (0..n) |pg| m.code(0x100000 + pg * 4096, &words);
++    m.code(0x100000 + n * 4096, &.{A.svc});
++    const callF = struct {
++        fn go(mm: *Machine, fa: u64) !void {
++            mm.regs.pc = fa;
++            mm.regs.x[30] = 0x300000;
++            try expectEv(mm, mach.EV_SYSCALL, mm.run(1000));
++        }
++    }.go;
++    const filler = struct {
++        fn go(mm: *Machine) !void {
++            mm.regs.pc = 0x100000;
++            try expectEv(mm, mach.EV_SYSCALL, mm.run(1 << 30));
++        }
++    }.go;
++    const blockOf = struct {
++        fn find(mm: *Machine, pc: u64) ?*kwemu.Block {
++            for (&mm.cpu.priv.blocks) |*b| if (b.pc == pc) return b;
++            return null;
++        }
++    }.find;
++    try callF(&m, f); // first use: decoded into the nursery
++    try filler(&m); // resets the nursery: f's ops are discarded
++    try callF(&m, f); // second use: decoded again, into the ring
++    try t.expectEqual(@as(u64, 2), m.regs.x[0]);
++    const b = blockOf(&m, f).?;
++    try t.expect(b.op != kwemu.op_gone and b.op >= m.cpu.priv.nursery);
++    const op = b.op;
++    try filler(&m); // another reset: f stays in the ring
++    try callF(&m, f);
++    try t.expectEqual(@as(u64, 3), m.regs.x[0]);
++    try t.expectEqual(op, blockOf(&m, f).?.op);
++    try t.expect(m.cpu.priv.ops_used < m.cpu.priv.nursery);
++    // A guest store rewrites f's add to add #5 (from a page that is not f's): f must run the new code.
++    m.code(0x400000, &.{ A.movz(19, 0x20, 1), A.movz(2, @truncate(A.addi(0, 0, 5) & 0xffff), 0), A.movk(2, @truncate(A.addi(0, 0, 5) >> 16), 1), A.strw(2, 19, 0), A.svc });
++    m.regs.pc = 0x400000;
++    try expectEv(&m, mach.EV_SYSCALL, m.run(1000));
++    try callF(&m, f);
++    try t.expectEqual(@as(u64, 8), m.regs.x[0]);
++    // A rewrite by the kernel (no store through the guest) made visible by a flush: the same.
++    const fw2 = [_]u32{ A.addi(0, 0, 7), A.ret };
++    @memcpy(m.at(f)[0 .. fw2.len * 4], std.mem.sliceAsBytes(&fw2));
++    m.cpu.flushAll();
++    try callF(&m, f);
++    try t.expectEqual(@as(u64, 15), m.regs.x[0]);
++    // And the filler's own total is still right after all the resets.
++    try t.expectEqual(@as(u64, 2 * 40 * n), m.regs.x[1]);
+ }
+ 
+ // ---- randomized block fuzz -------------------------------------------------------

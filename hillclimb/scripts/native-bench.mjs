@@ -69,11 +69,15 @@ if (tools.tcc) {
 
 results.benches.targz = repeatsOf(`rm -rf ${work}/untar ${work}/tree.tar.gz && mkdir -p ${work}/untar && tar czf ${work}/tree.tar.gz tree && tar xzf ${work}/tree.tar.gz -C ${work}/untar && test -d ${work}/untar/tree`, { cwd: WORKLOADS });
 
-const awkBin = tools.gawk || tools.awk;
-results.benches.shell_awk_sed = repeatsOf(`${awkBin} -f count.awk access.log | wc -l >/tmp/hc-awk.out && sed -f fix.sed access.log | ${awkBin} -f count.awk | wc -l >>/tmp/hc-awk.out && cat /tmp/hc-awk.out`, { cwd: WORKLOADS });
-if (tools.awk && tools.gawk && tools.awk !== tools.gawk) {
-	results.benches.shell_busybox_or_mawk = repeatsOf(`awk -f count.awk access.log | wc -l`, { cwd: WORKLOADS });
-}
+// Record mawk and gawk separately. A single "awk" fallback hid a 2× native
+// baseline gap (mawk 23 ms vs gawk 50 ms on this 2.1 MiB log) and made the
+// guest (which uses gawk once it is installed, plus busybox sed unless GNU
+// sed is apk-added) look ~470× slower than it is.
+const pipeline = (awk) => `${awk} -f count.awk access.log | wc -l >/tmp/hc-awk.out && sed -f fix.sed access.log | ${awk} -f count.awk | wc -l >>/tmp/hc-awk.out && cat /tmp/hc-awk.out`;
+if (tools.gawk) results.benches.shell_gawk_sed = repeatsOf(pipeline(tools.gawk), { cwd: WORKLOADS });
+if (tools.awk && tools.awk !== tools.gawk) results.benches.shell_awk_sed = repeatsOf(pipeline(tools.awk), { cwd: WORKLOADS });
+else if (tools.gawk) results.benches.shell_awk_sed = { ...results.benches.shell_gawk_sed };
+else if (tools.awk) results.benches.shell_awk_sed = repeatsOf(pipeline(tools.awk), { cwd: WORKLOADS });
 
 if (tools.jq) {
 	for (const name of ["1kb", "100kb", "1mb"]) {

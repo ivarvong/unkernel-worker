@@ -1,0 +1,925 @@
+{
+ "grid": {
+  "workload": "seqwrite",
+  "golden": "mpl-8befb5c-v3s",
+  "instances": [
+   1,
+   2,
+   3,
+   5
+  ],
+  "params": {
+   "mib": 3000
+  },
+  "seed": 1,
+  "points": [
+   {
+    "id": "c64",
+    "disk": {
+     "layout": "c64"
+    }
+   },
+   {
+    "id": "c256",
+    "disk": {
+     "layout": "c256"
+    }
+   },
+   {
+    "id": "c1024",
+    "disk": {
+     "layout": "c1024"
+    }
+   },
+   {
+    "id": "c4096",
+    "disk": {
+     "layout": "c4096"
+    }
+   },
+   {
+    "id": "log",
+    "disk": {
+     "layout": "log"
+    }
+   },
+   {
+    "id": "log4",
+    "disk": {
+     "layout": "log4"
+    }
+   }
+  ],
+  "name": "seqwrite"
+ },
+ "runId": "26m0ff",
+ "startedAt": "2026-11-29T18:37:44.237Z",
+ "wallS": 5.09,
+ "local": true,
+ "rows": [
+  {
+   "point": "c256",
+   "pass": "cold",
+   "layout": "c256",
+   "wall_s": 2,
+   "busy_s": 1,
+   "rows_written": 106,
+   "rows_prepare": 53,
+   "rows_read": 126,
+   "golden_gets": 0,
+   "golden_mb": 0,
+   "stored_mb": 3.1,
+   "usd": 0.0001,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 684,
+   "rss_delta_mb": 0,
+   "host_over_guest_mb": -96,
+   "host_disk_peak_mb": 15.2,
+   "sync_p50_ms": 2,
+   "sync_p99_ms": 25,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "c64",
+   "pass": "cold",
+   "layout": "c64",
+   "wall_s": 3,
+   "busy_s": 3,
+   "rows_written": 120,
+   "rows_prepare": 53,
+   "rows_read": 166,
+   "golden_gets": 0,
+   "golden_mb": 0,
+   "stored_mb": 0.9,
+   "usd": 0.0001,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 509,
+   "rss_delta_mb": 29,
+   "host_over_guest_mb": -67,
+   "host_disk_peak_mb": 13.7,
+   "sync_p50_ms": 1,
+   "sync_p99_ms": 11,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log",
+   "pass": "cold",
+   "layout": "log",
+   "wall_s": 1,
+   "busy_s": 1,
+   "rows_written": 71,
+   "rows_prepare": 53,
+   "rows_read": 46,
+   "golden_gets": 0,
+   "golden_mb": 0,
+   "stored_mb": 0.2,
+   "usd": 0.0001,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 612,
+   "rss_delta_mb": 1,
+   "host_over_guest_mb": -95,
+   "host_disk_peak_mb": 12.9,
+   "sync_p50_ms": 0,
+   "sync_p99_ms": 1,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "c4096",
+   "pass": "cold",
+   "layout": "c4096",
+   "wall_s": 3,
+   "busy_s": 3,
+   "rows_written": 96,
+   "rows_prepare": 53,
+   "rows_read": 110,
+   "golden_gets": 0,
+   "golden_mb": 0,
+   "stored_mb": 26.5,
+   "usd": 0.0001,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 656,
+   "rss_delta_mb": 6,
+   "host_over_guest_mb": -90,
+   "host_disk_peak_mb": 17.2,
+   "sync_p50_ms": 12,
+   "sync_p99_ms": 36,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "c1024",
+   "pass": "cold",
+   "layout": "c1024",
+   "wall_s": 4,
+   "busy_s": 4,
+   "rows_written": 99,
+   "rows_prepare": 53,
+   "rows_read": 117,
+   "golden_gets": 0,
+   "golden_mb": 0,
+   "stored_mb": 8.7,
+   "usd": 0.0001,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 673,
+   "rss_delta_mb": 25,
+   "host_over_guest_mb": -71,
+   "host_disk_peak_mb": 16.9,
+   "sync_p50_ms": 5,
+   "sync_p99_ms": 35,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log4",
+   "pass": "cold",
+   "layout": "log4",
+   "wall_s": 2,
+   "busy_s": 1,
+   "rows_written": 71,
+   "rows_prepare": 53,
+   "rows_read": 46,
+   "golden_gets": 0,
+   "golden_mb": 0,
+   "stored_mb": 0.2,
+   "usd": 0.0001,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 510,
+   "rss_delta_mb": 2,
+   "host_over_guest_mb": -94,
+   "host_disk_peak_mb": 12.9,
+   "sync_p50_ms": 0,
+   "sync_p99_ms": 1,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  }
+ ],
+ "points": [
+  {
+   "pt": {
+    "id": "c256",
+    "disk": {
+     "layout": "c256"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 1517,
+      "results": [
+       {
+        "name": "seqwrite-3000",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 1434,
+        "busyMs": 1426,
+        "rows": 53,
+        "reads": 126,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 8,
+          "p50": 2,
+          "p99": 25,
+          "max": 25
+         }
+        ],
+        "host": 15159296,
+        "golden": {
+         "fetches": 5312,
+         "chunks": 48724,
+         "bytes": 3901202432,
+         "ms": 30350,
+         "maxMs": 205,
+         "hits": 8547,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12300288,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 7,
+          "chunks": 8,
+          "rows": 22,
+          "blocks": 39,
+          "maxSaveRows": 9,
+          "syncMs": 41,
+          "maxSyncMs": 25,
+          "journaled": 22,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 12,
+          "reads": 17,
+          "rowReads": 0,
+          "legacyReads": 0,
+          "goldenReads": 12,
+          "zeroReads": 0,
+          "cacheHits": 17,
+          "peakBytes": 4562944,
+          "segs": 0,
+          "logEntries": 0
+         }
+        ],
+        "tail": "seqwrite 3000 MiB in 0 s\n/dev/wdb                  3.9G    754.4M      3.2G  19% /data\n/bin/sh: can't create /data/big: Permission denied\nrm: can't remove '/data/big': No such file or directory",
+        "config": {
+         "layout": "c256",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 0,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-seqwrite-c256-26m0ff-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 6
+       }
+      ],
+      "stored": 3072000,
+      "info": [
+       {
+        "databaseSize": 3072000,
+        "blocks": 0,
+        "chunkRows": 12,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c64",
+    "disk": {
+     "layout": "c64"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 2653,
+      "results": [
+       {
+        "name": "seqwrite-3000",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 2536,
+        "busyMs": 2527,
+        "rows": 67,
+        "reads": 166,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 7,
+          "p50": 1,
+          "p99": 11,
+          "max": 11
+         }
+        ],
+        "host": 13692928,
+        "golden": {
+         "fetches": 851,
+         "chunks": 4127,
+         "bytes": 1057374208,
+         "ms": 16265,
+         "maxMs": 2157,
+         "hits": 1158,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12365824,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 28,
+          "blocks": 39,
+          "maxSaveRows": 12,
+          "syncMs": 18,
+          "maxSyncMs": 11,
+          "journaled": 28,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 16,
+          "reads": 17,
+          "rowReads": 0,
+          "legacyReads": 0,
+          "goldenReads": 18,
+          "zeroReads": 0,
+          "cacheHits": 19,
+          "peakBytes": 1323008,
+          "segs": 0,
+          "logEntries": 0
+         }
+        ],
+        "tail": "seqwrite 3000 MiB in 0 s\n/dev/wdb                  3.9G    754.4M      3.2G  19% /data\n/bin/sh: can't create /data/big: Permission denied\nrm: can't remove '/data/big': No such file or directory",
+        "config": {
+         "layout": "c64",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 0,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-seqwrite-c64-26m0ff-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 6
+       }
+      ],
+      "stored": 876544,
+      "info": [
+       {
+        "databaseSize": 876544,
+        "blocks": 0,
+        "chunkRows": 16,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log",
+    "disk": {
+     "layout": "log"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 1125,
+      "results": [
+       {
+        "name": "seqwrite-3000",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 1092,
+        "busyMs": 1080,
+        "rows": 18,
+        "reads": 46,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 7,
+          "p50": 0,
+          "p99": 1,
+          "max": 1
+         }
+        ],
+        "host": 12939264,
+        "golden": {
+         "fetches": 5319,
+         "chunks": 48731,
+         "bytes": 3907629056,
+         "ms": 30380,
+         "maxMs": 205,
+         "hits": 8557,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12488704,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 7,
+          "blocks": 39,
+          "maxSaveRows": 1,
+          "syncMs": 2,
+          "maxSyncMs": 1,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 17,
+          "rowReads": 3,
+          "legacyReads": 0,
+          "goldenReads": 17,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 53248,
+          "segs": 7,
+          "logEntries": 39
+         }
+        ],
+        "tail": "seqwrite 3000 MiB in 0 s\n/dev/wdb                  3.9G    754.4M      3.2G  19% /data\n/bin/sh: can't create /data/big: Permission denied\nrm: can't remove '/data/big': No such file or directory",
+        "config": {
+         "layout": "log",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 0,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 0,
+         "freed": 0,
+         "segs": 0,
+         "rows": 0
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-seqwrite-log-26m0ff-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 4
+       }
+      ],
+      "stored": 229376,
+      "info": [
+       {
+        "databaseSize": 229376,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 7,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c4096",
+    "disk": {
+     "layout": "c4096"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 2771,
+      "results": [
+       {
+        "name": "seqwrite-3000",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 2722,
+        "busyMs": 2713,
+        "rows": 43,
+        "reads": 110,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 18,
+          "p50": 12,
+          "p99": 36,
+          "max": 36
+         }
+        ],
+        "host": 17207296,
+        "golden": {
+         "fetches": 3418,
+         "chunks": 6682,
+         "bytes": 4636917760,
+         "ms": 12562,
+         "maxMs": 186,
+         "hits": 5669,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12582912,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 7,
+          "chunks": 18,
+          "rows": 18,
+          "blocks": 39,
+          "maxSaveRows": 6,
+          "syncMs": 263,
+          "maxSyncMs": 36,
+          "journaled": 18,
+          "rmwRows": 8,
+          "rmwLegacy": 0,
+          "rmwGolden": 9,
+          "reads": 17,
+          "rowReads": 5,
+          "legacyReads": 0,
+          "goldenReads": 8,
+          "zeroReads": 0,
+          "cacheHits": 5,
+          "peakBytes": 8388608,
+          "segs": 0,
+          "logEntries": 0
+         }
+        ],
+        "tail": "seqwrite 3000 MiB in 0 s\n/dev/wdb                  3.9G    754.4M      3.2G  19% /data\n/bin/sh: can't create /data/big: Permission denied\nrm: can't remove '/data/big': No such file or directory",
+        "config": {
+         "layout": "c4096",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 0,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-seqwrite-c4096-26m0ff-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 6
+       }
+      ],
+      "stored": 26505216,
+      "info": [
+       {
+        "databaseSize": 26505216,
+        "blocks": 0,
+        "chunkRows": 9,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c1024",
+    "disk": {
+     "layout": "c1024"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 3787,
+      "results": [
+       {
+        "name": "seqwrite-3000",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 3719,
+        "busyMs": 3709,
+        "rows": 46,
+        "reads": 117,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 12,
+          "p50": 5,
+          "p99": 35,
+          "max": 35
+         }
+        ],
+        "host": 16924672,
+        "golden": {
+         "fetches": 738,
+         "chunks": 1402,
+         "bytes": 1394565120,
+         "ms": 15584,
+         "maxMs": 1859,
+         "hits": 1149,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12423168,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 7,
+          "chunks": 12,
+          "rows": 19,
+          "blocks": 39,
+          "maxSaveRows": 7,
+          "syncMs": 111,
+          "maxSyncMs": 35,
+          "journaled": 19,
+          "rmwRows": 4,
+          "rmwLegacy": 0,
+          "rmwGolden": 10,
+          "reads": 17,
+          "rowReads": 3,
+          "legacyReads": 0,
+          "goldenReads": 9,
+          "zeroReads": 0,
+          "cacheHits": 10,
+          "peakBytes": 6193152,
+          "segs": 0,
+          "logEntries": 0
+         }
+        ],
+        "tail": "seqwrite 3000 MiB in 0 s\n/dev/wdb                  3.9G    754.4M      3.2G  19% /data\n/bin/sh: can't create /data/big: Permission denied\nrm: can't remove '/data/big': No such file or directory",
+        "config": {
+         "layout": "c1024",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 0,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-seqwrite-c1024-26m0ff-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 5
+       }
+      ],
+      "stored": 8699904,
+      "info": [
+       {
+        "databaseSize": 8699904,
+        "blocks": 0,
+        "chunkRows": 10,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log4",
+    "disk": {
+     "layout": "log4"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 1502,
+      "results": [
+       {
+        "name": "seqwrite-3000",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 1454,
+        "busyMs": 1445,
+        "rows": 18,
+        "reads": 46,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 7,
+          "p50": 0,
+          "p99": 1,
+          "max": 1
+         }
+        ],
+        "host": 12877824,
+        "golden": {
+         "fetches": 860,
+         "chunks": 4136,
+         "bytes": 1065562112,
+         "ms": 16288,
+         "maxMs": 2157,
+         "hits": 1166,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12427264,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 7,
+          "chunks": 7,
+          "rows": 7,
+          "blocks": 39,
+          "maxSaveRows": 1,
+          "syncMs": 2,
+          "maxSyncMs": 1,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 17,
+          "rowReads": 3,
+          "legacyReads": 0,
+          "goldenReads": 17,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 53248,
+          "segs": 7,
+          "logEntries": 39
+         }
+        ],
+        "tail": "seqwrite 3000 MiB in 0 s\n/dev/wdb                  3.9G    754.4M      3.2G  19% /data\n/bin/sh: can't create /data/big: Permission denied\nrm: can't remove '/data/big': No such file or directory",
+        "config": {
+         "layout": "log4",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 0,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 0,
+         "freed": 0,
+         "segs": 0,
+         "rows": 0
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-seqwrite-log4-26m0ff-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 12
+       }
+      ],
+      "stored": 229376,
+      "info": [
+       {
+        "databaseSize": 229376,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 7,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  }
+ ]
+}
