@@ -153,6 +153,16 @@ const stages = [
 		must(j.replays >= 1 && res(j, 0).code === 0 && /WROTE/.test(res(j, 0).out) && j.synced === true, `replays ${j.replays} code ${res(j, 0).code}`, brief(j));
 		return `simulated reset on save 2 -> replays ${j.replays}, rc 0, synced:true, saves ${j.disk?.saves}`;
 	}],
+	["reset/data", async () => {
+		// A run that dies after its overwrite of /data/keep was saved (save 12 throws the reset; at save 3 nothing of it was) is replayed on the disk as it was before
+		// it: the replay must read the previous run's /data/keep, not the first attempt's overwrite of it.
+		const sum = "sudo md5sum /data/keep | cut -c1-32";
+		const a = await run(`${tag}-rd`, [`sudo dd if=/dev/urandom of=/data/keep bs=1M count=8 2>/dev/null && sync && ${sum}`], { timeoutSec: 120 });
+		const j = await run(`${tag}-rd`, [`echo BEFORE $(${sum}); test ! -e /data/once || { echo SEEN-BEFORE; exit 1; }; sudo dd if=/dev/urandom of=/data/keep bs=1M count=8 conv=notrunc 2>/dev/null && sync && sudo dd if=/dev/urandom of=/data/once bs=1M count=24 2>/dev/null && sync && echo WROTE`], { timeoutSec: 120, failSaveAt: 12 });
+		const want = res(a, 0).out.trim(), got = res(j, 0).out.match(/^BEFORE (\S+)/m)?.[1];
+		must(/^[0-9a-f]{32}$/.test(want) && got === want && j.replays >= 1 && j.rolledBackBlocks > 0 && /WROTE/.test(res(j, 0).out), `keep ${want} replay read ${got}, replays ${j.replays}, rolled back ${j.rolledBackBlocks}`, brief(j));
+		return `replays ${j.replays}, rolled back ${j.rolledBackBlocks}, replay read the pre-run file`;
+	}],
 	["clock", async () => {
 		// Guest time against host wall time, at 64 and 96 MiB: a CPU loop, then (64 MiB) a swap-heavy hog. The guest's
 		// monotonic clock must neither crawl (timers starve) nor run away (kwtel stepping it); within 0.75-1.33x.

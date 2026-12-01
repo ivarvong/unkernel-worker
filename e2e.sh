@@ -10,7 +10,7 @@
 #   --url U --secrets-file F   run the stages against a deployed Worker at U instead (tokens VM_TOKEN and
 #            RUN_TOKEN read from F, never printed; nothing is started or created locally). E2E_HEADERS='{"h":"v"}'
 #            in the environment adds headers to every request (e.g. an access proxy in front of the Worker)
-#   --only   just these stages: auth run+sync net node reset clock swap/run job swap/job http isolate terminal ci [swap/terminal]
+#   --only   just these stages: auth run+sync net node reset reset/data clock swap/run job swap/job http isolate terminal ci [swap/terminal]
 # Don't edit cf-worker/src or js/ while it runs: cf dev reloads on a change and kills the runs in flight.
 # WRANGLER_REGISTRY_PATH is private to the run: local dev sessions otherwise share one registry
 # (~/Library/Preferences/.wrangler/registry), and another session of a worker named unkernel-dev starting or
