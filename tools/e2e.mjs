@@ -4,7 +4,7 @@
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
 // stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
 // object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
 const RUN = process.env.E2E_RUN_TOKEN ?? "", VMT = process.env.E2E_VM_TOKEN ?? "";
@@ -314,6 +314,36 @@ if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
 	return `${j.samples} samples, svg + folded (${folded} lines), 4x401, view-key cookie 200, other vm 401, not running 404`;
 }]);
 
+if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
+	// Native functions (tools/nativefn): the patched guest git's forced repack of commander.js with the host on
+	// and off. Same pack bytes both ways, stock git's fsck passes, and only the "on" run reaches the host.
+	const root = new URL("..", import.meta.url).pathname, bin = `${root}build/nativefn/git`, mod = `${root}src/nativefn.wasm`;
+	if (!existsSync(bin) || !existsSync(mod) || statSync(mod).size <= 8) return { skip: "not built: run tools/nativefn/build.sh (needs zig 0.16.0)" };
+	const vm = `${tag}-nf`, SHA = "a5a7dc084d4d2b7932e85ca049c5204e50a2c721";
+	const up = await fetch(`${BASE}/run/${vm}/file?path=/home/user/kwgit/git`, { method: "PUT", headers: auth, body: readFileSync(bin) });
+	const uj = await up.json().catch(() => ({}));
+	must(up.ok && uj.code === 0, `upload ${up.status}`, uj);
+	const repack = (on) => `rm -rf ~/r && cp -a ~/orig ~/r && cd ~/r && GIT_EXEC_PATH=/home/user/kwgit GIT_KW_NATIVE=${on} /home/user/kwgit/git -c pack.threads=1 repack -a -d -f --depth=50 --window=10 && sha256sum .git/objects/pack/*.pack | cut -c1-64 && git rev-list --all --objects | wc -l && git fsck --full >/dev/null 2>&1; echo fsck_rc=$?`;
+	const j = await run(vm, [
+		// apk over https fails TLS verification inside the local guest: the stage uses the http mirrors.
+		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && git --version",
+		`cd ~ && rm -rf orig && git clone -q https://github.com/tj/commander.js orig && git -C orig rev-parse HEAD`,
+		repack(1), repack(0),
+	], { memoryMiB: 96, timeoutSec: 900 });
+	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup/clone", brief(j));
+	must(res(j, 1).out.trim().endsWith(SHA), `commander.js HEAD is not ${SHA} (upstream moved?)`, brief(j));
+	const parse = (r) => { const [sha, n, f] = String(r.out ?? "").trim().split("\n").slice(-3); return { code: r.code, sha, n: Number(n), fsck: f, nf: r.nativeFn }; };
+	const on = parse(res(j, 2)), off = parse(res(j, 3));
+	const ctx = { on, off, ...brief(j) };
+	must(on.code === 0 && off.code === 0, "repack rc", ctx);
+	must(on.fsck === "fsck_rc=0" && off.fsck === "fsck_rc=0", "fsck", ctx);
+	must(on.n === 7859 && off.n === 7859, `objects ${on.n}/${off.n}, want 7859`, ctx);
+	must(/^[0-9a-f]{64}$/.test(on.sha) && on.sha === off.sha, "pack sha256 differs between native on and off", ctx);
+	must(on.nf && on.nf.window > 0 && on.nf.sha1 > 0 && on.nf.crc32 > 0, `host counters with native on: ${JSON.stringify(on.nf)}`, ctx);
+	must(!off.nf, `host reached with native off: ${JSON.stringify(off.nf)}`, ctx);
+	return `pack ${on.sha.slice(0, 12)} both ways, 7859 objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms`;
+}]);
+
 let failed = 0;
 const T0 = Date.now();
 const ciRun = !ONLY.length || ONLY.includes("ci") ? ciStart() : undefined;
@@ -323,7 +353,7 @@ for (const [name, fn] of stages) {
 	const t0 = Date.now();
 	let line;
 	const secs = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6);
-	try { const d = await fn(); line = `PASS  ${name.padEnd(14)} ${secs()}s  ${d}`; }
+	try { const d = await fn(); line = d?.skip ? `SKIP  ${name.padEnd(14)} ${secs()}s  ${d.skip}` : `PASS  ${name.padEnd(14)} ${secs()}s  ${d}`; }
 	catch (e) { failed++; line = `FAIL  ${name.padEnd(14)} ${secs()}s  ${String(e.message).slice(0, 300)}`; log(name, e.ctx ?? e.stack); }
 	console.log(line);
 }

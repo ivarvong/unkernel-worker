@@ -19,6 +19,7 @@ import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+import { serveNativeFn, nativeFnStats } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 
@@ -27,6 +28,8 @@ const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
 const EXEC_MAX = 1 << 20;
+/** PUT /run/<vm>/file: largest body, bytes (a static guest git is ~3.7 MB). */
+const UPLOAD_MAX = 32 << 20;
 /**
  * Most bytes of data-disk data in JS memory (CowDisk's blocks, dirty or held by the save in flight, plus
  * the chunk or segment buffers that save is writing) before a write waits for a flush. Sized against the
@@ -360,7 +363,7 @@ export class VM extends DurableObject {
 		egress: () => this.#egress(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => trackFree(vm),
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -563,7 +566,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig> } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -587,7 +590,7 @@ export class VM extends DurableObject {
 		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...(opts.disk ?? {}) });
 		if (opts.disk) { memoryMiB = cfg.memoryMiB; if (cmds.length) cmds = [guestPrelude(cfg) + cmds[0], ...cmds.slice(1)]; }
 		const q0 = this.#acct.reads ?? 0;
-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; }
+		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; }
 	}
 
 	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
@@ -617,7 +620,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg()): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -673,6 +676,7 @@ export class VM extends DurableObject {
 			}) as KernelInstance;
 			vmRef = vm;
 			trackFree(vm);
+			out.nativeFn = serveNativeFn(vm, this.env);
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -685,7 +689,10 @@ export class VM extends DurableObject {
 				// A guest that waits on nothing (a socket that never answers) uses no CPU, so no limit
 				// ends it: give up on the command after timeoutSec of wall time.
 				const left = deadline - Date.now();
-				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}) }), left) : undefined;
+				// `input` (the upload route) is the first command's stdin.
+				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats };
+				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
+				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, k === "srcPeak" ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;
@@ -1822,6 +1829,26 @@ export default {
 		if ((url.pathname === "/" || url.pathname === "/index.html") && req.method === "GET" && req.headers.get("upgrade") !== "websocket") {
 			const assets = (env as Env).ASSETS;
 			if (assets) return assets.fetch(req);
+		}
+		// PUT /run/<vm>/file?path=/abs/path (body = the file's bytes, at most UPLOAD_MAX): write one executable file into
+		// that VM's disk (a /run/ whose first command reads the body on stdin). For guest binaries built on the host
+		// (tools/nativefn/golden.sh). Behind RUN_TOKEN; no server-side fetching; path segments [A-Za-z0-9_.-] only.
+		const up = /^\/run\/([A-Za-z0-9_-]{1,64})\/file$/.exec(url.pathname);
+		if (up) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "PUT") return new Response("PUT only\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const path = url.searchParams.get("path") ?? "", segs = path.split("/").slice(1);
+			if (!path.startsWith("/") || path.length > 200 || !segs.length || !segs.every((g) => /^[A-Za-z0-9_.-]{1,64}$/.test(g) && g !== "." && g !== "..")) return new Response("path: /seg/seg... of [A-Za-z0-9_.-]\n", { status: 400 });
+			if (Number(req.headers.get("content-length") ?? NaN) > UPLOAD_MAX) return new Response(`body over ${UPLOAD_MAX} B\n`, { status: 413 });
+			const bytes = new Uint8Array(await req.arrayBuffer());
+			if (!bytes.length || bytes.length > UPLOAD_MAX) return new Response(`body: 1..${UPLOAD_MAX} B\n`, { status: 413 });
+			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
+			const cmd = `mkdir -p '${dir}' && cat > '${path}.part' && chmod 755 '${path}.part' && mv '${path}.part' '${path}' && sha256sum '${path}'`;
+			const stub = ns.get(ns.idFromName(`run-${up[1]}`));
+			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
+			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
+			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
 		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
