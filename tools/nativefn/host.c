@@ -185,3 +185,16 @@ int kw_sha1_final(struct kw_sha1_state *s, unsigned char out[20])
 }
 
 unsigned long kw_crc32(unsigned long crc, const void *data, unsigned long n) { return crc32(crc, data, n); }
+
+/*
+ * sizeof_delta_index() as the 64-bit guest would report it for the same index: the guest feeds it to
+ * pack.windowMemory accounting, so it must match the guest's own create_delta_index(). The wasm32
+ * struct delta_index is { u32 memsize, src_buf, src_size, hash_mask; ptr hash[] } with 4-byte pointers
+ * and 8-byte index_entry; on aarch64 the header is 32 bytes, pointers 8 and index_entry 16.
+ */
+unsigned long kw_index_memsize64(void *i)
+{
+	const uint32_t *w = i;
+	unsigned long hsize = (unsigned long)w[3] + 1, entries = (w[0] - 16 - 4 * (hsize + 1)) / 8;
+	return 32 + 8 * (hsize + 1) + 16 * entries;
+}

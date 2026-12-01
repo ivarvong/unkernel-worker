@@ -33,7 +33,7 @@ mkdir -p "$H/sha1dc" && cp "$G/diff-delta.c" "$G/delta.h" "$T/git-compat-util.h"
 ZSRC="$Z/adler32.c $Z/crc32.c $Z/deflate.c $Z/trees.c $Z/zutil.c $Z/inflate.c $Z/inftrees.c $Z/inffast.c"
 HSRC="$T/host.c $H/diff-delta.c $H/sha1dc/sha1.c $H/sha1dc/ubc_check.c $ZSRC"
 HDEF="-I$H -I$Z -DSHA1DC_INIT_SAFE_HASH_DEFAULT=0 -w"
-EXPORTS=kw_malloc,kw_free,kw_index,kw_free_index,kw_delta,kw_outsz,kw_deflate,kw_zout,kw_inflate,kw_window,kw_wout,kw_sha1,kw_sha1_init,kw_sha1_final,kw_crc32
+EXPORTS=kw_malloc,kw_free,kw_index,kw_index_memsize64,kw_free_index,kw_delta,kw_outsz,kw_deflate,kw_zout,kw_inflate,kw_window,kw_wout,kw_sha1,kw_sha1_init,kw_sha1_final,kw_crc32
 
 host() {
 	# 18 MiB initial memory, 256 MiB max; the listener's source cache cap (src/nativefn.ts) bounds growth.
@@ -45,21 +45,20 @@ host() {
 
 guest() {
 	local GZ=$B/zlib-a64 S=$B/git-src
-	if [ ! -f "$GZ/libz.a" ]; then
-		rm -rf "$GZ"; cp -R "$Z" "$GZ"
-		(cd "$GZ" && CC="zig cc -target aarch64-linux-musl" AR="zig ar" CFLAGS=-O2 ./configure --static >/dev/null && make -s libz.a)
+	if [ ! -f "$GZ/lib/libz.a" ]; then
+		# zlib's configure picks Darwin's libtool on a Mac; build the static library directly.
+		rm -rf "$GZ"; mkdir -p "$GZ/lib" "$GZ/include" "$GZ/obj"
+		for c in adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil; do
+			zig cc -target aarch64-linux-musl -O2 -c "$Z/$c.c" -o "$GZ/obj/$c.o"
+		done
+		zig ar rcs "$GZ/lib/libz.a" "$GZ"/obj/*.o
+		cp "$Z/zlib.h" "$Z/zconf.h" "$GZ/include/"
 	fi
 	rm -rf "$S"; cp -R "$G" "$S"
 	(cd "$S" && patch -s -p1 < "$T/git.diff")
 	cat > "$S/config.mak" <<MAK
 CC=zig cc -target aarch64-linux-musl
 AR=zig ar
-uname_S=Linux
-uname_M=aarch64
-uname_O=GNU/Linux
-uname_R=6.0
-uname_P=unknown
-uname_V=x
 CFLAGS=-O2 -w
 LDFLAGS=-static
 ZLIB_PATH=$GZ
@@ -72,9 +71,15 @@ NO_PYTHON=1
 NO_TCLTK=1
 NO_ICONV=1
 NO_REGEX=NeedsStartEnd
+# Built-in paths point at Alpine's: templates from /usr/share/git-core; run with GIT_EXEC_PATH set to this git's directory.
+prefix=/usr
 MAK
-	(cd "$S" && make -s -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)" git >/dev/null)
-	zig objcopy --strip-all "$S/git" "$B/git" 2>/dev/null || cp "$S/git" "$B/git"
+	# uname_* on the command line: config.mak.uname reads them before config.mak is included.
+	(cd "$S" && make -s -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)" git \
+		uname_S=Linux uname_M=aarch64 uname_O=GNU/Linux uname_R=6.0 uname_P=unknown uname_V=x >/dev/null)
+	# Stripped copy for the guest; $S/git keeps symbols (kprof). zig 0.16's objcopy cannot strip ELF.
+	local strip; strip=$(command -v llvm-strip || ls /opt/homebrew/opt/llvm*/bin/llvm-strip 2>/dev/null | head -1 || true)
+	if [ -n "$strip" ]; then "$strip" -o "$B/git" "$S/git"; else echo "no llvm-strip: unstripped" >&2; cp "$S/git" "$B/git"; fi
 	ls -l "$B/git"; shasum -a 256 "$B/git"
 }
 
