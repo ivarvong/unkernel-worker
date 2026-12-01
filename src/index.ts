@@ -819,7 +819,7 @@ export class VM extends DurableObject {
 	// request (`/data/web/stop.sh` first), or when a /run/ or job needs the disk.
 	#web: Promise<KernelInstance> | undefined;
 	#webInflight = 0;
-	/** Guest HTTP requests that reached #webFetch (origin / DO hits, for collapse A/B). */
+	/** Guest HTTP requests that reached #webFetch (origin hits behind Workers Caching; webStats). */
 	httpOrigin = 0;
 	/** Guest HTTP requests in flight (not Redis pumps); #idleWaiters run when one ends (public trace batching waits on it). */
 	#httpInflight = 0;
@@ -856,6 +856,16 @@ export class VM extends DurableObject {
 		void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
 	}
 	/** When true (default), a 3 s guest /health keeps the HTTP bridge from idling out (4 s pool / 5 s uvicorn). */
+	/**
+	 * The one way a web kernel goes away (stop, crash, restore, or its own exit): forget it, close the keep-alive
+	 * connections that belong to it, stop the I/O pulse, and dispose it (dispose: null when it already exited).
+	 */
+	#webDown(vm: KernelInstance | undefined, dispose: { code?: number; reason: string } | null): void {
+		this.#web = undefined;
+		if (this.#webPool && (!vm || this.#webPool.vm === vm)) { this.#webPool.pool.close(); this.#webPool = undefined; }
+		this.#pulseOff();
+		if (vm && dispose) { try { vm.dispose(dispose); } catch { /* already gone */ } }
+	}
 	#ensurePool(vm: KernelInstance): GuestHttpPool {
 		if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
 		return this.#webPool.pool;
@@ -949,9 +959,7 @@ export class VM extends DurableObject {
 			try {
 				let vm: KernelInstance | undefined;
 				try { vm = await p; } catch { /* boot failed */ }
-				this.#web = undefined;
-				this.#pulseOff();
-				try { vm?.dispose({ reason: "crash" }); } catch { /* ignore */ }
+				this.#webDown(vm, { reason: "crash" });
 				return { ok: true, crashed: true };
 			} finally { this.#webStopping = false; }
 		});
@@ -1182,7 +1190,7 @@ export class VM extends DurableObject {
 		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength} from ${img.stats.source}`);
 		// A save failing with the platform's reset: stop this kernel (no EIO for the guest); the next request boots again.
 		let vmRef: KernelInstance | undefined;
-		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
+		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#webDown(vmRef, { reason: "storage reset" }); } });
 		this.#webData = data;
 		// Each read that waits on golden chunks (lazy disk, R2) is a point in the open trace, if any.
 		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
@@ -1280,7 +1288,7 @@ export class VM extends DurableObject {
 		if (tr && bootSpan) tr.t.end(bootSpan, { path: String(this.#webBootInfo.path) }, "worker-cpu");
 		log(`boot done path=${this.#webBootInfo.path} ${JSON.stringify(this.#webBootInfo)}`);
 		const me = this.#web;
-		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
+		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#webDown(vm, null); }, () => release(adm.token));
 		this.#pulseOn();
 		this.#armKeep();
 		// One idle keep-alive connection now, so the first request after a boot or restore does not pay the CONNECT.
@@ -1327,10 +1335,8 @@ export class VM extends DurableObject {
 					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
 					await within(vm.sync(), 60000);
 				}
-				this.#web = undefined;
-				this.#pulseOff();
-				vm.dispose({ code: 0, reason: why });
-			} catch { this.#web = undefined; this.#pulseOff(); }
+				this.#webDown(vm, { code: 0, reason: why });
+			} catch { this.#webDown(undefined, null); }
 			finally { this.#webStopping = false; }
 			console.log(`[web] stopped: ${why} mode=${this.#lastStopMode}`);
 			return true;
@@ -1381,18 +1387,16 @@ export class VM extends DurableObject {
 	async redisRestore(): Promise<Record<string, unknown>> {
 		const snap = this.#redisSnapMeta();
 		if (!snap.rows) return { ok: false, error: "no snapshot" };
-		if (this.#webInflight > 0) return { ok: false, error: "busy" };
-		if (this.#web) {
+		const busy = await this.#withWebGate(async () => {
+			if (this.#webInflight > 0) return true;
 			const p = this.#web;
-			this.#web = undefined;
-			this.#pulseOff();
-			try {
-				const vm = await p;
-				vm.dispose({ reason: "restore" });
-			} catch (e) {
-				console.log(`[web] restore dispose: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
-			}
-		}
+			if (!p) return false;
+			let vm: KernelInstance | undefined;
+			try { vm = await p; } catch (e) { console.log(`[web] restore: the old boot failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`); }
+			this.#webDown(vm, { reason: "restore" });
+			return false;
+		});
+		if (busy) return { ok: false, error: "busy" };
 		const t0 = Date.now();
 		try {
 			await this.#ensureWeb();
