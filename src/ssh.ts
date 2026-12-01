@@ -122,8 +122,9 @@ export function sshPrepareScript(key: SshPublicKey, model: string): string {
 	const ak = `command="/usr/local/bin/ssh-session",no-port-forwarding,no-agent-forwarding,no-X11-forwarding ${key.type} ${key.blob}\n`;
 	return [
 		"set -e",
-		`for b in dropbear dropbearkey tmux node; do command -v $b >/dev/null || { echo "missing $b (docs/ssh.md setup)"; exit 3; }; done`,
-		`test -f ${PI} || { echo "missing pi (docs/ssh.md setup)"; exit 3; }`,
+		`for b in dropbear dropbearkey tmux; do command -v $b >/dev/null || { echo "missing $b (docs/ssh.md setup)"; exit 3; }; done`,
+		// Without pi (and node) a command login still works; a bare login's session then ends at once.
+		`test -f ${PI} && command -v node >/dev/null && echo pi=ok || echo pi=absent`,
 		put("/usr/local/sbin/ssh-up", SSH_UP, "755"),
 		put("/usr/local/sbin/ssh-down", SSH_DOWN, "755"),
 		put("/usr/local/bin/ssh-session", SSH_SESSION, "755"),

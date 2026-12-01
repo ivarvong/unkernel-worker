@@ -9,6 +9,9 @@
 #   --nativefn  the "nativefn" stage (tools/nativefn; skipped if not built). The dev server gets NATIVE_FN=${NATIVE_FN:-1}:
 #            NATIVE_FN=0 ./e2e.sh --nativefn --only nativefn shows the stage failing with the host side off
 #   --llmgw  the "llmgw" stage: the LLM gateway (src/net.ts) on, against tools/llmgw-mock.mjs with a random canary key
+#   --ssh       the "ssh" stage: dropbear in a web kernel over the WebSocket forward (src/ssh.ts; SSH_TCP=1), key auth,
+#            wrong key refused, only guest port 22, two warm clones with different host keys. Needs the stock ssh client
+#            and guest egress to the Alpine mirror (apk add dropbear tmux); no LLM
 #   --warm      the "warm" stage: warm images (src/warm.ts), an image and two clones, no LLM
 #   --llmgw-ai  the "llmgw/ai" stage: the gateway's Workers AI mode (LLM_UPSTREAM=binding) against the recorded fake
 #            binding (src/llm-fake.ts, E2E_HOOKS); no network, no spend. Not together with --llmgw (one mode per server)
@@ -32,6 +35,7 @@ while [ $# -gt 0 ]; do
 		--llmgw) LLMGW=1 ;;
 		--llmgw-ai) LLMAI=1 ;;
 		--warm) WARM=1 ;;
+		--ssh) SSH=1 ;;
 		--slow-store) SLOW=${2:-0}; shift ;;
 		--only) ONLY=${2:-}; shift ;;
 		--url) URL=${2:-}; shift ;;
@@ -72,7 +76,7 @@ ln -s "$CF/node_modules" "$W/node_modules"
 export WRANGLER_REGISTRY_PATH="$W/registry"
 mkdir -p "$WRANGLER_REGISTRY_PATH"
 RUN_TOKEN=$(openssl rand -hex 24) VM_TOKEN=$(openssl rand -hex 24)
-( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars" )
+( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars"; [ "${SSH:-0}" = 1 ] && echo SSH_TCP=1 >> "$W/.dev.vars" )
 free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
 PORT=$(free_port) IPORT=$(free_port)
 if [ $LLMAI = 1 ]; then
@@ -102,7 +106,7 @@ fi
 echo "dev server on 127.0.0.1:$PORT after $(( $(date +%s) - T0 )) s (state in $W, removed at exit)"
 
 E2E_BASE="http://127.0.0.1:$PORT" E2E_RUN_TOKEN="$RUN_TOKEN" E2E_VM_TOKEN="$VM_TOKEN" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN \
-	E2E_LLMGW=$LLMGW E2E_LLMGW_AI=$LLMAI E2E_WARM=${WARM:-0} E2E_LLM_TOKEN_BUDGET=700 E2E_LLM_BUDGET=12 E2E_DEV_VARS="$W/.dev.vars" E2E_LLM_MOCK_LOG="$W/llm-mock.jsonl" E2E_DEV_LOG="$W/dev.log" E2E_STATE_DIR="$W/.cloudflare" \
+	E2E_LLMGW=$LLMGW E2E_LLMGW_AI=$LLMAI E2E_WARM=${WARM:-0} E2E_SSH=${SSH:-0} E2E_LLM_TOKEN_BUDGET=700 E2E_LLM_BUDGET=12 E2E_DEV_VARS="$W/.dev.vars" E2E_LLM_MOCK_LOG="$W/llm-mock.jsonl" E2E_DEV_LOG="$W/dev.log" E2E_STATE_DIR="$W/.cloudflare" \
 	E2E_LOG="$W/fail.log" node "$CF/tools/e2e.mjs"
 RC=$?
 if [ $RC != 0 ]; then

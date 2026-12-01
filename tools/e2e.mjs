@@ -535,6 +535,75 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
 }]);
 
+if (process.env.E2E_SSH === "1") stages.push(["ssh", async () => {
+	// ssh (src/ssh.ts; e2e.sh --ssh): the stock OpenSSH client through tools/ssh-ws-proxy.mjs (GET /vm/<id>/tcp/22) to
+	// dropbear in a web kernel. Checks: the prepared key logs in and the host key matches the prepare reply (pinned,
+	// StrictHostKeyChecking=yes); another key is refused; guest ports other than 22 are refused (403); a warm image of
+	// the vm gives two clones whose host keys differ from each other and from the source's.
+	const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join, dirname } = await import("node:path");
+	const { execFileSync, spawnSync } = await import("node:child_process");
+	const http = await import("node:http");
+	const ex = async (vm, cmd) => {
+		const r = await fetch(`${BASE}/vm/${vm}/web/exec`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmd, timeoutMs: 300000 }) });
+		const t = await r.text();
+		must(r.ok, `web/exec ${r.status}: ${t.slice(0, 200)}`);
+		return t;
+	};
+	const post = async (path, body) => { const r = await fetch(`${BASE}${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, j: await r.json() }; };
+	const d = mkdtempSync(join(tmpdir(), "unkernel-ssh-e2e-"));
+	try {
+		for (const k of ["ok", "other"]) execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", `e2e-${k}`, "-f", join(d, k)]);
+		writeFileSync(join(d, "token"), RUN, { mode: 0o600 });
+		const src = `${tag}-ss`;
+		const setup = await ex(src, "sudo sed -i 's#^https://#http://#' /etc/apk/repositories; sudo apk add -q dropbear tmux 2>&1 | tail -3; command -v dropbear; command -v tmux");
+		must(/dropbear/.test(setup) && /tmux/.test(setup), "apk add dropbear tmux failed (guest egress to the Alpine mirror?)", setup.slice(-600));
+		const prep = async (vm) => { const p = await post(`/vm/${vm}/ssh`, { authorizedKey: readFileSync(join(d, "ok.pub"), "utf8") }); must(p.status === 200 && p.j.ok, `prepare ${vm} ${p.status}`, p.j); return p.j; };
+		const proxy = join(dirname(new URL(import.meta.url).pathname), "ssh-ws-proxy.mjs");
+		const ssh = (vm, prepared, key, cmd) => {
+			writeFileSync(join(d, "known_hosts"), `${prepared.knownHosts}\n`);
+			return spawnSync("ssh", ["-F", "/dev/null", "-i", join(d, key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+				"-o", `UserKnownHostsFile=${join(d, "known_hosts")}`, "-o", `HostKeyAlias=${prepared.hostKeyAlias}`,
+				"-o", `ProxyCommand=${process.execPath} ${proxy} ${BASE.replace(/^http/, "ws")}/vm/${vm}/tcp/22`, `user@${prepared.hostKeyAlias}`, "--", cmd],
+			{ encoding: "utf8", timeout: 120000, env: { ...process.env, SSH_WS_TOKEN_FILE: join(d, "token") } });
+		};
+		const s0 = await prep(src);
+		const nonce = Math.random().toString(36).slice(2, 10);
+		const okRun = ssh(src, s0, "ok", `echo ssh-${nonce}; id -un`);
+		must(okRun.status === 0 && okRun.stdout.includes(`ssh-${nonce}`) && /\buser\b/.test(okRun.stdout), `key login failed: rc ${okRun.status}`, okRun.stdout + okRun.stderr);
+		const bad = ssh(src, s0, "other", "echo no");
+		must(bad.status !== 0 && !bad.stdout.includes("no") && /Permission denied/.test(bad.stderr), `another key was not refused: rc ${bad.status}`, bad.stdout + bad.stderr);
+		const status = (port) => new Promise((res) => {
+			const u = new URL(`${BASE}/vm/${src}/tcp/${port}`);
+			const q = http.request({ host: u.hostname, port: u.port, path: u.pathname, headers: { ...auth, connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" } });
+			q.on("response", (r) => { r.resume(); res(r.statusCode); });
+			q.on("upgrade", (r, sock) => { sock.destroy(); res(101); });
+			q.on("error", () => res(0));
+			q.end();
+		});
+		const ports = { 23: await status(23), 6379: await status(6379), 2222: await status(2222) };
+		must(Object.values(ports).every((c) => c === 403), `a guest port other than 22 was not refused: ${JSON.stringify(ports)}`, ports);
+		const img = `${tag}-si`;
+		const w = await post(`/warm/${img}`, { vm: src });
+		must(w.status === 200 && w.j.ok, `warm create ${w.status}`, w.j);
+		const clones = [];
+		for (const v of ["a", "b"]) {
+			const vm = `${tag}-s${v}`;
+			const c = await post(`/warm/${img}/clone`, { vm });
+			must(c.status === 200 && c.j.ok, `clone ${vm} ${c.status}`, c.j);
+			const p = await prep(vm);
+			must(p.boot?.path === "snapshot", `clone ${vm} booted (${p.boot?.path}), want a restore`, p);
+			const r = ssh(vm, p, "ok", "echo clone-ok");
+			must(r.status === 0 && r.stdout.includes("clone-ok"), `ssh into clone ${vm} failed: rc ${r.status}`, r.stdout + r.stderr);
+			clones.push(p.hostKeyFingerprint);
+		}
+		const fps = [s0.hostKeyFingerprint, ...clones];
+		must(new Set(fps).size === 3, `host keys are not distinct (source, clone a, clone b): ${fps.join(" ")}`, fps);
+		return `key login ok, other key refused, ports 23/6379/2222 -> 403, 2 clones restored; host keys ${fps.map((f) => f.slice(7, 15)).join(", ")} distinct`;
+	} finally { rmSync(d, { recursive: true, force: true }); }
+}]);
+
 let failed = 0;
 const T0 = Date.now();
 const ciRun = !ONLY.length || ONLY.includes("ci") ? ciStart() : undefined;

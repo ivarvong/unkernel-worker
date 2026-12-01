@@ -1792,7 +1792,7 @@ export class VM extends DurableObject {
 			if (!hk) return { failed: `ssh prepare: ${r ? `rc ${r.exitCode} ${(r.stdout + r.stderr).trim().slice(-300)}` : "timed out"}` };
 			const alias = `vm-${vmName}`;
 			return { ok: true, vm: vmName, hostKey: `${hk.type} ${hk.blob}`, hostKeyFingerprint: await fingerprint(hk), authorizedKeyFingerprint: await fingerprint(k.value),
-				knownHosts: `${alias} ${hk.type} ${hk.blob}`, hostKeyAlias: alias, model: `gw/${model}`, boot: this.#webBootInfo, ms: Date.now() - t0 };
+				knownHosts: `${alias} ${hk.type} ${hk.blob}`, hostKeyAlias: alias, model: `gw/${model}`, pi: /pi=ok/.test(r!.stdout), boot: this.#webBootInfo, ms: Date.now() - t0 };
 		} finally {
 			this.#webInflight--;
 			this.#webLast = Date.now();
