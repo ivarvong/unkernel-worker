@@ -3,7 +3,7 @@
 // instantiated inside a Durable Object; its hvc0 console is bridged to
 // WebSockets. workerd cannot compile wasm from bytes at run time, so the
 // kernel is a module import (compiled at upload) and the aarch64 JIT is off.
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import kernelModule from "./unkernel.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
 import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../unkernel/js/core/snapshot.ts";
@@ -780,6 +780,8 @@ export class VM extends DurableObject {
 	// request (`/data/web/stop.sh` first), or when a /run/ or job needs the disk.
 	#web: Promise<KernelInstance> | undefined;
 	#webInflight = 0;
+	/** Guest HTTP requests that reached #webFetch (origin / DO hits, for collapse A/B). */
+	httpOrigin = 0;
 	/**
 	 * Guest HTTP requests in flight (not Redis pumps), those that asked for no deferral (x-uk-defer: 0, for A/B), and
 	 * how many finished. While one is in flight, a guest disk flush waits to start its SQLite save until none is (or
@@ -1291,7 +1293,7 @@ export class VM extends DurableObject {
 	async redisStatus(): Promise<Record<string, unknown>> {
 		const snap = this.#redisSnapMeta();
 		return {
-			web: !!this.#web, fromSnapshot: this.#webFromSnap, inflight: this.#webInflight,
+			web: !!this.#web, fromSnapshot: this.#webFromSnap, inflight: this.#webInflight, httpOrigin: this.httpOrigin,
 			idleMs: this.#webLast ? Date.now() - this.#webLast : null,
 			stopping: this.#webStopping, snapshot: snap,
 			boot: this.#webBootInfo, lastStopMode: this.#lastStopMode,
@@ -1539,6 +1541,7 @@ export class VM extends DurableObject {
 		this.#pulseOn();
 		this.#armKeep();
 		this.#webInflight++;
+		this.httpOrigin++;
 		const dh = req.headers.get("x-uk-defer"), noDefer = dh === "0", forceDefer = dh === "1";
 		this.#httpInflight++;
 		if (noDefer) this.#httpNoDefer++;
@@ -2023,6 +2026,48 @@ async function viewKey(token: string, what: string): Promise<string> {
  * clock (it advances at each response): p50/p90 to the end of the body, and req/s over the whole run (docs/fastapi/
  * README.md "Speed"). Admin only (the /web routes need the bearer).
  */
+/**
+ * Worker-clock A/B of request collapsing: n GET requests at concurrency c, all for the same URL,
+ * through PublicFastApi (Workers Caching in front). collapse=false sets cache: "no-store" so each
+ * request is its own origin fetch. Reports DO origin hits (httpOrigin delta) vs requests.
+ */
+async function collapseBench(ctx: ExecutionContext, stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; collapse?: boolean; workerColo?: string }): Promise<Record<string, unknown>> {
+	const kind = b.kind === "get" ? "get" : "health";
+	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 8))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 64)));
+	const collapse = b.collapse !== false;
+	const path = kind === "get" ? "/items/1" : "/health";
+	const u = `https://bench/vm/${vm}/http${path}`;
+	const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
+	const originOf = async () => { const s = await stub.webStats() as { httpOrigin?: number }; return Number(s.httpOrigin ?? 0); };
+	const one = async (): Promise<[number, number, string, string]> => {
+		const t0 = Date.now();
+		const r = await api.fetch(new Request(u, { method: "GET", ...(collapse ? {} : { cache: "no-store" }) }));
+		await r.arrayBuffer();
+		return [r.status, Date.now() - t0, r.headers.get("x-cache") ?? "", r.headers.get("cf-cache-status") ?? ""];
+	};
+	for (let i = 0; i < c; i++) await one(); // warm (and, if collapse, leave a stale max-age=0 entry)
+	await new Promise((r) => setTimeout(r, 20)); // let the stale fill expire so the timed run starts clean
+	const origin0 = await originOf();
+	const res: Array<[number, number, string, string]> = [];
+	let next = 0;
+	const t0 = Date.now();
+	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { next++; res.push(await one()); } }));
+	const wall = Date.now() - t0;
+	const originHits = await originOf() - origin0;
+	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
+	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
+	const codes: Record<string, number> = {};
+	const xcache: Record<string, number> = {};
+	const cfst: Record<string, number> = {};
+	for (const [st, , xc, cf] of res) {
+		codes[st] = (codes[st] ?? 0) + 1;
+		xcache[xc || "(none)"] = (xcache[xc || "(none)"] ?? 0) + 1;
+		cfst[cf || "(none)"] = (cfst[cf || "(none)"] ?? 0) + 1;
+	}
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	return { case: kind, c, n, sameUrl: true, collapse, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), originHits, originPerReq: +(originHits / n).toFixed(3), xcache, cfCacheStatus: cfst, workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc };
+}
+
 async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
 	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
 	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
@@ -2163,6 +2208,14 @@ const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
 };
 
 /**
+ * Public GET/HEAD paths whose concurrent identical requests may collapse (Workers Caching, max-age=0).
+ * /items includes ?limit=; the cache key is the full URL, so each limit is its own key.
+ */
+function publicCachePath(path: string): boolean {
+	return path === "/health" || path === "/docs" || path === "/openapi.json" || path === "/items" || /^\/items\/[0-9]{1,18}$/.test(path);
+}
+
+/**
  * An unauthenticated /vm/<vm>/http<path> request: the request to forward (credentials, cookies and tracing headers
  * dropped) if PUBLIC_HTTP allows it, else the answer (401 not allowed, 413/411 body, 429 rate limited).
  */
@@ -2191,6 +2244,35 @@ interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableO
 function kprofPeriod(env: unknown): number | undefined {
 	const v = Number((env as { KPROF_PERIOD?: unknown } | undefined)?.KPROF_PERIOD);
 	return Number.isFinite(v) && v >= 1000 ? Math.floor(v) : undefined;
+}
+
+/**
+ * Cached entrypoint for public FastAPI GET/HEAD (docs/fastapi/README.md "Workers Cache").
+ * Workers Caching sits in front of this class; the default export has cache off so auth, rate
+ * limits, Redis and admin always run. Concurrent identical GETs collapse into one invocation
+ * (one DO fetch). Cache-Control: public, max-age=0, must-revalidate: the stored entry is stale
+ * at once, so a later request is never served a leftover body (must-revalidate also turns off
+ * the default stale-if-error). caches.default does not collapse; this is Workers Caching, not
+ * the Cache API, and not fetch(..., { cf: { cacheTtl: 0 } }) (that is subrequest/zone cache).
+ */
+export class PublicFastApi extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const url = new URL(req.url);
+		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
+		if (!m || (req.method !== "GET" && req.method !== "HEAD")) return new Response("not found\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const ns = ((this.ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? this.env.VM) as DurableObjectNamespace<VM> | undefined;
+		if (!ns) return new Response("no VM namespace\n", { status: 500, headers: { "cache-control": "no-store" } });
+		const stub = vmOf(ns, m[1]);
+		const r = await tracedWeb(req, stub, this.ctx, { ping: false, publicBase: `${url.origin}/vm/${m[1]}/traces`, report: (this.env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
+		const h = new Headers(r.headers);
+		h.delete("set-cookie");
+		if (r.status >= 200 && r.status < 300) h.set("cache-control", "public, max-age=0, must-revalidate");
+		else h.set("cache-control", "no-store");
+		// This entrypoint ran, so this fill is a miss; a HIT is served in front of us and keeps the
+		// stored header. Collapsed waiters share this response (same body, same x-trace-url).
+		h.set("x-cache", "MISS");
+		return new Response(r.body, { status: r.status, headers: h });
+	}
 }
 
 export default {
@@ -2359,8 +2441,10 @@ export default {
 				return Response.json(await stub.diskPrepare(b.name, false, { disk: { overlay: false } }));
 			}
 			if (wb[2] === "bench" && req.method === "POST") {
-				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2];
-				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: String((req as { cf?: { colo?: string } }).cf?.colo ?? "?") }));
+				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2] & { collapse?: boolean; sameUrl?: boolean };
+				const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+				if (body.sameUrl || body.collapse !== undefined) return Response.json(await collapseBench(ctx, stub, wb[1]!, { ...body, workerColo: colo }));
+				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
 			}
 			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
@@ -2567,10 +2651,22 @@ export default {
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukv="))?.slice(4) ?? "";
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) {
 				// No credentials: only the public allowlist (PUBLIC_HTTP), else 401 as before.
-				const pub = await publicHttp(req, env, hm[1]!, url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/");
+				const path = url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/";
+				const pub = await publicHttp(req, env, hm[1]!, path);
 				if (pub instanceof Response) return pub;
-				// Public requests are traced (no ping RPC) into the public trace ring (/vm/<id>/traces): a share
-				// PUBLIC_TRACE_SAMPLE of them (default 1), the rest go straight through.
+				// Public GET/HEAD of the cacheable paths go through PublicFastApi so Workers Caching can
+				// collapse concurrent identical URLs. POSTs, the index, /redoc and anything we do not
+				// collapse still go straight to the DO (traced).
+				if ((req.method === "GET" || req.method === "HEAD") && publicCachePath(path)) {
+					const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
+					const r = await api.fetch(pub);
+					const h = new Headers(r.headers);
+					const st = (h.get("cf-cache-status") ?? "").toUpperCase();
+					if (st === "HIT") h.set("x-cache", "HIT");
+					else if (st) h.set("x-cache", "MISS"); // MISS / EXPIRED / REVALIDATED: a fresh body
+					else if (!h.has("x-cache")) h.set("x-cache", "MISS");
+					return new Response(r.body, { status: r.status, headers: h });
+				}
 				const rate = Number((env as { PUBLIC_TRACE_SAMPLE?: string }).PUBLIC_TRACE_SAMPLE ?? "1");
 				if (!(Math.random() < rate)) return vmOf(ns, hm[1]).fetch(pub);
 				return tracedWeb(pub, vmOf(ns, hm[1]), ctx, { ping: false, publicBase: `${url.origin}/vm/${hm[1]}/traces`, report: (env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });

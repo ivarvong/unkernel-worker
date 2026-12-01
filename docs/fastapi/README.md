@@ -455,6 +455,35 @@ No clear placement win, so **public traffic stays on `/vm/fastapi`**. A Durable 
 caller; one writer in one colo is the source of truth, and a DO per region would be separate Postgres copies
 that diverge.
 
+## Workers Cache (request collapsing, no stale reads)
+
+Public GET/HEAD of `/health`, `/items/{id}`, `/items?limit=`, `/docs` and `/openapi.json` on `/vm/fastapi/http/`
+(and the same paths on `/vm/fastapi-enam/http/`) go through a named Worker entrypoint, `PublicFastApi`, with
+[Workers Caching](https://developers.cloudflare.com/workers/cache/) enabled. The default entrypoint has
+caching off, so Redis, admin routes, POSTs, `/`, `/redoc` and anything authenticated always run.
+
+**Why not `caches.default`:** the Cache API does not [collapse concurrent requests](https://developers.cloudflare.com/workers/cache/#request-collapsing)
+(every request still runs the Worker) and is a no-op on `*.workers.dev`. **Why not `fetch(..., { cf: { cacheTtl: 0, cacheEverything: true } })`:**
+that is subrequest / zone-cache control on an outbound `fetch`, not caching of this Worker's own response, and a TTL of 0 still would not
+put a lock in front of the default entrypoint. Workers Caching sits in front of `PublicFastApi` and, when many
+requests for the same cache key arrive at one colo with no fresh entry, runs that entrypoint **once** and
+streams the response to every waiter.
+
+**Freshness:** successful responses carry `Cache-Control: public, max-age=0, must-revalidate`. The stored entry
+is stale the moment it is written, so a later request is never served that leftover body — the Worker (and the
+DO) run again. `must-revalidate` also turns off Cloudflare's default stale-if-error (otherwise a Worker 5xx
+could have served the previous body indefinitely). Errors, 429s and non-2xx are `Cache-Control: no-store` and
+do not collapse. Authenticated requests never enter `PublicFastApi`. `Set-Cookie` is stripped. POSTs are uncached
+and there is no purge-on-POST: with max-age=0 there is nothing fresh to purge. Collapsing is per cache key
+(the full URL, so each `?limit=` is distinct) and per colo; two colos that miss at once each run the DO once.
+
+`x-cache` is `HIT` only if `Cf-Cache-Status` is HIT (a leftover fresh body — not expected with max-age=0).
+A fill, a revalidation, and the waiters of a collapsed burst all see `MISS` (or EXPIRED / REVALIDATED) and
+share the origin request's `x-trace-url`. Serial requests each get their own trace.
+
+fastapi-enam is still running as a point-in-time copy; it is not the public default and it diverges from fastapi
+on every write. Ivar has not decided its fate.
+
 ## Reproduce
 
 ```bash

@@ -10,7 +10,12 @@ export default {
 		entrypoint: "../src/dev-entry.ts",
 		assets: {},
 		limits: { cpuMs: 300000 },
+		// Workers Caching (request collapsing for PublicFastApi). Off on the default entrypoint
+		// so Redis, admin and uncacheable routes always run. See docs/fastapi/README.md.
+		cache: { enabled: true },
 		exports: {
+			default: exports.worker({ cache: { enabled: false } }),
+			PublicFastApi: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
 			CI: exports.durableObject({ storage: "sqlite" }),
 			Platform: exports.durableObject({ storage: "sqlite" }),
