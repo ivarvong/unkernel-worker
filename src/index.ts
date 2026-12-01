@@ -11,7 +11,8 @@ import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redi
 import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../unkernel/js/core/block.ts";
 import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
-import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
+import { exportLayer, layerGc, layerManifest, type ExportLayer } from "./layers.ts";
+import { layerChunkKey, SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
@@ -442,6 +443,30 @@ export class VM extends DurableObject {
 
 	/** CI golden disks (golden.ts, ci.ts): copy this object's data disk to R2, or replace it with one from R2. */
 	async diskExport(name: string, replace = false): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name, replace, this.#goldenSource())); }
+	/** Export this disk as a layer on `x.base` (layers.ts exportLayer: only changed chunks are new objects). */
+	async layerExport(x: ExportLayer): Promise<Record<string, unknown>> {
+		return this.#golden(async (b) => { const m = await exportLayer(this.ctx.storage, b, this.#goldenSource(), x); return { ...m, map: undefined, mapEntries: m.chunks, diffChunks: m.diff.length, diff: m.diff.slice(0, 64) }; });
+	}
+	/** Layer GC (layers.ts layerGc): dry run unless apply. */
+	async layerGc(roots: string[], apply: boolean): Promise<Record<string, unknown>> { return this.#golden((b) => layerGc(b, roots, apply)); }
+	/** Test only (E2E_HOOKS=1): flip one byte of a chunk object only layer `id` has, to show the read refuses it. */
+	async layerCorrupt(id: string): Promise<Record<string, unknown>> {
+		if ((this.env as { E2E_HOOKS?: string }).E2E_HOOKS !== "1") return { failed: "E2E_HOOKS only" };
+		return this.#golden(async (b) => {
+			const m = await layerManifest(b, id);
+			if (!m) return { failed: "no layer" };
+			const pm = m.base ? await layerManifest(b, m.base) : null;
+			const c = m.diff.find((k) => m.map[String(k)] !== undefined && !Object.values(pm?.map ?? {}).includes(m.map[String(k)] ?? ""));
+			const sha = c === undefined ? undefined : m.map[String(c)];
+			if (sha === undefined) return { failed: "no chunk of its own" };
+			const o = await b.get(layerChunkKey(m.kib, sha));
+			if (!o) return { failed: "chunk missing" };
+			const d = new Uint8Array(await o.arrayBuffer());
+			d[0] = (d[0] ?? 0) ^ 0xff;
+			await b.put(layerChunkKey(m.kib, sha), d);
+			return { corrupted: c, sha };
+		});
+	}
 	/** The old import (4 KiB rows) is gone: a shard reads its golden lazily (diskPrepare). */
 	async diskImport(name: string): Promise<Record<string, unknown>> { return this.diskPrepare(name); }
 	/** Make golden `name`'s chunk layout for `layout` (golden.ts rechunkGolden; once per export and size). */

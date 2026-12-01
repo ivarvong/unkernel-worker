@@ -383,6 +383,33 @@ export function buildSteps(config: PipelineConfig, repoUrl: string, sha: string,
 	return steps.map((s) => ({ ...s, cmd: pre + s.cmd }));
 }
 
+/** Repo layers chained on the previous commit's repo layer before the next one is built on the dependencies layer. */
+export const LAYER_FLATTEN = 8;
+export type LayerStepName = "toolchain" | "deps" | "repo";
+/** One layer of the CI golden (layers.ts): its step name, the inputs in its id, and the build steps run on its parent. */
+export interface LayerSpec { step: LayerStepName; inputs: Record<string, string>; steps: BuildStep[] }
+
+/**
+ * The CI golden as a chain of layers on the base image: toolchain (packages, npm and git config) -> dependencies
+ * (a checkout at `sha`, the install commands and the compile-cache warm-up; keyed by `lockKey`, the cache key over
+ * the cache section and the lockfiles, so another commit with the same lockfile reuses it) -> the repo at `sha`
+ * (a fetch + checkout on whatever it is built on: the dependencies layer or the previous commit's repo layer).
+ * Every layer ends with the prep step (swap off, caches dropped), so no swapfile is ever in a layer.
+ */
+export function layerSpecs(config: PipelineConfig, repoUrl: string, sha: string, workdir: string, lockKey: string): LayerSpec[] {
+	const all = buildSteps(config, repoUrl, sha, workdir);
+	const named = (re: RegExp) => all.filter((s) => re.test(s.name));
+	const prep = named(/^prep$/), mem = config.cache.memoryMiB ?? 128;
+	const fetch = `cd ${shq(workdir)} 2>/dev/null && rm -f .git/index.lock .git/shallow.lock; cd ${shq(workdir)} && git fetch -q --depth 1 ${config.cache.filter ? `--filter=${config.cache.filter} ` : ""}origin ${sha} && git checkout -q -f FETCH_HEAD && echo HEAD=$(git rev-parse HEAD) && git status --porcelain | head -3 && du -sh .git`;
+	const cmds = (ss: BuildStep[]) => ss.map((s) => s.cmd.split(sha).join("<sha>")).join("\n");
+	const tool = named(/^(pkgs|npmrc)$/), deps = named(/^(clone|install\d+|warm\d+)$/);
+	return [
+		{ step: "toolchain", inputs: { cmds: cmds(tool) }, steps: [...tool, ...prep] },
+		{ step: "deps", inputs: { lock: lockKey, repo: repoUrl, cmds: cmds(deps) }, steps: [...deps, ...prep] },
+		{ step: "repo", inputs: { repo: repoUrl, sha }, steps: [{ name: "checkout", timeoutSec: 290, memoryMiB: mem, expect: `HEAD=${sha}`, cmd: fetch }, ...prep] },
+	];
+}
+
 // ---------------------------------------------------------------- one job's command in the guest
 
 export interface ComposeCtx { sha: string; workdir: string; filter?: string; setup: string[]; artifacts?: PipelineConfig["artifacts"] }

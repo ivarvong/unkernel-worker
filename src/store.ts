@@ -194,10 +194,12 @@ export function r2GoldenSource(bucket: R2Bucket): GoldenSource {
 	return {
 		kind: "r2",
 		async index(prefix, kib) {
+			if (isLayerPrefix(prefix)) return layerIndex(bucket, prefix, kib);
 			const o = await bucket.get(`${prefix}k${kib}/index.json`);
 			return o ? await o.json<ChunkIndex>() : null;
 		},
 		async chunks(prefix, kib, cs) {
+			if (isLayerPrefix(prefix)) return layerChunks(bucket, prefix, kib, cs);
 			const out: Uint8Array[] = new Array(cs.length);
 			let next = 0;
 			const worker = async () => {
@@ -213,6 +215,96 @@ export function r2GoldenSource(bucket: R2Bucket): GoldenSource {
 			return out;
 		},
 	};
+}
+
+// ---------------------------------------------------------------------------
+// Layers (layers.ts): a golden whose prefix is `layers/<id>/` is a layer. Its chunks are content-addressed
+// objects `layers/c/k<kib>/<sha256>`, named by the layer's merged map (chunk -> sha256 for the whole chain), so
+// a read is one lookup at any depth. Every chunk read is checked against its sha256 before it is used.
+
+export const LAYER_ROOT = "layers/";
+/** The part of a layer manifest the read path needs (layers.ts LayerManifest). */
+export interface LayerMap { id: string; kib: number; map: Record<string, string>; sha256: string; bytes: number; at: string }
+export const isLayerPrefix = (prefix: string): boolean => /^layers\/[0-9a-f]{64}\/$/.test(prefix);
+export const layerChunkKey = (kib: number, sha: string): string => `${LAYER_ROOT}c/k${kib}/${sha}`;
+/** Off only to show by hand that the e2e "layers" stage fails without it. */
+const VERIFY_LAYER_CHUNKS = true;
+/** Layer maps of this isolate (immutable, so never stale). */
+const layerMaps = new Map<string, Promise<LayerMap | null>>();
+
+export async function sha256Hex(b: Uint8Array): Promise<string> {
+	return [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+export function readLayerMap(bucket: R2Bucket, prefix: string): Promise<LayerMap | null> {
+	let p = layerMaps.get(prefix);
+	if (!p) {
+		p = bucket.get(`${prefix}manifest.json`).then((o) => (o ? o.json<LayerMap>() : null));
+		layerMaps.set(prefix, p);
+		p.then((v) => { if (!v) layerMaps.delete(prefix); }, () => layerMaps.delete(prefix));
+	}
+	return p;
+}
+
+async function layerIndex(bucket: R2Bucket, prefix: string, kib: number): Promise<ChunkIndex | null> {
+	const m = await readLayerMap(bucket, prefix);
+	if (!m || m.kib !== kib) return null;
+	return { kib, chunks: Object.keys(m.map).map(Number).sort((a, b) => a - b), blocks: 0, sha256: m.sha256, bytes: m.bytes, at: m.at };
+}
+
+async function layerChunks(bucket: R2Bucket, prefix: string, kib: number, cs: number[]): Promise<Uint8Array[]> {
+	const m = await readLayerMap(bucket, prefix);
+	if (!m) throw new Error(`layer ${prefix} has no manifest`);
+	return Promise.all(cs.map(async (c) => {
+		const sha = m.map[String(c)];
+		if (sha === undefined) throw new Error(`layer ${m.id.slice(0, 12)}: chunk ${c} is not in its map`);
+		const o = await bucket.get(layerChunkKey(kib, sha));
+		if (!o) throw new Error(`layer ${m.id.slice(0, 12)}: chunk object ${sha.slice(0, 12)} is missing`);
+		const b = new Uint8Array(await o.arrayBuffer());
+		if (VERIFY_LAYER_CHUNKS && await sha256Hex(b) !== sha) throw new Error(`layer ${m.id.slice(0, 12)}: chunk ${c} does not match its sha256 ${sha.slice(0, 12)}: refused`);
+		return b;
+	}));
+}
+
+/**
+ * The chunks (of `kib`) this disk wrote itself since it became a lazy shard (log segments, chunk rows, legacy
+ * rows): what a layer built on that shard's golden can have changed. null if the disk is not a lazy shard.
+ */
+export function ownChunks(sql: SqlStorage, kib: number): Set<number> | null {
+	ensureDiskTables(sql);
+	if (metaGet(sql, "lazy") === undefined) return null;
+	const bpc = (kib * 1024) / BLOCK, out = new Set<number>();
+	for (const r of sql.exec("SELECT m FROM seg")) for (const e of new Uint32Array((r.m as ArrayBuffer).slice(0))) out.add(Math.floor(((e & ~ZBIT) >>> 0) / bpc));
+	const ck = (Number(metaGet(sql, "chunk_kib") ?? 64) * 1024) / BLOCK;
+	for (const r of sql.exec("SELECT c FROM chk")) for (let b = (r.c as number) * ck; b < ((r.c as number) + 1) * ck; b += bpc) out.add(Math.floor(b / bpc));
+	for (const r of sql.exec("SELECT n FROM blk")) out.add(Math.floor((r.n as number) / bpc));
+	return out;
+}
+
+/**
+ * Chunks of `kib` of this object's data disk, through all layers, ascending, as full-size buffers: every chunk
+ * with a non-zero block, or only those in `only` (a chunk in `only` with no data comes back as zeros).
+ */
+export async function* diskChunks(storage: DurableObjectStorage, src: GoldenSource | null, kib: number, only: Set<number> | null): AsyncGenerator<[number, Uint8Array]> {
+	const sql = storage.sql;
+	ensureDiskTables(sql);
+	const identity = metaGet(sql, "identity");
+	if (!identity) throw new Error("this object has no data disk");
+	const store = new SqlStore(storage, () => new Map(), { journal: true, golden: src });
+	const bpc = (kib * 1024) / BLOCK, by = new Map<number, number[]>();
+	for (const b of await store.keys(identity)) {
+		const c = Math.floor(b / bpc);
+		if (only && !only.has(c)) continue;
+		let a = by.get(c);
+		if (!a) by.set(c, a = []);
+		a.push(b);
+	}
+	for (const c of only ?? []) if (!by.has(c)) by.set(c, []);
+	for (const c of [...by.keys()].sort((a, b) => a - b)) {
+		const bs = by.get(c) ?? [], buf = new Uint8Array(kib * 1024), m = bs.length ? await store.getBlocks(bs) : new Map<number, Uint8Array>();
+		for (const b of bs) { const d = m.get(b); if (d && d.length) buf.set(d.subarray(0, BLOCK), (b - c * bpc) * BLOCK); }
+		yield [c, buf];
+	}
 }
 
 /** The GoldenReader RPC (ci-worker): same calls, over a service binding. */

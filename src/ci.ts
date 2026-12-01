@@ -111,6 +111,9 @@ type VMStub = {
 	diskExport(name: string, replace?: boolean): Promise<Record<string, unknown>>;
 	goldenRechunk(name: string, layout: string): Promise<Record<string, unknown>>;
 	goldenDigest(name: string): Promise<Record<string, unknown>>;
+	layerExport(x: { parent: string | null; base: string | null; step: string; inputs: Record<string, string> }): Promise<Record<string, unknown>>;
+	layerGc(roots: string[], apply: boolean): Promise<Record<string, unknown>>;
+	layerCorrupt(id: string): Promise<Record<string, unknown>>;
 	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number; budgetMs?: number; notify?: { run: string; idx: number }; outMax?: number; disk?: Record<string, unknown> }): Promise<{ status: number; body: Record<string, unknown> }>;
 	jobStatus(id?: string): Promise<{ status: number; body: Record<string, unknown> }>;
 	jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }>;
@@ -725,6 +728,28 @@ export async function ciFetch(req: Request, env: CIEnv, ctx: ExecutionContext): 
 		if (b.vm.startsWith("ci-")) return Response.json({ error: "a CI shard's disk cannot be exported as a golden disk" }, { status: 403 });
 		try { return Response.json(await vmStub(ex.VM, b.vm).diskExport(parts[2]!, !!b.replace)); }
 		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
+	}
+	// POST /ci/layer/export {vm, parent, base, step, inputs}: that VM's disk as a layer (layers.ts); the reply names its
+	// id and golden alias (L-<id>). POST /ci/layer/gc {vm, roots, apply?}: unreferenced layers (dry run by default).
+	// POST /ci/layer/<id>/corrupt {vm}: test only (E2E_HOOKS on the VM Worker).
+	if (parts[1] === "layer" && parts.length === 3 && req.method === "POST" && (parts[2] === "export" || parts[2] === "gc")) {
+		let b: { vm?: string; parent?: string | null; base?: string | null; step?: string; inputs?: Record<string, string>; roots?: string[]; apply?: boolean };
+		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		if (!b.vm || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return Response.json({ error: "need vm" }, { status: 400 });
+		if (parts[2] === "export" && b.vm.startsWith("ci-")) return Response.json({ error: "a CI shard's disk cannot be exported as a layer" }, { status: 403 });
+		const hex = (v: unknown) => v === null || v === undefined || (typeof v === "string" && /^[0-9a-f]{64}$/.test(v));
+		const stub = vmStub(ex.VM, b.vm);
+		try {
+			if (parts[2] === "gc") return Response.json(await stub.layerGc((b.roots ?? []).filter((r) => hex(r)), b.apply === true));
+			if (!hex(b.parent) || !hex(b.base) || typeof b.step !== "string" || !b.inputs || typeof b.inputs !== "object") return Response.json({ error: "need parent, base (sha256 hex or null), step, inputs" }, { status: 400 });
+			return Response.json(await stub.layerExport({ parent: b.parent ?? null, base: b.base ?? null, step: b.step, inputs: Object.fromEntries(Object.entries(b.inputs).map(([k, v]) => [k, String(v)])) }));
+		} catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
+	}
+	if (parts[1] === "layer" && parts.length === 4 && req.method === "POST" && parts[3] === "corrupt" && /^[0-9a-f]{64}$/.test(parts[2]!)) {
+		let b: { vm?: string };
+		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		if (!b.vm || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return Response.json({ error: "need vm" }, { status: 400 });
+		return Response.json(await vmStub(ex.VM, b.vm).layerCorrupt(parts[2]!));
 	}
 	// POST /ci/golden/<name>/rechunk {vm, layout}: make that golden's chunk layout (a utility VM does the work);
 	// POST /ci/golden/<name>/digest {vm}: its logical digest from the export's own objects (the reset proof's reference).
