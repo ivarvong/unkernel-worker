@@ -37,6 +37,10 @@ import { baseImage, type ImageHooks } from "./base-image.ts";
 import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
+/** Guest RAM sizes a web kernel (and so a warm image) may have; a vm's own is meta 'web_mib' (set by a clone), else MEMORY_MIB. */
+type WebMib = 96 | 112 | 128;
+const WEB_MIBS: readonly WebMib[] = [96, 112, 128];
+const webMibOf = (n: unknown): WebMib | null => WEB_MIBS.find((m) => m === Number(n)) ?? null;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
 const EXEC_MAX = 1 << 20;
@@ -58,7 +62,9 @@ function dirtyMaxBytes(env: unknown): number | null {
 /** /warm/<name>/clone options: a trace, an artificial part delay (E2E_HOOKS), and two measurement switches (default on): copy the image's hot list at clone time, keep fetched golden chunks in the vm's rows. */
 type WarmCloneOpts = { trace: boolean; partDelayMs: number; fill: boolean; readThrough: boolean;
 	/** Read the disk golden's range image (range.ts, 64 KiB chunks through ImageRange) instead of its 1 MiB chunk objects; null: chunk objects. */
-	range: RangeOpts | null };
+	range: RangeOpts | null;
+	/** Clone only the image's disk (a source vm for a new image), its web kernel to cold-boot at this guest RAM; null: a full clone. */
+	diskOnly: WebMib | null };
 /** Range image chunk size (KiB): 64 KiB entries (rangeprobe: hit latency flat 16-256 KiB, miss near its floor). */
 const RANGE_KIB = 64;
 
@@ -270,6 +276,9 @@ export class VM extends DurableObject {
 			if (h > this.#diskStats.maxDirtyBytes) this.#diskStats.maxDirtyBytes = h;
 			if (all > this.#diskStats.maxHostBytes) this.#diskStats.maxHostBytes = all;
 		};
+		// Each flush (a save to SQLite that the guest waits for) is a point in the open trace: why (the guest's
+		// flush/fsync, or forced: dirty blocks reached `cap`, e.g. swap-out), how many blocks, their range, and its sync time.
+		let forced = false;
 		disk.write = (off, views) => {
 			if (held() < cap) {
 				const r = write(off, views);
@@ -279,7 +288,7 @@ export class VM extends DurableObject {
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (held() >= cap) { peak(); await flushNow(); }
+				while (held() >= cap) { peak(); forced = true; await flushNow(); }
 				await write(off, views);
 				peak();
 			})();
@@ -288,11 +297,19 @@ export class VM extends DurableObject {
 		const flushNow = () => disk.flush === flush ? flush() : (disk.flush as (now?: boolean) => ReturnType<typeof flush>)(true);
 		(disk as { flush: (now?: boolean) => ReturnType<typeof flush> }).flush = (now = false) => {
 			this.#diskStats.flushes++;
-			const t = Date.now();
+			const t = Date.now(), why = forced ? "forced" : "guest", tr = this.#trace;
+			forced = false;
+			const s0 = { saves: store.stats.saves, syncMs: store.stats.syncMs, bytes: store.stats.bytes };
+			let lo = -1, hi = -1;
+			if (tr) for (const b of disk.dirty) { if (lo < 0 || b < lo) lo = b; if (b > hi) hi = b; }
+			const blocks = disk.dirty.size;
 			// A guest flush during a guest HTTP request starts after the responses (#afterResponses); not a forced one.
 			const wait = now ? undefined : this.#afterResponses();
 			const r = wait ? wait.then(() => flush()) : flush();
-			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
+			const done = () => {
+				this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs;
+				if (tr && (blocks > 0 || store.stats.saves > s0.saves)) tr.t.point("disk.flush", tr.parent, { why, blocks, lo, hi, ms: this.#diskStats.lastFlushMs, saves: store.stats.saves - s0.saves, syncMs: store.stats.syncMs - s0.syncMs, bytes: store.stats.bytes - s0.bytes });
+			};
 			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
 			done();
 			return r;
@@ -1199,6 +1216,8 @@ export class VM extends DurableObject {
 	#webBootInfo: Record<string, unknown> = {};
 	/** The traced request on this VM (trace.ts), while one runs: the gateway and the boot add spans under `parent`. */
 	#trace: { t: Trace; parent: string } | null = null;
+	/** The next RAM snapshot drops the guest's file caches (false only for a warm image asked to keep them). */
+	#snapDropCaches = true;
 	#webData: CowDisk | null = null;
 	/** E2E_HOOKS injections for a traced request (trace e2e stage): a sleep in the hygiene script. */
 	#traceInject = { hygieneSleepS: 0 };
@@ -1260,6 +1279,7 @@ export class VM extends DurableObject {
 		const t0 = Date.now();
 		await vm.snapshot({
 			liveMemory: true,
+			dropCaches: this.#snapDropCaches,
 			commitTimeoutMs: 180000,
 			commit: async (s: KernelSnapshot) => {
 				out.parkMs = Date.now() - t0;
@@ -1325,10 +1345,11 @@ export class VM extends DurableObject {
 		this.#webData = data;
 		// Each read that waits on golden chunks (lazy disk, R2) is a point in the open trace, if any.
 		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
+		if (data.store instanceof SqlStore) data.store.onSave = (r) => { const t = this.#trace; if (t) t.t.point("disk.save", t.parent, r); };
 		mark("dataDiskMs");
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
-		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
+		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), this.#webMib(), { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
 		mark("admitMs");
 		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
 		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1, or per VM with POST
@@ -1543,12 +1564,26 @@ export class VM extends DurableObject {
 	 * kernel is then disposed), export the data disk as golden warm-<name> at the snapshot's generation, upload the
 	 * snapshot's parts. E2E_HOOKS=1 only: `tamperKernelSha` writes a manifest with another kernel sha (the refusal test).
 	 */
-	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean } = {}): Promise<Record<string, unknown>> {
+	/** This vm's web kernel guest RAM (meta 'web_mib', set by a clone), else MEMORY_MIB. */
+	#webMib(): WebMib {
+		const sql = this.ctx.storage.sql;
+		sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+		return webMibOf(sql.exec("SELECT v FROM meta WHERE k = 'web_mib'").toArray()[0]?.v) ?? MEMORY_MIB;
+	}
+	#setWebMib(mib: WebMib): void {
+		const sql = this.ctx.storage.sql;
+		sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('web_mib', ?)", String(mib));
+	}
+
+	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean; dropCaches?: boolean } = {}): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
 		const t0 = Date.now(), r0 = this.#acct.rows;
-		if (!(await this.#webStop(`warm image ${name}`))) return { failed: "busy: the web kernel is serving a request" };
+		this.#snapDropCaches = opts.dropCaches !== false;
+		const stopped = await this.#webStop(`warm image ${name}`).finally(() => { this.#snapDropCaches = true; });
+		if (!stopped) return { failed: "busy: the web kernel is serving a request" };
 		if (this.#lastStopMode !== "snapshot") return { failed: `the RAM snapshot failed (stop mode ${this.#lastStopMode})` };
 		const snapMs = Date.now() - t0;
 		const sql = this.ctx.storage.sql, meta = this.#redisSnapMeta(), gen = storedGen(sql);
@@ -1567,7 +1602,7 @@ export class VM extends DurableObject {
 		const up = await uploadParts(bucket, rows());
 		const m: WarmManifest = {
 			format: WARM_FORMAT, name, kernelSha: opts.tamperKernelSha ? "0".repeat(64) : KERNEL_SHA, fingerprint: head.fingerprint, snapshotVersion: head.version,
-			memoryBytes: head.memorySource.byteLength, memoryMiB: MEMORY_MIB,
+			memoryBytes: head.memorySource.byteLength, memoryMiB: head.memorySource.byteLength / 1048576,
 			disk: { golden: warmGoldenName(name), version: goldenVersion(gm), identity: data.identity, gen: String(data.gen) },
 			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
 		};
@@ -1577,7 +1612,7 @@ export class VM extends DurableObject {
 	}
 
 	/** Start this (new) vm from warm image `name`: its disk golden under this vm's disk, the snapshot into this vm's rows; the next web request restores it. */
-	async warmClone(name: string, opt: WarmCloneOpts = { trace: false, partDelayMs: 0, fill: true, readThrough: true, range: null }): Promise<Record<string, unknown>> {
+	async warmClone(name: string, opt: WarmCloneOpts = { trace: false, partDelayMs: 0, fill: true, readThrough: true, range: null, diskOnly: null }): Promise<Record<string, unknown>> {
 		// Traced (trace.ts): every span here ends right after an awaited R2 or storage call, so the Worker clock is valid.
 		const t = opt.trace ? new Trace(() => {}) : null, root = t ? t.begin("warm.clone", null, { name }) : "";
 		const r = await this.#warmClone(name, t ? { t, parent: root } : null, opt);
@@ -1586,14 +1621,21 @@ export class VM extends DurableObject {
 		return { ...r, trace: t.otlp("unkernel-vm") };
 	}
 
-	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, { partDelayMs, fill, readThrough, range }: WarmCloneOpts): Promise<Record<string, unknown>> {
+	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, { partDelayMs, fill, readThrough, range, diskOnly }: WarmCloneOpts): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		const sm = tr?.t.begin("warm.manifest", tr.parent) ?? "";
 		const m = await warmManifest(bucket, name);
 		tr?.t.end(sm, { parts: m?.parts.length ?? 0, bytes: m?.bytes ?? 0 });
 		if (!m) return { failed: `no warm image ${name}` };
-		const c = checkWarm(m, { kernelSha: KERNEL_SHA, memoryMiB: MEMORY_MIB });
+		if (diskOnly !== null) {
+			if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
+			const prep = await this.diskPrepare(m.disk.golden);
+			this.#setWebMib(diskOnly);
+			return typeof prep.failed === "string" ? { failed: `disk golden: ${prep.failed}` } : { ok: true, diskOnly, reused: prep.reused };
+		}
+		const mib = webMibOf(m.memoryMiB);
+		const c = checkWarm(m, { kernelSha: KERNEL_SHA, memoryMiB: mib ?? MEMORY_MIB });
 		if (!c.ok) return { failed: c.error, refused: true };
 		if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
 		const t0 = Date.now(), r0 = this.#acct.rows;
@@ -1631,6 +1673,7 @@ export class VM extends DurableObject {
 		tr?.t.end(parts);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
+		this.#setWebMib(m.memoryMiB as WebMib);
 		await this.ctx.storage.sync();
 		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy, golden: prep.golden, rechunkMs: prep.rechunkMs }, fill: filled ?? { hot: hot?.chunks.length ?? null }, readThrough, range, rangeStats: { ...rangeStats }, isolate: isolateInfo() };
 	}
@@ -3111,13 +3154,13 @@ export default {
 			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown; fill?: unknown; readThrough?: unknown; range?: unknown; which?: unknown; par?: unknown };
+			let b: { vm?: unknown; diskOnly?: unknown; dropCaches?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown; fill?: unknown; readThrough?: unknown; range?: unknown; which?: unknown; par?: unknown };
 			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (typeof b.vm !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return new Response("vm: [A-Za-z0-9_-]{1,64}\n", { status: 400 });
 			const stub = ns.get(ns.idFromName(`run-${b.vm}`));
 			const name = wm[1] ?? "", tamper = (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && b.tamperKernelSha === true;
-			const cloneOpts: WarmCloneOpts = { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0, fill: b.fill !== false, readThrough: b.readThrough !== false, range: rangeOpts(b.range) };
-			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] === "/clone" ? await stub.warmClone(name, cloneOpts) : wm[2] === "/hot" ? await stub.warmHot(name, b.vm) : wm[2] === "/range" ? await stub.rangeWarm(name, b.which === "hot" ? "hot" : "all", Number(b.par) || 64) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
+			const cloneOpts: WarmCloneOpts = { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0, fill: b.fill !== false, readThrough: b.readThrough !== false, range: rangeOpts(b.range), diskOnly: b.diskOnly === undefined ? null : webMibOf(b.diskOnly) };
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] === "/clone" ? await stub.warmClone(name, cloneOpts) : wm[2] === "/hot" ? await stub.warmHot(name, b.vm) : wm[2] === "/range" ? await stub.rangeWarm(name, b.which === "hot" ? "hot" : "all", Number(b.par) || 64) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper, dropCaches: b.dropCaches !== false })));
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.

@@ -1063,8 +1063,15 @@ export class SqlStore implements OverlayStore {
 	 *   (read-modify-write when the flush does not cover all of it).
 	 *   Log: the blocks are appended as segments of up to SEG_BLOCKS blocks, in flush order.
 	 */
+	/** Called at the start of each save (a trace point: its size and first/last block, who called it). */
+	onSave: ((r: { puts: number; dels: number; lo: number; hi: number; via: string }) => void) | null = null;
 	async save(puts: Array<[number, Uint8Array]>, dels: number[], meta?: { gen: number }): Promise<void> {
 		this.stats.saves++;
+		if (this.onSave) {
+			let lo = -1, hi = -1;
+			for (const [b] of puts) { if (lo < 0 || b < lo) lo = b; if (b > hi) hi = b; }
+			this.onSave({ puts: puts.length, dels: dels.length, lo, hi, via: (new Error().stack ?? "").split("\n").slice(2, 5).map((l) => l.trim().replace(/^at /, "").replace(/\(.*\//, "(")).join(" < ").slice(0, 200) });
+		}
 		if (this.failAt && this.stats.saves === this.failAt) throw new Error("Durable Object reset because its code was updated (simulated: failSaveAt)");
 		this.stats.blocks += puts.length + dels.length;
 		if (this.#log) return this.#saveLog(puts, dels, meta);
