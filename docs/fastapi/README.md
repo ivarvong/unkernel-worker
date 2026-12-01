@@ -481,6 +481,48 @@ and there is no purge-on-POST: with max-age=0 there is nothing fresh to purge. C
 A fill, a revalidation, and the waiters of a collapsed burst all see `MISS` (or EXPIRED / REVALIDATED) and
 share the origin request's `x-trace-url`. Serial requests each get their own trace.
 
+**Freshness check, production, 1:49 PM EST:** five serial public `GET`s of `/health` and of `/items/1` were all
+`Cf-Cache-Status: EXPIRED`, `x-cache: MISS`, `Cache-Control: public, max-age=0, must-revalidate`, and each had
+its own `x-trace-url` (no HIT, no reused body).
+
+Worker-clock A/B, production `unkernel-redis-poc` version `f64e83f0-357a-4a2f-ac6c-200f329af12c` (PR #38,
+`774d3b865d2988485d873af9bec45c00230b828a`), 1:48–1:49 PM EST, `POST /vm/fastapi/web/bench` with
+`{sameUrl, collapse}`, c=8, n=96, same URL (`/health` or `/items/1`). off = `cache: "no-store"` (each request is
+its own origin fetch); on = Workers Caching collapse. `originHits` is the DO's `httpOrigin` delta. Collapsing is
+per colo; the Worker entry colo flaps (DO stays IAD). All 96/96 were HTTP 200.
+([data](data/speed/prod-collapse-wbench.jsonl))
+
+| case | rep | worker colo | off origin / n | on origin / n | off p50 ms | on p50 ms | off req/s | on req/s |
+|---|---|---|---|---|---|---|---|---|
+| health | 1 | DFW / DFW | 96 / 96 | 12 / 96 | 127 | 166 | 59.3 | 46.6 |
+| health | 2 | EWR / DFW | 96 / 96 | 12 / 96 | 96 | 170 | 67.8 | 45.2 |
+| health | 3 | DFW / DFW | 96 / 96 | 12 / 96 | 108 | 166 | 61.6 | 47.1 |
+| get | 1 | DFW / EWR | 96 / 96 | 12 / 96 | 158 | 78 | 41.7 | 96.7 |
+| get | 2 | EWR / DFW | 96 / 96 | 12 / 96 | 127 | 157 | 50.2 | 50.0 |
+| get | 3 | DFW / EWR | 96 / 96 | 12 / 96 | 157 | 74 | 48.3 | 106 |
+
+`on` origin hits were exactly n/c = 12 every time (`originPerReq` 0.125); `off` was 96 (`originPerReq` 1).
+`Cf-Cache-Status` was DYNAMIC on `off` and EXPIRED on `on`; `x-cache` was MISS on every request (max-age=0,
+never a HIT). p50 / req/s move with the entry colo (EWR is closer to IAD than DFW). In the two health repeats
+where both arms entered DFW, collapse had a higher p50 (166 vs 108–127 ms: waiters wait on the single fill)
+and a slightly better p99 (208–242 vs 286–296 ms). get p50 looked faster on collapse only when that arm
+entered EWR.
+
+Client-side, same box, public URLs (no auth), c=8, n=96, 1:49–1:50 PM EST. Unique `x-trace-url`s stand in for
+origin hits (collapsed waiters share a trace). The unique-query arm (`?_=i`) is a distinct cache key per
+request, so it does not collapse. The box anycast flaps across EWR, DFW, IAD (and once ATL), so same-URL
+collapse is weaker than the Worker-clock 1/8 — each colo collapses only its own waiters.
+([data](data/speed/prod-collapse-client.jsonl))
+
+| case | rep | unique-query traces / n | collapse traces / n | unique-query p50 ms | collapse p50 ms | unique-query req/s | collapse req/s |
+|---|---|---|---|---|---|---|---|
+| health | 1 | 96 / 96 | 39 / 96 | 418 | 348 | 16.8 | 23.7 |
+| health | 2 | 96 / 96 | 40 / 96 | 370 | 251 | 21.6 | 28.5 |
+| health | 3 | 96 / 96 | 41 / 96 | 242 | 225 | 30.7 | 31.6 |
+| get | 1 | 96 / 96 | 36 / 96 | 405 | 319 | 20.2 | 23.3 |
+| get | 2 | 96 / 96 | 38 / 96 | 297 | 226 | 24.5 | 31.7 |
+| get | 3 | 96 / 96 | 38 / 96 | 259 | 214 | 27.5 | 30.7 |
+
 fastapi-enam is still running as a point-in-time copy; it is not the public default and it diverges from fastapi
 on every write. Ivar has not decided its fate.
 
