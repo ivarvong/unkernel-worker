@@ -417,6 +417,44 @@ post 29.2 → 29.3 ms ([data](data/speed/kotel-overhead-local.jsonl)), and kwtel
 per request, so it can't be sampled. It is off for `fastapi` (`POST /vm/fastapi/web/telemetry {"on":false}`); the
 guest kernel lane on the public pages then shows the guest's idle periods only.
 
+## Nearby Durable Object (fastapi-enam)
+
+The 40–100 ms left in earlier Worker-side benches was the **Worker <-> DO round trip**, not guest time. Diagnosis
+(1:27–1:30 PM EST, Tuesday December 1, 2026, America/New_York):
+
+- The **fastapi DO is in IAD** (Ashburn). Confirmed two ways: a `/cdn-cgi/trace` fetch from inside the DO
+  (`GET /vm/fastapi/web/where`), and the ping vs the Worker's entry colo (`request.cf.colo`).
+- The **Worker's entry colo for this box flaps** (Cloudflare anycast on the box's IPv6 egress): in one afternoon,
+  IAD, EWR, ATL, DFW and CDG. Earlier traced benches: IAD ping p50 7 ms, EWR 15–17 ms, DFW 39 ms, CDG 92 ms.
+  The 40–100 ms was the box entering DFW or CDG, then the Worker in that colo calling a DO in IAD — not the DO
+  sitting far from NYC. A caller who consistently enters EWR (typical for NYC) already sees ~15–25 ms.
+- A second VM, `fastapi-enam`, was first created with `locationHint: "enam"` and restored from a **point-in-time
+  copy** of fastapi's data disk (Postgres stopped, then `POST /vm/fastapi/web/export` to the existing
+  `unkernel-redis-poc-golden` bucket, then `POST /vm/fastapi-enam/web/import` with an eager copy). It is a copy,
+  not shared and not replicated: writes after 1:27 PM EST diverge. The hint is only honoured on the object's
+  first `get()`.
+- **The new DO also landed in IAD** (cdn-cgi/trace and pings match IAD, not EWR). `enam` is a region, not a city;
+  IAD is already the Eastern North America site. There is no location hint that pins a DO to EWR.
+
+Worker <-> DO ping (same afternoon, `/web/where` plus the benches; both DOs in IAD):
+
+| Worker colo | fastapi p50 (n) | fastapi-enam p50 (n) |
+|---|---|---|
+| EWR | 17 ms (n=10) | 16 ms (n=13) |
+| ATL | 30 ms (n=9) | 20 ms (n=6) |
+| DFW | 40 ms (n=11) | 35 ms (n=11) |
+
+Public paths (same allowlist, sanitization and per-IP rate limits as fastapi; not the default):
+https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi-enam/http/ and
+https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi-enam/traces
+
+Worker-clock A/B, 3 repeats × 100, 1:30–1:33 PM EST, version `1e5d84e4-bbd0-4719-964d-5ef7e1841b7a`
+([data](data/speed/prod-enam-wbench.jsonl)). Medians move with the Worker's entry colo, not with the VM:
+when a repeat of both arms entered the same colo, p50 matched (POST c=1 ATL: 40 vs 39 ms, ping 16 ms both).
+No clear placement win, so **public traffic stays on `/vm/fastapi`**. A Durable Object cannot follow each
+caller; one writer in one colo is the source of truth, and a DO per region would be separate Postgres copies
+that diverge.
+
 ## Reproduce
 
 ```bash
