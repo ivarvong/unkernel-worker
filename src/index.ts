@@ -14,6 +14,8 @@ import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts"
 import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, socketsBackend } from "./net.ts";
+import { GitMirror, mirrorRange, mirrorSink } from "./mirror.ts";
+export { GitMirror };
 import { vclock } from "../unkernel/js/core/wasi.ts";
 import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
@@ -193,6 +195,8 @@ function hopPct(xs: number[], p: number): number | null {
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
+	/** The mirror upload sink (mirror.ts): null unless MIRROR=1 and MIRROR_TOKEN are set. */
+	#sink() { return mirrorSink(this.env as Parameters<typeof mirrorSink>[0]); }
 	/** Rows written by this instance (countRows). */
 	#acct: { rows: number; statements: number; reads?: number } = { rows: 0, statements: 0, reads: 0 };
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -366,6 +370,7 @@ export class VM extends DurableObject {
 		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
+		mirrorSink: () => this.#sink(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
 		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
@@ -679,7 +684,7 @@ export class VM extends DurableObject {
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
 			const vm = await createKernelOn(platform, {
-				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), this.#sink()),
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
@@ -2612,6 +2617,14 @@ export default {
 		const url = new URL(req.url);
 		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
 		if (!ns) return new Response("no VM namespace\n", { status: 500 });
+		// GET/HEAD /git/<host>/<org>/<repo>.git/<file>: a static mirror (mirror.ts), read-only, through the cached
+		// GitMirror entrypoint. Off unless MIRROR=1. Range on objects above the cache's size limit: R2 directly.
+		if (url.pathname.startsWith("/git/") && (env as { MIRROR?: string }).MIRROR === "1") {
+			const big = env.GOLDEN ? await mirrorRange(req, env.GOLDEN) : null;
+			if (big) return big;
+			const gm = (ctx as unknown as { exports?: { GitMirror?: Fetcher } }).exports?.GitMirror;
+			return gm ? gm.fetch(req) : new Response("no GitMirror entrypoint\n", { status: 500 });
+		}
 		// One-time 10-minute terminal sign-in code. Minted with RUN_TOKEN; visiting /?code= sets HttpOnly cookie ukt.
 		if (url.pathname === "/terminal/code") {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });

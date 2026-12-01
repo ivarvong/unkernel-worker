@@ -2,6 +2,7 @@
 // The guest's network on Workers: TCP through cloudflare:sockets connect(),
 // DNS over HTTPS. No UDP (the SDK answers DHCP and DNS itself).
 import { connect } from "cloudflare:sockets";
+import { MIRROR_SINK_ADDR, mirrorSinkConn, type MirrorSink } from "./mirror.ts";
 import type { NetBackend, NetConnection, NetConnectionEvents } from "../unkernel/js/core/net.ts";
 
 const DOH = "https://cloudflare-dns.com/dns-query";
@@ -187,7 +188,8 @@ const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
 	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
 };
 
-export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS): NetBackend {
+/** `sink`: the mirror upload sink (mirror.ts), reachable at MIRROR_SINK_ADDR:80 only when given. */
+export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, sink: MirrorSink | null = null): NetBackend {
 	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
 	let logged = 0;
 	const log = (m: string) => { if (logged < LOG_MAX) log0(m.slice(0, 300)); else if (logged === LOG_MAX) log0("[net] further log lines dropped"); logged++; };
@@ -199,6 +201,7 @@ export function socketsBackend(log0: (m: string) => void = () => {}, policy: Egr
 		connect({ host, port }, ev) {
 			if (conns >= MAX_CONNS) { log(`[net] refused ${host}:${port}: ${MAX_CONNS} connections open`); return refused(ev, "too many connections"); }
 			if (host === GATEWAY && port === 80) { conns++; let ended = false; return gateway(ev, log, policy, () => { if (!ended) { ended = true; conns--; } }); }
+			if (sink && host === MIRROR_SINK_ADDR && port === 80) { conns++; let ended = false; return mirrorSinkConn(ev, log, sink, () => { if (!ended) { ended = true; conns--; } }); }
 			if (privateAddress(host) || (!policy.open && (!resolved.has(host) || !policy.ports.includes(port)))) {
 				log(`[net] egress refused ${host}:${port}`);
 				return refused(ev, "egress not allowed");

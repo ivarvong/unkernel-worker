@@ -3,7 +3,7 @@
 // served here through the CI platform's routes (as unkernel-ci serves it), everything else by index.ts.
 import base from "./index.ts";
 import { platformFetch, platformScheduled } from "./platform/routes.ts";
-export { VM } from "./index.ts";
+export { VM, GitMirror } from "./index.ts";
 export { CI } from "./ci.ts";
 export { Platform } from "./platform/registry.ts";
 
