@@ -18,3 +18,16 @@ Each folder is one workstream's drop: its diff (against the tree of that day, mo
 | swapdrop | swap/zswap kernel config and dirty gate (merged) | |
 | sec, speed, reliab, platform | the reviews and fixes merged earlier | |
 | wp | WordPress workload, bench and perf results | page cache hit 6.5 ms; PHP JIT loses under emulation |
+
+## Status on main (2026-12-01)
+
+These folders stay as they were recorded. What has since landed on `main` in its own PR:
+
+| Folder | On main |
+|---|---|
+| chunks | yes: log-segment data disk, [#12](https://github.com/ivarvong/unkernel-worker/pull/12) |
+| kprof | yes: `src/kprof.ts`, off unless `KPROF_PERIOD` is set; profiles on restored hops after [unkernel#3](https://github.com/ivarvong/unkernel/pull/3) |
+| swapdrop | yes: `src/swap.ts` (swapfile on the data disk, zswap) |
+| kotel | WordPress SQL capture for one render, [#5](https://github.com/ivarvong/unkernel-worker/pull/5) with [unkernel#2](https://github.com/ivarvong/unkernel/pull/2); live OTLP export is [#1](https://github.com/ivarvong/unkernel-worker/pull/1) / [unkernel#1](https://github.com/ivarvong/unkernel/pull/1) |
+| wasmproc, nodeperf, phpwasm | not merged; the host-compiled wasm direction continues in [#17](https://github.com/ivarvong/unkernel-worker/pull/17) (off by default) |
+| kfault, kwaf, kperf, memtier, integ, wp, sec, speed, reliab, platform | records only |
