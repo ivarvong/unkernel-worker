@@ -786,6 +786,8 @@ export class VM extends DurableObject {
 	 * 2 more have finished, or DEFER_MAX_MS): a storage write before the response is sent holds the response at the
 	 * DO's output gate, and the save's sync holds the guest at its next yield (yieldGate). The flush still completes
 	 * only once durable, so fsync/fdatasync keep their meaning; only the flushing guest task waits longer.
+	 * Off unless DISK_DEFER=1: in A/B (docs/fastapi/README.md "Speed") it was within noise and it widens the
+	 * synchronous_commit=off loss window by up to DEFER_MAX_MS.
 	 */
 	#httpInflight = 0;
 	#httpNoDefer = 0;
@@ -800,7 +802,7 @@ export class VM extends DurableObject {
 	}
 	/** Resolves when no guest HTTP request is in flight, after 2 more finish, or after DEFER_MAX_MS (default 100). */
 	#afterResponses(): Promise<void> | undefined {
-		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER === "0") return undefined;
+		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER !== "1") return undefined;
 		const t0 = Date.now(), done0 = this.#httpDone, max = Number((this.env as { DEFER_MAX_MS?: string }).DEFER_MAX_MS) || 100;
 		this.deferStats.deferred++;
 		return new Promise<void>((resolve) => {
