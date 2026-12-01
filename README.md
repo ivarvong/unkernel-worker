@@ -132,6 +132,20 @@ chmod 600 .env
 npx cf deploy --secrets-file .env
 ```
 
+Seed the guest's base image into the bucket (optional, recommended before the first boot):
+
+```sh
+tools/seed-base-image.sh unkernel-golden    # alpine.erofs -> base/sha256/<hex>, verified after upload
+```
+
+Every boot path (`/run/`, jobs, the terminal, `/vm/<id>/http/`) gets the base image from `src/base-image.ts`, where
+each image is pinned by sha256 and size. Read order: this isolate's memory (one shared copy per image, 3.9 MiB in
+total), then R2 at `base/sha256/<hex>`, then the upstream release URL as a last resort. Bytes from R2 or upstream are
+used only if they match the pin. A mismatching R2 object is deleted and the image is fetched upstream. A mismatching
+upstream download fails the boot with an error. An upstream load is written to R2 once, so a Worker with an empty
+bucket seeds it on its first boot, and later boots no longer depend on upstream. `/run/` replies report the load
+in `baseImage` (`source`: memory, r2 or upstream; `ms`; `verified`).
+
 Open `https://unkernel.<your-subdomain>.workers.dev/?t=<VM_TOKEN>&vm=<id>` for a terminal, or run commands:
 
 ```sh
