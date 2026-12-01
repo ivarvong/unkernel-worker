@@ -47,6 +47,9 @@
 // its chunk rows, which are all writes made since the golden was imported.
 import type { OverlayStore, StoreIndex } from "../unkernel/js/core/block.ts";
 import { starve, yieldGate } from "../unkernel/js/core/wasi.ts";
+
+/** Every storage sync of a disk save (performance.now() before and after, the store's counters after): src/otel.ts. */
+export const syncHook: { fn: null | ((t0: number, t1: number, stats: { rows: number; bytes: number; saves: number }) => void) } = { fn: null };
 import { ZSWAP_DEFAULT_PCT } from "./swap.ts";
 
 export const BLOCK = 4096;
@@ -1003,7 +1006,7 @@ export class SqlStore implements OverlayStore {
 
 	async #sync(): Promise<void> {
 		this.stats.chunks++;
-		const t = Date.now();
+		const t = Date.now(), p0 = performance.now();
 		// The guest waits at its next yield until this is durable (wasi.ts yieldGate).
 		const synced = this.#storage.sync();
 		yieldGate.hold(synced);
@@ -1013,6 +1016,7 @@ export class SqlStore implements OverlayStore {
 		if (this.#syncs.length < 20000) this.#syncs.push(ms);
 		this.stats.syncMs += ms;
 		if (ms > this.stats.maxSyncMs) this.stats.maxSyncMs = ms;
+		syncHook.fn?.(p0, performance.now(), this.stats);
 	}
 
 	async #saveLog(puts: Array<[number, Uint8Array]>, dels: number[], meta?: { gen: number }): Promise<void> {

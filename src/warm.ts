@@ -12,7 +12,9 @@ import { stampCmd } from "./trace.ts";
 // a time, each checked against its sha256: the isolate holds one part (1 MiB), never a second copy of the memory.
 
 /** The kernel bundle this Worker is built with: src/unkernel.wasm's sha256 (fetch-kernel.sh KERNEL_SHA). */
-export const KERNEL_SHA = "a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54";
+export const KERNEL_SHA = "0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad";
+/** hygieneScript's seed: 16 bytes for the machine-id, 64 for the kernel's pool. */
+export const HYGIENE_SEED_BYTES = 80;
 /** This file's manifest format; a clone refuses another. */
 export const WARM_FORMAT = 1;
 
@@ -100,8 +102,9 @@ export async function warmManifest(bucket: R2Bucket, name: string): Promise<Warm
  * has it; else the write alone, which mixes but does not rekey: see warm e2e), then a fresh machine-id and hostname.
  */
 export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolean, opts: { stamp: boolean; sleepS: number } = { stamp: false, sleepS: 0 }): string {
+	// The machine-id (world-readable) takes the first 16 bytes; only the rest go into the pool.
 	let bin = "";
-	for (const b of seed) bin += String.fromCharCode(b);
+	for (const b of seed.subarray(16)) bin += String.fromCharCode(b);
 	const b64 = btoa(bin);
 	const mid = Array.from(seed.subarray(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
 	const lines = [

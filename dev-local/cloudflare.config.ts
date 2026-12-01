@@ -24,6 +24,7 @@ export default {
 			triggers.connect({ protocol: "tcp", port: 16380, address: "127.0.0.1" }),
 		],
 		env: {
+			LOADER: bindings.workerLoader(),
 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
 			VERSION: bindings.versionMetadata(),
 			// Workers AI (LLM_UPSTREAM=binding) is not bound here on purpose: an AI binding makes every `cf dev` open a
