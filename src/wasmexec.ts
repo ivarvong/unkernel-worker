@@ -433,12 +433,19 @@ function wasi(st) {
 
 // The previous run's memory, until it is collected: a loaded isolate is reused for the next run of the same module
 // (same Loader id), and a second large memory next to an uncollected one can pass the isolate's memory limit.
-let prevMem = null;
+// A run still in progress makes the isolate busy too: concurrent runs of one module (e.g. split-check.sh shards) each
+// get their own isolate.
+let prevMem = null, running = 0;
 const REUSE_MAX = 32 << 20;
 export default class extends WorkerEntrypoint {
-	async run({ argv, environ, sys }) {
+	async run(a) {
 		const old = prevMem && prevMem.deref();
+		if (running > 0) return { busy: old ? old.buffer.byteLength : 1 };
 		if (old && old.buffer.byteLength > REUSE_MAX) return { busy: old.buffer.byteLength };
+		running++;
+		try { return await this.go(a); } finally { running--; }
+	}
+	async go({ argv, environ, sys }) {
 		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
 		const w = wasi(st);
 		const imports = {};

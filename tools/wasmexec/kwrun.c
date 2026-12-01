@@ -154,7 +154,26 @@ static void sha256_fd(int fd, uint64_t size, uint8_t out32[32]) {
 // The module's sha256, cached in the xattr user.kwrun.sha256 as "<64 hex> <ino> <size> <mtime ns>" so a module is
 // hashed once, not every run (a whole-file hash is seconds for a 48 MB module in the guest). A stale cache needs a
 // write that keeps size and mtime; an object the host stores is still checked against the hash by R2 on upload.
-static void module_sha(int fd, const struct stat *s, uint8_t sha[32]) {
+// A sidecar "<module>.sha256" holding "<64 hex> <size>", written where the module is built or uploaded, is used first
+// when its size matches and it is not older than the module, so even the first run on a VM does not hash.
+static int hexsha(const char *t, uint8_t sha[32]) {
+	static const char *hx = "0123456789abcdef"; int ok = 1;
+	for (int i = 0; i < 32 && ok; i++) { const char *a = strchr(hx, t[2 * i]), *b = strchr(hx, t[2 * i + 1]); ok = t[2 * i] && t[2 * i + 1] && a && b; if (ok) sha[i] = (a - hx) << 4 | (b - hx); }
+	return ok;
+}
+static int sidecar_sha(const char *path, const struct stat *s, uint8_t sha[32]) {
+	char sp[4096], t[128]; struct stat ss;
+	if (snprintf(sp, sizeof sp, "%s.sha256", path) >= (int)sizeof sp) return 0;
+	int f = open(sp, O_RDONLY | O_CLOEXEC); if (f < 0) return 0;
+	ssize_t n = fstat(f, &ss) == 0 ? read(f, t, sizeof t - 1) : -1; close(f);
+	if (n < 66 || t[64] != ' ') return 0;
+	t[n] = 0;
+	if (strtoull(t + 65, NULL, 10) != (unsigned long long)s->st_size) return 0;
+	if (ss.st_mtim.tv_sec < s->st_mtim.tv_sec || (ss.st_mtim.tv_sec == s->st_mtim.tv_sec && ss.st_mtim.tv_nsec < s->st_mtim.tv_nsec)) return 0;
+	return hexsha(t, sha);
+}
+static void module_sha(const char *path, int fd, const struct stat *s, uint8_t sha[32]) {
+	if (sidecar_sha(path, s, sha)) return;
 	char want[160], got[160]; static const char *hx = "0123456789abcdef";
 	int wl = snprintf(want, sizeof want, " %llu %llu %llu", (unsigned long long)s->st_ino, (unsigned long long)s->st_size,
 		(unsigned long long)(s->st_mtim.tv_sec * 1000000000ull + s->st_mtim.tv_nsec));
@@ -175,7 +194,7 @@ int main(int argc, char **argv, char **envp) {
 	int w0 = open(argv[1], O_RDONLY | O_CLOEXEC); if (w0 < 0) die(argv[1]);
 	int wf = fcntl(w0, F_DUPFD_CLOEXEC, 10); close(w0); // the host pulls a module it lacks with OP_PREAD on this fd
 	struct stat ws; if (fstat(wf, &ws) < 0) die("fstat");
-	uint8_t sha[32]; module_sha(wf, &ws, sha);
+	uint8_t sha[32]; module_sha(argv[1], wf, &ws, sha);
 	size_t slen = 0; int envc = 0;
 	for (int i = 1; i < argc; i++) slen += strlen(argv[i]) + 1;
 	for (char **e = envp; *e; e++, envc++) slen += strlen(*e) + 1;
