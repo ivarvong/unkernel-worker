@@ -7,7 +7,8 @@ PoC ([../redis-poc.md](../redis-poc.md)): plain, RAM plus a snapshot on stop and
 All numbers below were measured on **Tuesday, December 1, 2026, 8:30–9:15 AM EST (America/New_York)**. "Local" is
 `cf dev` (workerd/miniflare) on the box (8 vCPU, shared with other work, load average ~3). "Prod" is the Worker
 `unkernel-redis-poc` (version `f2520a13-d6f8-45ef-8b9b-ea4f16299246` for the measurements), driven from the same box
-over the Internet. "Native" is the same Alpine 3.24 packages (x86_64) in a chroot on the box. Raw JSON is in [data/](data/).
+over the Internet (then redeployed from merged main as version `07ee35b4-568c-406a-8d90-b23371b6af62` at 9:15 AM EST;
+the first request after that deploy restored the snapshot in 1.24 s and Redis still answered PONG). "Native" is the same Alpine 3.24 packages (x86_64) in a chroot on the box. Raw JSON is in [data/](data/).
 
 ## What runs
 
@@ -55,7 +56,7 @@ Postgres is sized for the 96 MiB guest: `shared_buffers=12MB`, `max_connections=
 | of which `apk add` | 2.0 s | 42 s | 64 s |
 | boot from scratch to first `200 /health` (kernel, swap, Postgres start, uvicorn + imports) | 0.64 s (start only) | 17.7–20.0 s | 23.6–24.5 s |
 | RAM snapshot on stop (`POST /web/stop`) | – | 0.37 s, 85 rows, 87.7–88.3 MB | 2.1 s wall, 82 rows, 85.3 MB |
-| **cold start from snapshot to first 200** (client wall) | – | 0.34–0.85 s; 0.64 s from a fresh workerd process | **0.70–0.97 s** |
+| **cold start from snapshot to first 200** (client wall) | – | 0.34–0.85 s; 0.64 s from a fresh workerd process | **0.70–0.97 s**; 1.24 s in a fresh isolate after a deploy |
 | in-DO restore (`boot.totalMs`) | – | 301–811 ms | 91–131 ms (prod timers move only at I/O, so this is a floor) |
 
 The snapshot is 96 MiB of guest RAM minus free pages, stored raw (no compression package). Data written before a
