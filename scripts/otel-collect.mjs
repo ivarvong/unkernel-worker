@@ -15,7 +15,6 @@ const auth = { authorization: `Bearer ${tok}` };
 const now = () => performance.timeOrigin + performance.now(); // epoch ms, sub-ms
 const hex = (b) => [...crypto.getRandomValues(new Uint8Array(b))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-const laneOf = (comm) => /^python|uvicorn|gunicorn/.test(comm) ? "uvicorn / python" : /^postgres|^postmaster/.test(comm) ? "postgres" : "guest kernel";
 
 async function one(kind, i) {
 	const traceId = hex(16), span = hex(8);

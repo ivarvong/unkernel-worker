@@ -275,7 +275,7 @@ async function expand(entry: JobEntry, repo: RepoView): Promise<Array<Omit<GenJo
 	switch (entry.generate) {
 		case "script": {
 			const pkg = JSON.parse((await repo.read("package.json")) ?? "{}") as { scripts?: Record<string, string> };
-			const parts = scriptParts(pkg.scripts ?? {}, entry.script).filter((p) => !exclude.includes(p) && !/^rm -rf /.test(p));
+			const parts = scriptParts(pkg.scripts ?? {}, entry.script).filter((p) => !exclude.includes(p) && !p.startsWith("rm -rf "));
 			return parts.map((p, i) => {
 				const file = p.split(/\s+/).find((w) => /[\w-]+\/[\w./-]+\.\w+$/.test(w)) ?? `part${i}`;
 				return { ...strip(base), name: tpl(entry.name ?? "{cmd}", { stem: stemOf(file), file, cmd: p, i }), cmd: prefix + p, source: `script ${entry.script}` };
@@ -319,7 +319,7 @@ export async function generateJobs(config: PipelineConfig, repo: RepoView): Prom
 		for (const j of await expand(entry, repo)) {
 			const o = config.overrides?.[j.name];
 			if (o?.skip) continue;
-			const env = { ...(d.env ?? {}), ...(j.env ?? {}), ...(o?.env ?? {}) };
+			const env = { ...d.env, ...j.env, ...o?.env };
 			const g: GenJob = {
 				name: j.name, cmd: (o?.cmdPrefix ?? "") + j.cmd, source: j.source,
 				memoryMiB: o?.memoryMiB ?? j.memoryMiB ?? d.memoryMiB ?? 96,

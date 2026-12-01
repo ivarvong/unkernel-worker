@@ -462,7 +462,7 @@ export class VM extends DurableObject {
 	async diskPrepare(name: string, noImport = false, opts: { layout?: string; disk?: Partial<DiskConfig> } = {}): Promise<Record<string, unknown>> {
 		void noImport; // a lazy shard copies nothing: there is no import to hold back
 		const r0 = this.#acct.rows, t0 = Date.now();
-		const cfg = this.#cfg({ ...(opts.disk ?? {}), ...(opts.layout ? { layout: opts.layout } : {}) });
+		const cfg = this.#cfg({ ...opts.disk, ...(opts.layout ? { layout: opts.layout } : {}) });
 		const layout = cfg.layout, kib = goldenKibFor(cfg);
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		const m = bucket ? await goldenManifest(bucket, name).catch(() => undefined) : undefined;
@@ -621,7 +621,7 @@ export class VM extends DurableObject {
 		const r0 = this.#acct.rows;
 		// A request's disk config (DiskConfig): its memoryMiB wins over the argument, its swapMiB over `swap`, and its
 		// zswap knobs run before the commands (the swapfile itself is swap.ts's, on before the first command).
-		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...(opts.disk ?? {}) });
+		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...opts.disk });
 		if (opts.disk) { memoryMiB = cfg.memoryMiB; if (cmds.length) cmds = [guestPrelude(cfg) + cmds[0], ...cmds.slice(1)]; }
 		const q0 = this.#acct.reads ?? 0;
 		const ob = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? opts.baseImage : undefined;
@@ -1952,7 +1952,7 @@ export class VM extends DurableObject {
 				if (!pr) throw new DOMException("guest http timed out", "TimeoutError");
 				r = pr;
 			} else {
-				for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
+				for (const k of Array.from(h.keys())) if (k.startsWith("x-uk-")) h.delete(k); // delete while iterating: copy the keys
 				const init = { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) } as const;
 				// Traced: the same fetchOver as vm.fetch(), with the bridge's steps marked.
 				r = tr ? await fetchOver(async (port, o) => {
@@ -2661,7 +2661,7 @@ async function publicHttp(req: Request, env: Env, vm: string, path: string): Pro
 	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 	const h = new Headers(req.headers);
 	for (const k of ["authorization", "cookie", "traceparent", "tracestate", "x-bench-arm"]) h.delete(k);
-	for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
+	for (const k of Array.from(h.keys())) if (k.startsWith("x-uk-")) h.delete(k); // delete while iterating: copy the keys
 	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
 	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 	const cl = req.headers.get("content-length");
@@ -2877,7 +2877,7 @@ async function redisWbench(env: Env, stub: DurableObjectStub<VM>, req: Request):
 		guest_write_to_reply_p50: hop ? hopPct(pair(dToG, gFrom), 50) : null,
 		guest_reply_to_do_send_p50: hop ? hopPct(pair(gFrom, dToW), 50) : null,
 		do_recv_to_send_p50: hop ? hopPct(pair(dFrom, dToW), 50) : null,
-		bridge_p50: hop ? hopPct([...pair(dFrom, dToG).map((x, i) => x + (pair(gFrom, dToW)[i] ?? 0))], 50) : null,
+		bridge_p50: hop ? hopPct(pair(dFrom, dToG).map((x, i) => x + (pair(gFrom, dToW)[i] ?? 0)), 50) : null,
 		counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
 		workerColo, doColo: here.colo, doLoc: here.loc,
 	};

@@ -71,8 +71,9 @@ function term(vm, cmds, until, maxMs) {
 		ws.binaryType = "arraybuffer";
 		const dec = new TextDecoder();
 		let out = "", sent = 0, i = 0;
-		const clean = () => out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
-		const done = (err) => { clearInterval(iv); clearTimeout(to); try { ws.close(); } catch {} err ? reject(Object.assign(new Error(err), { ctx: clean().slice(-3000) })) : resolve(clean()); };
+		// oxlint-disable-next-line no-control-regex -- strips ANSI escape sequences (ESC is the point)
+		const clean = () => out.replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
+		const done = (err) => { clearInterval(iv); clearTimeout(to); try { ws.close(); } catch {} if (err) reject(Object.assign(new Error(err), { ctx: clean().slice(-3000) })); else resolve(clean()); };
 		ws.onmessage = (e) => { if (typeof e.data !== "string") out += dec.decode(e.data, { stream: true }); };
 		ws.onerror = () => done("websocket error");
 		ws.onclose = (e) => done(`websocket closed ${e.code} ${e.reason}`);
@@ -248,7 +249,7 @@ const stages = [
 	["base-image", async () => {
 		// The base image (src/base-image.ts): memory, then R2 (base/sha256/<hex>), then upstream; sha256 checked before use.
 		// Local only (E2E_HOOKS: opts.baseImage { upstream, dropMemory }; PUT /dev/r2/ writes the simulated bucket).
-		if (!/^http:\/\/127\.0\.0\.1:/.test(BASE)) return { skip: "local only (E2E_HOOKS, /dev/r2/)" };
+		if (!BASE.startsWith("http://127.0.0.1:")) return { skip: "local only (E2E_HOOKS, /dev/r2/)" };
 		const vm = `${tag}-img`, DEAD = "https://upstream.invalid/alpine.erofs";
 		const boot = (hooks) => run(vm, ["true"], { timeoutSec: 60, baseImage: hooks });
 		const ok = (j, src, what) => must(j.baseImage?.source === src && j.baseImage.verified === true && res(j, 0).code === 0, `${what}: want source ${src}, got ${JSON.stringify(j.baseImage)}`, brief(j));
@@ -357,7 +358,7 @@ if (process.env.E2E_LLMGW === "1") stages.push(["llmgw", async () => {
 	must(status(o(1)) === "400" && /\*{20,}/.test(o(1)), `echo ${status(o(1))}: the echoed credential was not masked`, o(1).slice(0, 400).replaceAll(key, "<KEY>"));
 	const codes = [2, 3, 4, 5, 6].map((i) => status(o(i)));
 	must(codes.join() === "403,403,403,403,405", `refusals ${codes.join()} (want 403,403,403,403,405)`, codes);
-	must(/^HTTP\/1\.1 413/.test(o(7)), `oversize: ${o(7).slice(0, 80)}`);
+	must(o(7).startsWith("HTTP/1.1 413"), `oversize: ${o(7).slice(0, 80)}`);
 	const budget = o(9).replace(/\s+/g, " ").trim();
 	must(/429/.test(budget), `budget: no 429 (${budget})`);
 	const leaks = { replies: hits(Buffer.from(JSON.stringify(j))), devLog: process.env.E2E_DEV_LOG ? hits(readFileSync(process.env.E2E_DEV_LOG)) : 0, storage: 0 };
@@ -414,7 +415,7 @@ if (process.env.E2E_LLMGW_AI === "1") stages.push(["llmgw/ai", async () => {
 	must(status(o(5)) === "200" && o(5).includes(`"id":"${M}"`), `models: ${o(5).slice(0, 300)}`);
 	// The caps: the first request asked for 99999 tokens at "max"; the Worker sent 1024 at "low".
 	const firstAi = (j.logs ?? []).find((l) => l.startsWith("[llm] ai ")) ?? "";
-	must(/^\[llm\] ai stream max=1024 effort=low /.test(firstAi), `caps: first request logged "${firstAi.slice(0, 80)}" (want max=1024 effort=low)`, j.logs);
+	must(firstAi.startsWith("[llm] ai stream max=1024 effort=low "), `caps: first request logged "${firstAi.slice(0, 80)}" (want max=1024 effort=low)`, j.logs);
 	// 7: the token ledger (TB tokens): 427 spent above, 175 per text request, so 200 200 429 429.
 	const seq = o(7).match(/HTTP\/1\.1 \d+/g)?.map((x) => x.slice(9)).join() ?? "";
 	const want = [];
