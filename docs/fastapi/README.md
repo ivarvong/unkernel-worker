@@ -178,10 +178,13 @@ Prod (`unkernel-redis-poc` version `15a4e152`), kotel off, 3 interleaved repeats
   (this box's requests landed in four): IAD 25 ms (min 7, n=165), DFW 41 (n=135), SEA 75 (n=60), LAX 84 (n=180).
   The DO lives near IAD; the code can't move an existing DO. The client totals from this box (100–300 ms) are
   mostly box→edge network today and too noisy for a client-side prod A/B ([data/ab/prod.jsonl](data/ab/prod.jsonl)).
-- **Redis c=1 floor (~84 req/s, ~11 ms/op, LD-3)**: the same hop. Its hop-bench put ~10 ms in Worker↔DO
-  request-reply with 0 ms in the DO ([../redis-prod/REPORT.md](../redis-prod/REPORT.md)); that matches the
-  near-colo ping here (IAD min 7 ms). Pipelining or concurrency amortizes it; the bridge fix does not apply (Redis
-  uses `redisPump`, not kwtty CONNECT).
+- **Redis c=1 floor (LD-3):** the same Worker↔DO hop. A Worker-clock bench (`POST /vm/redis96/redis/wbench`,
+  1:58–2:02 PM EST, version `1498bea5-3a8c-4894-91df-bb8852532224`) split it by ingress colo. The Redis DO is in
+  **EWR** (the FastAPI DO is in IAD). In-DO bridge write/wake and guest Redis were found to be under 1 ms (the DO
+  timer's resolution); the per-command floor equals a trivial `redisTick` RPC. Median Worker-clock PING p50:
+  IAD 21 ms (~47 req/s), DFW 43.5 ms (~23 req/s), ARN 99 ms (~10 req/s), MAD 99.5 ms (~10 req/s). No EWR entry
+  colo was observed this pass. Pipeline coalesce (P=16) and redisCmd socket reuse were kept; production hop
+  traces were turned off (no p50 win). Details: [../redis-prod/REPORT.md](../redis-prod/REPORT.md).
 - **The 502**: not reproduced: 0 errors in 3,600 prod A/B requests this morning (version `9e7ef994`, [data/ab/prod.jsonl](data/ab/prod.jsonl)) and ~950 traced ones since this deploy. Locally a 502 came from `ensureWeb` failing
   in a cold boot (`guest boot failed: alpine.erofs … -> 618`, the base image fetch); the earlier prod 502 was likely the
   same class (boot/eviction during the c=16 run), not the request path. Unconfirmed.
