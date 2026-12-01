@@ -70,6 +70,8 @@ function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadM
 const IDLE_MS = 5 * 60 * 1000;
 /** Alarm period while a web kernel is up: flush the data disk and keep the DO isolate scheduled (miniflare otherwise evicts around ~3 min and the in-memory kernel vanishes with no stop hook). */
 const KEEP_MS = 20_000;
+/** How often we send a guest /health on the keep-alive pool so uvicorn (default 5 s) and the pool (4 s) do not drop it. Does not reset the 5-minute VM idle clock. */
+const BRIDGE_KEEP_MS = 3_000;
 const REDIS_SNAP_ROW = 1 << 20;
 const REDIS_SNAP_ROWS_PER_TX = 8;
 const DATA_DISK_NAME = "do-sqlite:kwdata";
@@ -867,6 +869,47 @@ export class VM extends DurableObject {
 	#armKeep(): void {
 		void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
 	}
+	/** When true (default), a 3 s guest /health keeps the HTTP bridge from idling out (4 s pool / 5 s uvicorn). */
+	#bridgeKeepOn = true;
+	#bridgeKeepTimer: ReturnType<typeof setTimeout> | undefined;
+	#bridgeKeepTouches = 0;
+	#bridgeKeepLastMs: number | null = null;
+	#armBridgeKeep(): void {
+		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
+		if (!this.#web || !this.#bridgeKeepOn) return;
+		this.#bridgeKeepTimer = setTimeout(() => { void this.#bridgeTouch(); }, BRIDGE_KEEP_MS);
+	}
+	#disarmBridgeKeep(): void {
+		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
+	}
+	#ensurePool(vm: KernelInstance): GuestHttpPool {
+		if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
+		return this.#webPool.pool;
+	}
+	/** Open or refresh the guest HTTP keep-alive connection. Does not bump #webLast (VM idle is unchanged). */
+	async #bridgeTouch(vm0?: KernelInstance): Promise<boolean> {
+		try {
+			const vm = vm0 ?? (this.#web ? await this.#web : undefined);
+			if (!vm) return false;
+			const t0 = performance.now();
+			const r = await this.#ensurePool(vm).request("GET", "/health", [["host", "127.0.0.1"], ["connection", "keep-alive"]], null);
+			await r.arrayBuffer().catch(() => {});
+			this.#bridgeKeepTouches++;
+			this.#bridgeKeepLastMs = Math.round((performance.now() - t0) * 1000) / 1000;
+			return r.ok;
+		} catch (e) {
+			console.log(`[web] bridge touch: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+			return false;
+		} finally {
+			this.#armBridgeKeep();
+		}
+	}
+	async webBridgeKeep(on: boolean): Promise<Record<string, unknown>> {
+		this.#bridgeKeepOn = on;
+		if (on) { this.#pulseOn(); this.#armBridgeKeep(); if (this.#web) void this.#bridgeTouch(); }
+		else this.#disarmBridgeKeep();
+		return { ok: true, on, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null };
+	}
 
 	async #withWebGate<T>(fn: () => Promise<T>): Promise<T> {
 		let release!: () => void;
@@ -1244,6 +1287,10 @@ export class VM extends DurableObject {
 		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
 		this.#pulseOn();
 		this.#armKeep();
+		if (this.#bridgeKeepOn) {
+			this.#webPool = { vm: vm!, pool: new GuestHttpPool((port) => vm!.connect(port)) };
+			void this.#bridgeTouch(vm!); // eager CONNECT; pass vm so we do not await this.#web (this function is still running)
+		}
 		return vm!;
 	}
 
@@ -1282,6 +1329,9 @@ export class VM extends DurableObject {
 					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
 					await within(vm.sync(), 60000);
 				}
+				this.#disarmBridgeKeep();
+				this.#webPool?.pool.close();
+				this.#webPool = undefined;
 				this.#web = undefined;
 				this.#pulseOff();
 				vm.dispose({ code: 0, reason: why });
@@ -1305,7 +1355,7 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { on: this.#deferOn(), ...this.deferStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { on: this.#deferOn(), ...this.deferStats }, bridgeKeep: { on: this.#bridgeKeepOn, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	#webTelOn(): boolean {
 		this.#ensureRedisSnap();
@@ -1618,11 +1668,11 @@ export class VM extends DurableObject {
 			const pooled = !(body instanceof ReadableStream) && req.headers.get("x-uk-pool") !== "0" && (this.env as { WEB_POOL?: string }).WEB_POOL !== "0";
 			let r: Response;
 			if (pooled) {
-				if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
+				const pool = this.#ensurePool(vm);
 				const hs: [string, string][] = [];
 				for (const [k, v] of h) if (!k.startsWith("x-uk-")) hs.push([k, v]);
 				if (!h.has("accept-encoding")) hs.push(["accept-encoding", "identity"]);
-				const pr = await within(this.#webPool.pool.request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
+				const pr = await within(pool.request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
 				if (!pr) throw new DOMException("guest http timed out", "TimeoutError");
 				r = pr;
 			} else {
@@ -2129,6 +2179,53 @@ async function collapseBench(ctx: ExecutionContext, stub: DurableObjectStub<VM>,
 	return { case: kind, c, n, sameUrl: true, collapse, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), originHits, originPerReq: +(originHits / n).toFixed(3), xcache, cfCacheStatus: cfst, workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc };
 }
 
+
+/**
+ * Worker-clock after-idle A/B: n GETs of one URL, each preceded by idleMs of sleep
+ * (default 5200, above the 4 s guest-pool / 5 s uvicorn idle). Reports p50 and the
+ * DO pool's connect vs reuse counters. Does not go through Workers Caching (stub.fetch).
+ */
+async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; n?: number; idleMs?: number; workerColo?: string }): Promise<Record<string, unknown>> {
+	const kind = b.kind === "get" ? "get" : "health";
+	const n = Math.max(1, Math.min(20, Math.floor(Number(b.n) || 6)));
+	const idleMs = Math.max(0, Math.min(15_000, Math.floor(Number(b.idleMs) || 5200)));
+	const path = kind === "get" ? "/items/1" : "/health";
+	const u = `https://bench/vm/${vm}/http${path}`;
+	const stats0 = await stub.webStats() as { bridgeKeep?: { pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
+	const one = async (): Promise<[number, number]> => {
+		const t0 = Date.now();
+		const r = await stub.fetch(new Request(u, { method: "GET" }));
+		await r.arrayBuffer();
+		return [r.status, Date.now() - t0];
+	};
+	await one(); // warm, so the first timed request is after a real idle, not a boot
+	const res: Array<[number, number]> = [];
+	const t0 = Date.now();
+	for (let i = 0; i < n; i++) {
+		await new Promise((r) => setTimeout(r, idleMs));
+		res.push(await one());
+	}
+	const wall = Date.now() - t0;
+	const ms = res.map((r) => r[1]).sort((a, b) => a - b);
+	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
+	const codes: Record<string, number> = {};
+	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
+	const stats1 = await stub.webStats() as { bridgeKeep?: { on?: boolean; touches?: number; lastMs?: number; pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
+	const p0 = stats0.bridgeKeep?.pool ?? {}, p1 = stats1.bridgeKeep?.pool ?? {};
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	return {
+		case: kind, c: 1, n, idleMs, codes,
+		p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99),
+		wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1),
+		opened: (p1.opened ?? 0) - (p0.opened ?? 0),
+		reused: (p1.reused ?? 0) - (p0.reused ?? 0),
+		retried: (p1.retried ?? 0) - (p0.retried ?? 0),
+		closedIdle: (p1.closedIdle ?? 0) - (p0.closedIdle ?? 0),
+		bridgeKeep: stats1.bridgeKeep?.on ?? null,
+		workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc,
+	};
+}
+
 async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
 	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
 	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
@@ -2163,7 +2260,7 @@ async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: Executi
 	// Not for public requests (always traced): there it would add a round trip to every request.
 	let pingMs: number | undefined;
 	if (o.ping !== false) { const q0 = Date.now(); await stub.webPing().catch(() => null); pingMs = Date.now() - q0; }
-	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? req.headers.get("x-uk-colo") ?? "?");
 	const start = Date.now();
 	const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$/.exec((req.headers.get("traceparent") ?? "").trim().toLowerCase());
 	const traceId = m?.[1] ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -2327,8 +2424,12 @@ export class PublicFastApi extends WorkerEntrypoint<Env> {
 		const r = await tracedWeb(req, stub, this.ctx, { ping: false, publicBase: `${url.origin}/vm/${m[1]}/traces`, report: (this.env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
 		const h = new Headers(r.headers);
 		h.delete("set-cookie");
-		if (r.status >= 200 && r.status < 300) h.set("cache-control", "public, max-age=0, must-revalidate");
-		else h.set("cache-control", "no-store");
+		if (r.status >= 200 && r.status < 300) {
+			const pth = url.pathname.replace(/^\/vm\/[A-Za-z0-9_-]{1,64}\/http/, "") || "/";
+			// /docs and /openapi.json are static; a real TTL avoids a Worker→DO hop on repeats. Data routes stay max-age=0.
+			if (pth === "/docs" || pth === "/openapi.json") h.set("cache-control", "public, max-age=300");
+			else h.set("cache-control", "public, max-age=0, must-revalidate");
+		} else h.set("cache-control", "no-store");
 		// This entrypoint ran, so this fill is a miss; a HIT is served in front of us and keeps the
 		// stored header. Collapsed waiters share this response (same body, same x-trace-url).
 		h.set("x-cache", "MISS");
@@ -2648,7 +2749,7 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
@@ -2671,11 +2772,13 @@ export default {
 				return Response.json(await stub.diskPrepare(b.name, false, { disk: { overlay: false } }));
 			}
 			if (wb[2] === "bench" && req.method === "POST") {
-				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2] & { collapse?: boolean; sameUrl?: boolean };
+				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2] & { collapse?: boolean; sameUrl?: boolean; idleMs?: number };
 				const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+				if (typeof body.idleMs === "number") return Response.json(await idleBench(stub, wb[1]!, { ...body, workerColo: colo }));
 				if (body.sameUrl || body.collapse !== undefined) return Response.json(await collapseBench(ctx, stub, wb[1]!, { ...body, workerColo: colo }));
 				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
 			}
+			if (wb[2] === "bridge-keep" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webBridgeKeep(b.on !== false)); }
 			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
@@ -2782,7 +2885,10 @@ export default {
 				// collapse still go straight to the DO (traced).
 				if ((req.method === "GET" || req.method === "HEAD") && publicCachePath(path)) {
 					const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
-					const r = await api.fetch(pub);
+					const hPub = new Headers(pub.headers);
+					const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");
+					if (colo) hPub.set("x-uk-colo", colo);
+					const r = await api.fetch(new Request(pub, { headers: hPub }));
 					const h = new Headers(r.headers);
 					const st = (h.get("cf-cache-status") ?? "").toUpperCase();
 					if (st === "HIT") h.set("x-cache", "HIT");
