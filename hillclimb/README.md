@@ -34,7 +34,7 @@ A live `/job` checkpoint of a 96 MiB guest was **22,153,382 B** raw (22 rows in 
 
 ## Guest vs native (CI-shaped suite)
 
-Same fixtures under `hillclimb/workloads/` (regenerate with `generate-workloads.mjs`). Guest tools: Alpine 3.24.4, **gcc 15.2.0**, **jq 1.8.2**, busybox awk / gawk, busybox tar/gzip. Native box: **gcc 14.2.0**, **jq 1.7**, **mawk 1.3.4**, GNU tar/sed. 3 repeats for the guest, 5 for native. Command time only (guest `results[].ms`).
+Same fixtures under `hillclimb/workloads/` (regenerate with `generate-workloads.mjs`). Guest tools: Alpine 3.24.4, **gcc 15.2.0**, **jq 1.8.2**, **gawk** (apk; `/usr/bin/awk` is gawk once installed), GNU sed (apk `sed`; `/bin/sed` is otherwise busybox), busybox tar/gzip. Native box: **gcc 14.2.0**, **jq 1.7**, **mawk 1.3.4** and (when installed) **gawk**, GNU tar/sed. 3 repeats for the guest, 5 for native. Command time only (guest `results[].ms`).
 
 | workload | guest p50 | native p50 | slowdown |
 |---|---|---|---|
@@ -55,6 +55,7 @@ Notes:
 - Alpine **tcc** installed from community but cannot link (`libtcc1.a` not in the package). Compile numbers are gcc only.
 - 1 KB jq is mostly process startup; 1 MB is the fairer CPU comparison.
 - The awk comparison is also a tool mismatch (mawk on the box is unusually fast). gawk in the guest beat busybox awk by only ~9%.
+- **Follow-up (30 Nov 2026, local miniflare, not production):** the 444–486× figure was not an interpreter or I/O anomaly. After `apk add gawk`, guest `awk` *is* gawk (`shell_awk_sed` and `shell_gawk_sed` are the same binary). Guest `sed` was still **busybox sed**, which ran **760.8M** guest insns vs **113.0M** for GNU sed 4.9 on the same 2.1 MiB log (6.73×). Native baseline was mawk at 23 ms; fair native gawk+GNU sed is 50.3 ms (5 repeats, same machine, quiet). Wall ≈ user CPU; `/data` vs `/tmp` identical; decode/slow-TLB shares are tiny. Same-tree A/B on pin `worker-kernel-a039a644`, 3 repeats, identity `2\n2`: suite command p50 **9748 ms** with busybox sed → **6569 ms** with GNU sed (**−32.6%**). vs fair native: 194× → 131×. `setup-guest.mjs` now `apk add sed`. `native-bench.mjs` records mawk and gawk pipelines separately. No kernel change; pin unchanged. Details: measurements were taken in the local hillclimb out/ tree (`awk-sed-root-cause.md`).
 - `/run` boot on these warm-isolate runs was typically 60–200 ms, small next to the compile and awk jobs.
 
 ## kprof (compile)
