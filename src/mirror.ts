@@ -43,12 +43,15 @@ export function contentType(file: string): string {
 }
 
 /**
- * Immutable (content-addressed) files: a year. Pointers (refs, HEAD, packs list, bundle list): stale at once
- * (max-age=0, must-revalidate), so each read reaches R2. With any TTL, cached copies of info/refs and objects/info/packs
- * age independently, and a client could see new refs with an old packs list that lacks their pack. A client reads
- * info/refs before objects/info/packs, and the sink publishes the packs list first, so fresh reads are never torn.
+ * Immutable (content-addressed) files: a year. objects/info/packs: stale at once (max-age=0, must-revalidate), every
+ * read reaches R2. Refs, HEAD, manifest: POINTER_TTL_S. Safe because a refresh only ever adds packs (prepare.sh never
+ * deletes one) and publishes the packs list before the refs: a client reads info/refs first, then the packs list, so
+ * whatever refs it sees (up to POINTER_TTL_S old) name objects in packs the fresher list has. Never the other way
+ * round: a cached packs list with fresher refs could miss the new pack, which is why only the refs may be cached.
  */
-export const cacheControl = (immutable: boolean) => (immutable ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate");
+export const POINTER_TTL_S = 30;
+export const cacheControl = (immutable: boolean, file = "") =>
+	immutable ? "public, max-age=31536000, immutable" : file === "objects/info/packs" ? "public, max-age=0, must-revalidate" : `public, max-age=${POINTER_TTL_S}`;
 
 const notFound = () => new Response("not found\n", { status: 404, headers: { "cache-control": "no-store" } });
 
@@ -73,7 +76,7 @@ export class GitMirror extends WorkerEntrypoint<{ GOLDEN?: R2Bucket; MIRROR?: st
 		if (this.env.MIRROR !== "1" || !this.env.GOLDEN || !mp || (req.method !== "GET" && req.method !== "HEAD")) return notFound();
 		const o = req.method === "HEAD" ? await this.env.GOLDEN.head(mp.key) : await this.env.GOLDEN.get(mp.key);
 		if (!o) return notFound();
-		const h = headers(mp, o, o.size > CACHE_MAX ? "no-store" : cacheControl(mp.immutable));
+		const h = headers(mp, o, o.size > CACHE_MAX ? "no-store" : cacheControl(mp.immutable, mp.file));
 		return new Response(req.method === "HEAD" || !("body" in o) ? null : (o as R2ObjectBody).body, { headers: h });
 	}
 }

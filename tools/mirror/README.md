@@ -50,3 +50,27 @@ HTTP/2 after its burst of loose-object probes (it never requested `objects/info/
 
 Dumb HTTP cannot do shallow (`--depth`: "dumb http transport does not support shallow capabilities") or partial
 clones (`--filter` is ignored: a full clone).
+
+## Clone from inside a guest
+
+With MIRROR=1 the guest reaches the mirror at `http://192.0.2.83/git/<host>/<org>/<repo>.git` (mirror.ts
+`mirrorReadConn`): plain HTTP/1.1 with keep-alive, answered by the cached GitMirror entrypoint inside the same
+Worker, so a clone never leaves Cloudflare and needs no TLS in the guest:
+
+```sh
+git clone http://192.0.2.83/git/github.com/tj/commander.js.git
+```
+
+## Caching of the pointer files
+
+`objects/info/packs` is revalidated on every read; `info/refs`, `packed-refs`, `HEAD` and `manifest.json` are cached
+for 30 s (`POINTER_TTL_S`). A refresh only adds packs and publishes the packs list before the refs, so refs up to 30 s
+old always resolve against the fresher packs list. A refresh is visible to clients within 30 s.
+
+## HTTP/2
+
+Stock git with an HTTP/2-capable libcurl can stall on a dumb-HTTP clone: the trace shows
+`nghttp2_session_mem_recv() returned -902: The user callback function failed` right after a loose-object 404 on a
+multiplexed connection, and the other streams on that connection never complete (seen with libcurl 8.7.1). It is a
+client-side failure (libcurl's fail-on-error handling on a multiplexed stream), not the server. Use
+`git -c http.version=HTTP/1.1 clone ...`. The guest route is HTTP/1.1 only.
