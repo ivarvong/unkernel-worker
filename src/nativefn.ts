@@ -28,6 +28,16 @@ const MAX_FRAME = 4 << 20;
  */
 const SRC_CAP = 16 << 20;
 /**
+ * Connections served at once per isolate. Each has its own wasm instance: 18,874,368 B initial, and the sum over
+ * open instances reached 37,617,664 B with one, 81,330,176-102,432,768 B with three and 129,499,136 B with four open (memPeak,
+ * forced repack of commander.js and mpl, measured 2026-12-01), so four alone exceed a 128 MB isolate. pack-objects
+ * keeps its connection open while its delta threads run, so 3 serves pack.threads=2. Further connections are
+ * closed at once and their threads run git's own code (kw_off in the guest).
+ */
+const MAX_OPEN = 3;
+/** Delta source bytes all open connections of this isolate may keep together, bytes; past it INDEX gets -2. */
+const SRC_CAP_ALL = 32 << 20;
+/**
  * The guest clock step while a connection is open, ms. Every guest clock read moves the guest clock at least
  * vclock.minStepMs (index.ts sets 0.05) and the kernel yields to the host every 20 ms of guest clock; with many
  * short round trips that turned into ~2,000 extra yields per repack. vclock is per isolate: other kernels in
@@ -67,13 +77,17 @@ export const nativeFnBuilt: boolean = (() => {
 /**
  * Per-isolate counters (index.ts reports the per-command difference). ms: performance.now() around the handler
  * (workerd advances it only at I/O, so indicative). srcPeak: the largest source cache of any connection in this
- * isolate so far, bytes (not per command).
+ * isolate so far, bytes; srcAllPeak: the largest sum of all open connections' sources, bytes; openPeak: most
+ * connections served at once; memPeak: the largest sum of open connections' wasm memory, bytes (the three peaks
+ * are per isolate, not per command). refused: connections closed at once because MAX_OPEN were open.
  */
 export const nativeFnStats = {
-	conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, errors: 0, ms: 0, srcPeak: 0,
+	conns: 0, refused: 0, frames: 0, bytesIn: 0, bytesOut: 0, errors: 0, ms: 0, srcPeak: 0, srcAllPeak: 0, openPeak: 0, memPeak: 0,
 	...Object.fromEntries(Object.keys(OP).map((k) => [k.toLowerCase(), 0])) as Record<Lowercase<OpName>, number>,
 };
 export type NativeFnStats = typeof nativeFnStats;
+/** Stats that are isolate-wide peaks (not differenced per command). */
+export const NATIVEFN_PEAKS: ReadonlySet<string> = new Set(["srcPeak", "srcAllPeak", "openPeak", "memPeak"]);
 
 /**
  * Which leaf ops run on workerd's native code instead of the wasm module. inflate and crc32 are native by
@@ -101,6 +115,19 @@ function closed(): void { if (--open === 0) vclock.minStepMs = savedStep; }
 
 class HostError extends Error {}
 
+/** Open sessions of this isolate and the sum of their sources (SRC_CAP_ALL). */
+const sessions = new Set<Session>();
+let srcAll = 0;
+function notePeaks(): void {
+	if (srcAll > nativeFnStats.srcAllPeak) nativeFnStats.srcAllPeak = srcAll;
+	if (sessions.size > nativeFnStats.openPeak) nativeFnStats.openPeak = sessions.size;
+	let m = 0;
+	for (const x of sessions) m += x.x.memory.buffer.byteLength;
+	if (m > nativeFnStats.memPeak) nativeFnStats.memPeak = m;
+}
+/** Whether n more source bytes fit this session's and the isolate's caps. */
+function fits(s: Session, n: number): boolean { return s.src + n <= SRC_CAP && srcAll + n <= SRC_CAP_ALL; }
+
 /** One connection: its own wasm instance, its delta indexes by guest handle. */
 class Session {
 	readonly x: Exports;
@@ -126,7 +153,9 @@ class Session {
 		this.drop(h);
 		this.idx.set(h, { index, src, n });
 		this.src += n;
+		srcAll += n;
 		if (this.src > nativeFnStats.srcPeak) nativeFnStats.srcPeak = this.src;
+		notePeaks();
 	}
 	drop(h: number): void {
 		const e = this.idx.get(h);
@@ -135,6 +164,7 @@ class Session {
 		this.x.kw_free(e.src);
 		this.idx.delete(h);
 		this.src -= e.n;
+		srcAll -= e.n;
 	}
 	setTarget(b: Uint8Array): void {
 		if (this.tgt) this.x.kw_free(this.tgt);
@@ -180,11 +210,11 @@ function run(s: Session, op: number, body: Uint8Array): Uint8Array | null {
 		let src: number, n: number;
 		if (op === OP.INDEX) {
 			n = body.length - 4;
-			if (s.src + n > SRC_CAP) { s.drop(h); return reply(ERR, 0, 0); }
+			if (!fits(s, n)) { s.drop(h); return reply(ERR, 0, 0); }
 			src = s.put(body.subarray(4));
 		} else {
 			// The host keeps the last WINDOW target's bytes as this source (no re-send).
-			if (!s.tgt || s.src + s.tgtLen > SRC_CAP) { s.drop(h); return reply(ERR, 0, 0); }
+			if (!s.tgt || !fits(s, s.tgtLen)) { s.drop(h); return reply(ERR, 0, 0); }
 			src = s.tgt; n = s.tgtLen; s.tgt = 0; s.tgtLen = 0;
 		}
 		const index = x.kw_index(src, n);
@@ -287,8 +317,16 @@ function run(s: Session, op: number, body: Uint8Array): Uint8Array | null {
 
 async function handle(conn: VsockConnection): Promise<void> {
 	nativeFnStats.conns++;
+	if (sessions.size >= MAX_OPEN) {
+		nativeFnStats.refused++;
+		void conn.readable.cancel().catch(() => {});
+		try { await conn.writable.getWriter().close(); } catch { /* the guest closed first */ }
+		return;
+	}
 	opened();
 	const s = new Session();
+	sessions.add(s);
+	notePeaks();
 	const reader = conn.readable.getReader(), writer = conn.writable.getWriter();
 	let buf = new Uint8Array(1 << 16), have = 0;
 	try {
@@ -328,6 +366,7 @@ async function handle(conn: VsockConnection): Promise<void> {
 		}
 	} finally {
 		s.close();
+		sessions.delete(s);
 		closed();
 		try { await writer.close(); } catch { /* the guest closed first */ }
 	}

@@ -316,33 +316,38 @@ if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
 
 if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	// Native functions (tools/nativefn): the patched guest git's forced repack of commander.js with the host on
-	// and off. Same pack bytes both ways, stock git's fsck passes, and only the "on" run reaches the host.
+	// and off. Same pack bytes both ways, stock git's fsck passes, and only the "on" run reaches the host. Then with
+	// pack.threads=2 (two delta threads, each its own connection; with pack-objects' own, MAX_OPEN in
+	// src/nativefn.ts): a valid pack (not always the same bytes), every thread reaching the host.
 	const root = new URL("..", import.meta.url).pathname, bin = `${root}build/nativefn/git`, mod = `${root}src/nativefn.wasm`;
 	if (!existsSync(bin) || !existsSync(mod) || statSync(mod).size <= 8) return { skip: "not built: run tools/nativefn/build.sh (needs zig 0.16.0)" };
 	const vm = `${tag}-nf`, SHA = "a5a7dc084d4d2b7932e85ca049c5204e50a2c721", OBJECTS = 7640; // objects reachable from SHA
 	const up = await fetch(`${BASE}/run/${vm}/file?path=/home/user/kwgit/git`, { method: "PUT", headers: auth, body: readFileSync(bin) });
 	const uj = await up.json().catch(() => ({}));
 	must(up.ok && uj.code === 0, `upload ${up.status}`, uj);
-	const repack = (on) => `rm -rf ~/r && cp -a ~/orig ~/r && cd ~/r && GIT_EXEC_PATH=/home/user/kwgit GIT_KW_NATIVE=${on} /home/user/kwgit/git -c pack.threads=1 repack -a -d -f --depth=50 --window=10 && sha256sum .git/objects/pack/*.pack | cut -c1-64 && git rev-list --all --objects | wc -l && git fsck --full >/dev/null 2>&1; echo fsck_rc=$?`;
+	const repack = (on, threads = 1) => `rm -rf ~/r && cp -a ~/orig ~/r && cd ~/r && GIT_EXEC_PATH=/home/user/kwgit GIT_KW_NATIVE=${on} /home/user/kwgit/git -c pack.threads=${threads} repack -a -d -f --depth=50 --window=10 && sha256sum .git/objects/pack/*.pack | cut -c1-64 && git rev-list --all --objects | wc -l && git fsck --full >/dev/null 2>&1; echo fsck_rc=$?`;
 	const j = await run(vm, [
 		// apk over https fails TLS verification inside the local guest: the stage uses the http mirrors.
 		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && git --version",
 		// master only: upstream's other branches (dependabot, release/*) and tags move the object count.
 		`cd ~ && rm -rf orig && git clone -q --single-branch --no-tags https://github.com/tj/commander.js orig && git -C orig rev-parse HEAD`,
-		repack(1), repack(0),
+		repack(1), repack(0), repack(1, 2),
 	], { memoryMiB: 96, timeoutSec: 900 });
 	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup/clone", brief(j));
 	must(res(j, 1).out.trim().endsWith(SHA), `commander.js HEAD is not ${SHA} (upstream moved?)`, brief(j));
 	const parse = (r) => { const [sha, n, f] = String(r.out ?? "").trim().split("\n").slice(-3); return { code: r.code, sha, n: Number(n), fsck: f, nf: r.nativeFn }; };
-	const on = parse(res(j, 2)), off = parse(res(j, 3));
-	const ctx = { on, off, ...brief(j) };
+	const on = parse(res(j, 2)), off = parse(res(j, 3)), th = parse(res(j, 4));
+	const ctx = { on, off, th, ...brief(j) };
 	must(on.code === 0 && off.code === 0, "repack rc", ctx);
 	must(on.fsck === "fsck_rc=0" && off.fsck === "fsck_rc=0", "fsck", ctx);
 	must(on.n === OBJECTS && off.n === OBJECTS, `objects ${on.n}/${off.n}, want ${OBJECTS}`, ctx);
 	must(/^[0-9a-f]{64}$/.test(on.sha) && on.sha === off.sha, "pack sha256 differs between native on and off", ctx);
 	must(on.nf && on.nf.window > 0 && on.nf.sha1 > 0 && on.nf.crc32 > 0, `host counters with native on: ${JSON.stringify(on.nf)}`, ctx);
 	must(!off.nf, `host reached with native off: ${JSON.stringify(off.nf)}`, ctx);
-	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms`;
+	must(th.code === 0 && th.fsck === "fsck_rc=0" && th.n === OBJECTS && /^[0-9a-f]{64}$/.test(th.sha), "pack.threads=2: rc, fsck or objects", ctx);
+	// One connection each for repack and pack-objects, one per delta thread; at most 3 open at once, none refused.
+	must(th.nf && th.nf.conns === 4 && th.nf.refused === 0 && th.nf.window > 0 && th.nf.errors === 0, `host counters at pack.threads=2: ${JSON.stringify(th.nf)}`, ctx);
+	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms; threads=2 pack ${th.sha.slice(0, 12)} fsck 0, ${res(j, 4).ms} ms (conns ${th.nf.conns}, window ${th.nf.window})`;
 }]);
 
 let failed = 0;
