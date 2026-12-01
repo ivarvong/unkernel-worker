@@ -17,4 +17,10 @@ the run gets a new isolate.
   `node:crypto` / `node:zlib` (`zig cc -target wasm32-wasi -O2 -DHOSTIMP -D_WASI_EMULATED_PROCESS_CLOCKS zs.c -o zs-host.wasm`).
 - `git/build.sh`: git 2.54.1 for wasm32-wasi (downloads sources; the stubs it needs are listed in the script).
 
-Shim env switches: `KWRA=1` sequential read-ahead (no gain measured in local workerd), `KWTRACE=1` syscall trace.
+- `git/git-wrap` + `git/mk-overlay.sh`: a GIT_EXEC_PATH overlay that runs `git index-pack` (clone/fetch) as git.wasm.
+  Preflight `kwrun git.wasm --version` (does not read stdin); if it fails, the guest's index-pack runs; once the wasm
+  run starts, its exit code is the result.
+
+Shim env switches: `KWWM=<MiB>` write mirror: preads of a file this program created (O_CREAT|O_EXCL, not O_APPEND) are
+served from the bytes it wrote (index-pack re-reads its output pack once per object: 18,760 of 19,151 round trips on
+tj/commander.js), `KWRA=1` sequential read-ahead (no gain measured in local workerd), `KWTRACE=1` syscall trace.

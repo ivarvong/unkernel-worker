@@ -298,6 +298,20 @@ function wasi(st) {
 		dv().setUint32(nr, scatter(ip, n, all), true); return 0;
 	}
 	const rcDrop = (fd) => { if (!rcFiles.delete(fd)) return; for (const k of [...rc.keys()]) if (k.startsWith(fd + ":")) rc.delete(k); };
+	// Write mirror for files this program creates (env KWWM=<cap MiB>, off by default): a file opened O_CREAT|O_EXCL
+	// for writing is new and private to this run, so every byte of it passed through fd_write/fd_pwrite here; preads
+	// of it (index-pack re-reads the pack it is writing, one pread per object) are served from that copy. Writes still
+	// go to the guest first. The mirror is dropped on close, truncate, read() through the fd, or when it would pass the cap.
+	const WMCAP = (Number((st.environ.find((e) => e.startsWith("KWWM=")) ?? "").slice(5)) || 0) * 1048576;
+	const wm = new Map(); // fd -> { buf, len, pos }
+	function wmPut(fd, at, b) {
+		const m = wm.get(fd); if (!m) return;
+		const end = at + b.length;
+		if (end > WMCAP) { wm.delete(fd); return; }
+		if (end > m.buf.length) { const nb = new Uint8Array(Math.min(WMCAP, Math.max(end, m.buf.length * 2))); nb.set(m.buf.subarray(0, m.len)); m.buf = nb; }
+		if (at > m.len) m.buf.fill(0, m.len, at);
+		m.buf.set(b, at); m.len = Math.max(m.len, end);
+	}
 	const S = (f) => { f.isAsync = true; return f; }; // wrapped in WebAssembly.Suspending by run()
 	const imp = {
 		args_sizes_get(c, s) { const d = dv(); d.setUint32(c, st.argv.length, true); d.setUint32(s, st.argv.reduce((a, x) => a + enc.encode(x).length + 1, 0), true); return 0; },
@@ -317,12 +331,14 @@ function wasi(st) {
 			await flushOut();
 			const hb = new Uint8Array(8 + b.length), hv = new DataView(hb.buffer); hv.setUint32(0, fd, true); hv.setUint32(4, b.length, true); hb.set(b, 8);
 			const r = await callRaw(OP.WRITEV, [], hb); if (r.ret < 0) return werr(r.ret);
+			const m = wm.get(fd); if (m) { const at = m.pos; m.pos += b.length; wmPut(fd, at, b); }
 			dv().setUint32(nw, b.length, true); return 0;
 		}),
-		fd_pwrite: S(async (fd, ip, n, off, nw) => { const b = gather(ip, n); const r = await call(OP.PWRITE, [fd, 0, off], b); if (r.ret < 0) return werr(r.ret); dv().setUint32(nw, r.ret, true); return 0; }),
+		fd_pwrite: S(async (fd, ip, n, off, nw) => { const b = gather(ip, n); const r = await call(OP.PWRITE, [fd, 0, off], b); if (r.ret < 0) return werr(r.ret); wmPut(fd, Number(off), b.subarray(0, r.ret)); dv().setUint32(nw, r.ret, true); return 0; }),
 		fd_read: S(async (fd, ip, n, nr) => {
 			const w = whole.get(fd), want = iovLen(ip, n);
 			if (w) { const k = scatter(ip, n, w.data.subarray(w.pos)); w.pos += k; dv().setUint32(nr, k, true); return 0; }
+			wm.delete(fd);
 			if (RA && raFiles.has(fd) && want >= 65536) return readAhead(fd, ip, n, Math.min(want, 4 << 20), nr);
 			const r = await call(OP.READ, [fd, Math.max(Math.min(want, 4 << 20), 0)]);
 			if (r.ret < 0) return werr(r.ret);
@@ -332,6 +348,8 @@ function wasi(st) {
 			const w = whole.get(fd);
 			if (w) { dv().setUint32(nr, scatter(ip, n, w.data.subarray(Number(off))), true); return 0; }
 			if (rcFiles.has(fd)) return cachedPread(fd, ip, n, Number(off), nr);
+			const m = wm.get(fd);
+			if (m) { st.wmHits++; dv().setUint32(nr, scatter(ip, n, m.buf.subarray(Math.min(Number(off), m.len), m.len)), true); return 0; }
 			const r = await call(OP.PREAD, [fd, Math.min(iovLen(ip, n), 4 << 20), off]);
 			if (r.ret < 0) return werr(r.ret);
 			dv().setUint32(nr, scatter(ip, n, r.data), true); return 0;
@@ -341,10 +359,12 @@ function wasi(st) {
 			if (w) { const base = wh === 0 ? 0 : wh === 1 ? w.pos : w.data.length; const np = base + Number(off); if (np < 0) return 28; w.pos = np; dv().setBigUint64(p, BigInt(np), true); return 0; }
 			const r = await call(OP.SEEK, [fd, wh, off]); // wasi whence 0 SET 1 CUR 2 END == linux
 			if (r.ret < 0) return werr(r.ret);
-			dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0;
+			const np = new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true);
+			const m = wm.get(fd); if (m) m.pos = Number(np);
+			dv().setBigUint64(p, np, true); return 0;
 		}),
 		fd_tell: S(async (fd, p) => { const w = whole.get(fd); if (w) { dv().setBigUint64(p, BigInt(w.pos), true); return 0; } const r = await call(OP.SEEK, [fd, 1, 0n]); if (r.ret < 0) return werr(r.ret); dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0; }),
-		fd_close: S(async (fd) => { rcDrop(fd); whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); const r = await call(OP.CLOSE, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
+		fd_close: S(async (fd) => { rcDrop(fd); wm.delete(fd); whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); const r = await call(OP.CLOSE, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_filestat_get: S(async (fd, p) => { const w = whole.get(fd); if (w) { stat64(dv(), p, w.stat); return 0; } const r = await call(OP.FSTAT, [fd]); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
 		fd_fdstat_get: S(async (fd, p) => {
 			const d0 = dv();
@@ -357,7 +377,7 @@ function wasi(st) {
 			d.setBigUint64(p + 8, 0xffffffffffffffffn, true); d.setBigUint64(p + 16, 0xffffffffffffffffn, true); return 0;
 		}),
 		fd_fdstat_set_flags() { return 0; },
-		fd_filestat_set_size: S(async (fd, n) => { const r = await call(OP.FTRUNCATE, [fd, 0, n]); return r.ret < 0 ? werr(r.ret) : 0; }),
+		fd_filestat_set_size: S(async (fd, n) => { wm.delete(fd); const r = await call(OP.FTRUNCATE, [fd, 0, n]); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_sync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_datasync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_advise() { return 0; },
@@ -386,6 +406,7 @@ function wasi(st) {
 			if (r.data.length > 64 || (r.data.length === 64 && (rw || 1) === 1 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
 				whole.set(r.ret, { stat: r.data.slice(0, 64), data: r.data.slice(64), pos: 0 });
 			else if (RCB && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) rcFiles.add(r.ret);
+			if (WMCAP && (rw & 2) && (of & 5) === 5 && !(ff & 1)) wm.set(r.ret, { buf: new Uint8Array(65536), len: 0, pos: 0 });
 			if (RA && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) raFiles.add(r.ret);
 			dv().setUint32(fdp, r.ret, true); return 0;
 		}),
@@ -439,7 +460,7 @@ export default class extends WorkerEntrypoint {
 	async run({ argv, environ, sys }) {
 		const old = prevMem && prevMem.deref();
 		if (old && old.buffer.byteLength > REUSE_MAX) return { busy: old.buffer.byteLength };
-		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
+		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, wmHits: 0, mono: 0 };
 		const w = wasi(st);
 		const imports = {};
 		const trace = environ.includes("KWTRACE=1") ? [] : null;
@@ -464,7 +485,7 @@ export default class extends WorkerEntrypoint {
 		if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 			const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
 		const total = performance.now() - t0;
-		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
+		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, wmHits: st.wmHits, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
 	}
 }
 `;
