@@ -1,0 +1,2102 @@
+<?xml version="1.0" standalone="no"?>
+<svg version="1.1" width="1200" height="972" viewBox="0 0 1200 972" xmlns="http://www.w3.org/2000/svg" font-family="Verdana,sans-serif" font-size="11">
+<style>.f:hover rect{stroke:#000;stroke-width:0.5} text{pointer-events:none}</style>
+<rect x="0" y="0" width="1200" height="972" fill="#fdfdf6"/>
+<text x="600" y="20" text-anchor="middle" font-size="15">WordPress: 100 measured requests (wp96-p100k-v6)</text>
+<text x="600" y="36" text-anchor="middle" fill="#555">on-CPU in the request windows: user stacks (284738 samples x 100,000 insns) + kernel time as [kernel] frames (4145 sample-equivalents); symbols from the run</text>
+<g class="f"><title>all (288883 samples, 100.00%)</title><rect x="10.00" y="926" width="1180.00" height="15" fill="#c8c8c8" rx="2"/>
+<text x="13.00" y="938">all</text>
+</g>
+<g class="f"><title>mariadb (21320 samples, 7.38%)</title><rect x="10.00" y="910" width="87.09" height="15" fill="rgb(237,173,44)" rx="2"/>
+<text x="13.00" y="922">mariadb</text>
+</g>
+<g class="f"><title>mariadbd (1742 samples, 0.60%)</title><rect x="10.00" y="894" width="7.12" height="15" fill="rgb(221,156,53)" rx="2"/>
+</g>
+<g class="f"><title>[kernel] (1742 samples, 0.60%)</title><rect x="10.00" y="878" width="7.12" height="15" fill="rgb(250,-41,-3)" rx="2"/>
+</g>
+<g class="f"><title>page_fault (major) (78 samples, 0.03%)</title><rect x="10.03" y="862" width="0.32" height="15" fill="rgb(231,10,-25)" rx="2"/>
+</g>
+<g class="f"><title>sys_futex (83 samples, 0.03%)</title><rect x="10.39" y="862" width="0.34" height="15" fill="rgb(221,165,43)" rx="2"/>
+</g>
+<g class="f"><title>sys_ppoll (964 samples, 0.33%)</title><rect x="10.85" y="862" width="3.94" height="15" fill="rgb(226,80,16)" rx="2"/>
+</g>
+<g class="f"><title>sys_pread64 (236 samples, 0.08%)</title><rect x="14.78" y="862" width="0.96" height="15" fill="rgb(245,155,45)" rx="2"/>
+</g>
+<g class="f"><title>sys_sendto (330 samples, 0.11%)</title><rect x="15.76" y="862" width="1.35" height="15" fill="rgb(220,-27,-39)" rx="2"/>
+</g>
+<g class="f"><title>one_connection (19578 samples, 6.78%)</title><rect x="17.12" y="894" width="79.97" height="15" fill="rgb(224,-14,-18)" rx="2"/>
+<text x="20.12" y="906">one_conne..</text>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (19578 samples, 6.78%)</title><rect x="17.12" y="878" width="79.97" height="15" fill="rgb(236,72,0)" rx="2"/>
+<text x="20.12" y="890">ld-musl-a..</text>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (19578 samples, 6.78%)</title><rect x="17.12" y="862" width="79.97" height="15" fill="rgb(236,72,0)" rx="2"/>
+<text x="20.12" y="874">ld-musl-a..</text>
+</g>
+<g class="f"><title>mariadbd+0x7c9a64 (19578 samples, 6.78%)</title><rect x="17.12" y="846" width="79.97" height="15" fill="rgb(212,-33,-40)" rx="2"/>
+<text x="20.12" y="858">mariadbd+..</text>
+</g>
+<g class="f"><title>handle_one_connection (19578 samples, 6.78%)</title><rect x="17.12" y="830" width="79.97" height="15" fill="rgb(219,-15,-13)" rx="2"/>
+<text x="20.12" y="842">handle_on..</text>
+</g>
+<g class="f"><title>_Z24do_handle_one_connectionP7CONNECTb (19578 samples, 6.78%)</title><rect x="17.12" y="814" width="79.97" height="15" fill="rgb(215,159,35)" rx="2"/>
+<text x="20.12" y="826">_Z24do_ha..</text>
+</g>
+<g class="f"><title>_Z10do_commandP3THDb (19549 samples, 6.77%)</title><rect x="17.12" y="798" width="79.85" height="15" fill="rgb(247,0,-54)" rx="2"/>
+<text x="20.12" y="810">_Z10do_co..</text>
+</g>
+<g class="f"><title>_Z16dispatch_command19enum_server_commandP3THDPcjb (19524 samples, 6.76%)</title><rect x="17.12" y="782" width="79.75" height="15" fill="rgb(242,88,49)" rx="2"/>
+<text x="20.12" y="794">_Z16dispa..</text>
+</g>
+<g class="f"><title>_Z11mysql_parseP3THDPcjP12Parser_state (19421 samples, 6.72%)</title><rect x="17.13" y="766" width="79.33" height="15" fill="rgb(226,157,41)" rx="2"/>
+<text x="20.13" y="778">_Z11mysql..</text>
+</g>
+<g class="f"><title>_Z21mysql_execute_commandP3THDb (18164 samples, 6.29%)</title><rect x="17.13" y="750" width="74.19" height="15" fill="rgb(216,110,8)" rx="2"/>
+<text x="20.13" y="762">_Z21mysq..</text>
+</g>
+<g class="f"><title>mariadbd+0x36de68 (18010 samples, 6.23%)</title><rect x="17.72" y="734" width="73.57" height="15" fill="rgb(224,-22,-37)" rx="2"/>
+<text x="20.72" y="746">mariadbd..</text>
+</g>
+<g class="f"><title>_Z13handle_selectP3THDP3LEXP13select_resulty (17831 samples, 6.17%)</title><rect x="17.72" y="718" width="72.83" height="15" fill="rgb(229,116,43)" rx="2"/>
+<text x="20.72" y="730">_Z13hand..</text>
+</g>
+<g class="f"><title>_Z12mysql_selectP3THDP10TABLE_LISTR4ListI4ItemEPS4_jP8st_orderS9_S7_S9_yP13select_resultP18st_select_lex_unitP13st_select_lex (17827 samples, 6.17%)</title><rect x="17.72" y="702" width="72.82" height="15" fill="rgb(242,-12,-33)" rx="2"/>
+<text x="20.72" y="714">_Z12mysq..</text>
+</g>
+<g class="f"><title>_ZN4JOIN4execEv (14777 samples, 5.12%)</title><rect x="17.79" y="686" width="60.36" height="15" fill="rgb(226,-44,-4)" rx="2"/>
+<text x="20.79" y="698">_ZN4JO..</text>
+</g>
+<g class="f"><title>_ZN4JOIN10exec_innerEv (14776 samples, 5.11%)</title><rect x="17.79" y="670" width="60.36" height="15" fill="rgb(242,11,-52)" rx="2"/>
+<text x="20.79" y="682">_ZN4JO..</text>
+</g>
+<g class="f"><title>_Z10sub_selectP4JOINP13st_join_tableb (14387 samples, 4.98%)</title><rect x="17.79" y="654" width="58.77" height="15" fill="rgb(243,79,31)" rx="2"/>
+<text x="20.79" y="666">_Z10su..</text>
+</g>
+<g class="f"><title>_Z13rr_sequentialP11READ_RECORD (424 samples, 0.15%)</title><rect x="17.79" y="638" width="1.73" height="15" fill="rgb(236,-23,-39)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler11ha_rnd_nextEPh (424 samples, 0.15%)</title><rect x="17.79" y="622" width="1.73" height="15" fill="rgb(230,113,45)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x86ab4c (406 samples, 0.14%)</title><rect x="17.82" y="606" width="1.66" height="15" fill="rgb(254,41,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (399 samples, 0.14%)</title><rect x="17.82" y="590" width="1.63" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9252c0 (176 samples, 0.06%)</title><rect x="18.27" y="574" width="0.72" height="15" fill="rgb(245,28,-25)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x924e80 (132 samples, 0.05%)</title><rect x="18.32" y="558" width="0.54" height="15" fill="rgb(232,-42,-24)" rx="2"/>
+</g>
+<g class="f"><title>_Z16rr_from_pointersP11READ_RECORD (78 samples, 0.03%)</title><rect x="19.52" y="638" width="0.32" height="15" fill="rgb(209,143,13)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler10ha_rnd_posEPhS0_ (78 samples, 0.03%)</title><rect x="19.52" y="622" width="0.32" height="15" fill="rgb(208,78,37)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x874e30 (77 samples, 0.03%)</title><rect x="19.52" y="606" width="0.31" height="15" fill="rgb(231,-38,-6)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (77 samples, 0.03%)</title><rect x="19.52" y="590" width="0.31" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>_Z21join_init_read_recordP13st_join_table (9436 samples, 3.27%)</title><rect x="19.84" y="638" width="38.54" height="15" fill="rgb(240,-7,-13)" rx="2"/>
+<text x="22.84" y="650">_Z2..</text>
+</g>
+<g class="f"><title>_ZN13st_join_table10sort_tableEv (9397 samples, 3.25%)</title><rect x="19.92" y="622" width="38.38" height="15" fill="rgb(220,5,-19)" rx="2"/>
+<text x="22.92" y="634">_ZN..</text>
+</g>
+<g class="f"><title>_Z17create_sort_indexP3THDP4JOINP13st_join_tableP8Filesort (9397 samples, 3.25%)</title><rect x="19.92" y="606" width="38.38" height="15" fill="rgb(224,-74,-29)" rx="2"/>
+<text x="22.92" y="618">_Z1..</text>
+</g>
+<g class="f"><title>_Z8filesortP3THDP5TABLEP8FilesortP16Filesort_trackerP4JOINy (9394 samples, 3.25%)</title><rect x="19.93" y="590" width="38.37" height="15" fill="rgb(245,-45,-46)" rx="2"/>
+<text x="22.93" y="602">_Z8..</text>
+</g>
+<g class="f"><title>_ZN13Bounded_queue4pushEPh (276 samples, 0.10%)</title><rect x="20.01" y="574" width="1.13" height="15" fill="rgb(232,76,47)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x5b31a8 (268 samples, 0.09%)</title><rect x="20.01" y="558" width="1.09" height="15" fill="rgb(252,21,-52)" rx="2"/>
+</g>
+<g class="f"><title>_ZNK23Type_handler_int_result18make_sort_key_partEPhP4ItemPK15SORT_FIELD_ATTRP6String (242 samples, 0.08%)</title><rect x="20.02" y="542" width="0.99" height="15" fill="rgb(242,129,39)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2b31a0 (238 samples, 0.08%)</title><rect x="20.02" y="526" width="0.97" height="15" fill="rgb(241,-37,-42)" rx="2"/>
+</g>
+<g class="f"><title>_ZN14Item_func_like8val_boolEv (238 samples, 0.08%)</title><rect x="20.02" y="510" width="0.97" height="15" fill="rgb(254,119,17)" rx="2"/>
+</g>
+<g class="f"><title>my_wildcmp_uca (233 samples, 0.08%)</title><rect x="20.03" y="494" width="0.95" height="15" fill="rgb(238,39,-27)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaa6a40 (233 samples, 0.08%)</title><rect x="20.03" y="478" width="0.95" height="15" fill="rgb(227,73,18)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Item_cond_and8val_boolEv (8440 samples, 2.92%)</title><rect x="21.14" y="574" width="34.47" height="15" fill="rgb(231,86,5)" rx="2"/>
+<text x="24.14" y="586">_Z..</text>
+</g>
+<g class="f"><title>_ZN12Item_cond_or8val_boolEv (8425 samples, 2.92%)</title><rect x="21.14" y="558" width="34.41" height="15" fill="rgb(220,55,-51)" rx="2"/>
+<text x="24.14" y="570">_Z..</text>
+</g>
+<g class="f"><title>_ZN14Item_func_like8val_boolEv (8353 samples, 2.89%)</title><rect x="21.42" y="542" width="34.12" height="15" fill="rgb(254,119,17)" rx="2"/>
+<text x="24.42" y="554">_Z..</text>
+</g>
+<g class="f"><title>my_wildcmp_uca (8327 samples, 2.88%)</title><rect x="21.48" y="526" width="34.01" height="15" fill="rgb(238,39,-27)" rx="2"/>
+<text x="24.48" y="538">my..</text>
+</g>
+<g class="f"><title>mariadbd+0xaa6a40 (8322 samples, 2.88%)</title><rect x="21.48" y="510" width="33.99" height="15" fill="rgb(227,73,18)" rx="2"/>
+<text x="24.48" y="522">ma..</text>
+</g>
+<g class="f"><title>mariadbd+0xaa6840 (1065 samples, 0.37%)</title><rect x="21.49" y="494" width="4.35" height="15" fill="rgb(226,199,17)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (144 samples, 0.05%)</title><rect x="21.52" y="478" width="0.59" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaa6a40 (425 samples, 0.15%)</title><rect x="25.84" y="494" width="1.74" height="15" fill="rgb(227,73,18)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaa6840 (118 samples, 0.04%)</title><rect x="25.84" y="478" width="0.48" height="15" fill="rgb(226,199,17)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xac8168 (153 samples, 0.05%)</title><rect x="26.32" y="478" width="0.62" height="15" fill="rgb(243,61,46)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xac8168 (1255 samples, 0.43%)</title><rect x="27.57" y="494" width="5.13" height="15" fill="rgb(243,61,46)" rx="2"/>
+</g>
+<g class="f"><title>_ZN18QUICK_RANGE_SELECT8get_nextEv (147 samples, 0.05%)</title><rect x="55.68" y="574" width="0.60" height="15" fill="rgb(250,153,25)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10DsMrr_impl10dsmrr_nextEPPv (147 samples, 0.05%)</title><rect x="55.68" y="558" width="0.60" height="15" fill="rgb(214,114,35)" rx="2"/>
+</g>
+<g class="f"><title>_ZN23Mrr_simple_index_reader8get_nextEPPv (146 samples, 0.05%)</title><rect x="55.68" y="542" width="0.60" height="15" fill="rgb(221,-45,-46)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler21multi_range_read_nextEPPv (145 samples, 0.05%)</title><rect x="55.68" y="526" width="0.59" height="15" fill="rgb(239,93,15)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler16read_range_firstEPK12st_key_rangeS2_bb (128 samples, 0.04%)</title><rect x="55.69" y="510" width="0.52" height="15" fill="rgb(229,28,-48)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler17ha_index_read_mapEPhPKhj16ha_rkey_function (126 samples, 0.04%)</title><rect x="55.70" y="494" width="0.51" height="15" fill="rgb(240,107,13)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x874e30 (124 samples, 0.04%)</title><rect x="55.70" y="478" width="0.51" height="15" fill="rgb(231,-38,-6)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (114 samples, 0.04%)</title><rect x="55.74" y="462" width="0.47" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler11ha_rnd_nextEPh (442 samples, 0.15%)</title><rect x="56.28" y="574" width="1.81" height="15" fill="rgb(230,113,45)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x86ab4c (438 samples, 0.15%)</title><rect x="56.28" y="558" width="1.79" height="15" fill="rgb(254,41,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (435 samples, 0.15%)</title><rect x="56.28" y="542" width="1.78" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9252c0 (176 samples, 0.06%)</title><rect x="56.71" y="526" width="0.72" height="15" fill="rgb(245,28,-25)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x924e80 (116 samples, 0.04%)</title><rect x="56.74" y="510" width="0.47" height="15" fill="rgb(232,-42,-24)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x985980 (94 samples, 0.03%)</title><rect x="57.49" y="526" width="0.38" height="15" fill="rgb(215,-6,-50)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9673a0 (77 samples, 0.03%)</title><rect x="57.49" y="510" width="0.31" height="15" fill="rgb(210,-6,-22)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x98dfcc (75 samples, 0.03%)</title><rect x="57.49" y="494" width="0.31" height="15" fill="rgb(221,38,-28)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2bf8e4 (278 samples, 0.10%)</title><rect x="58.40" y="638" width="1.14" height="15" fill="rgb(237,45,-19)" rx="2"/>
+</g>
+<g class="f"><title>_ZN18QUICK_RANGE_SELECT8get_nextEv (265 samples, 0.09%)</title><rect x="58.45" y="622" width="1.08" height="15" fill="rgb(250,153,25)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10DsMrr_impl10dsmrr_nextEPPv (265 samples, 0.09%)</title><rect x="58.45" y="606" width="1.08" height="15" fill="rgb(214,114,35)" rx="2"/>
+</g>
+<g class="f"><title>_ZN23Mrr_simple_index_reader8get_nextEPPv (262 samples, 0.09%)</title><rect x="58.45" y="590" width="1.07" height="15" fill="rgb(221,-45,-46)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler21multi_range_read_nextEPPv (262 samples, 0.09%)</title><rect x="58.45" y="574" width="1.07" height="15" fill="rgb(239,93,15)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler16read_range_firstEPK12st_key_rangeS2_bb (246 samples, 0.09%)</title><rect x="58.45" y="558" width="1.00" height="15" fill="rgb(229,28,-48)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler17ha_index_read_mapEPhPKhj16ha_rkey_function (244 samples, 0.08%)</title><rect x="58.46" y="542" width="1.00" height="15" fill="rgb(240,107,13)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x874e30 (243 samples, 0.08%)</title><rect x="58.46" y="526" width="0.99" height="15" fill="rgb(231,-38,-6)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (222 samples, 0.08%)</title><rect x="58.55" y="510" width="0.91" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x981444 (86 samples, 0.03%)</title><rect x="59.01" y="494" width="0.35" height="15" fill="rgb(226,-70,-52)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3adc80 (1677 samples, 0.58%)</title><rect x="59.53" y="638" width="6.85" height="15" fill="rgb(209,-27,-36)" rx="2"/>
+</g>
+<g class="f"><title>_Z10sub_selectP4JOINP13st_join_tableb (507 samples, 0.18%)</title><rect x="59.53" y="622" width="2.07" height="15" fill="rgb(243,79,31)" rx="2"/>
+</g>
+<g class="f"><title>_Z14join_read_key2P3THDP13st_join_tableP5TABLEP12st_table_ref (313 samples, 0.11%)</title><rect x="59.53" y="606" width="1.28" height="15" fill="rgb(208,99,38)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler17ha_index_read_mapEPhPKhj16ha_rkey_function (303 samples, 0.10%)</title><rect x="59.56" y="590" width="1.24" height="15" fill="rgb(240,107,13)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x874e30 (294 samples, 0.10%)</title><rect x="59.58" y="574" width="1.20" height="15" fill="rgb(231,-38,-6)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (284 samples, 0.10%)</title><rect x="59.62" y="558" width="1.16" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x981444 (165 samples, 0.06%)</title><rect x="59.88" y="542" width="0.67" height="15" fill="rgb(226,-70,-52)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3adc80 (186 samples, 0.06%)</title><rect x="60.82" y="606" width="0.76" height="15" fill="rgb(209,-27,-36)" rx="2"/>
+</g>
+<g class="f"><title>_Z10sub_selectP4JOINP13st_join_tableb (110 samples, 0.04%)</title><rect x="60.82" y="590" width="0.45" height="15" fill="rgb(243,79,31)" rx="2"/>
+</g>
+<g class="f"><title>_Z14join_read_key2P3THDP13st_join_tableP5TABLEP12st_table_ref (78 samples, 0.03%)</title><rect x="60.82" y="574" width="0.32" height="15" fill="rgb(208,99,38)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler17ha_index_read_mapEPhPKhj16ha_rkey_function (75 samples, 0.03%)</title><rect x="60.83" y="558" width="0.31" height="15" fill="rgb(240,107,13)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Item_cond_and8val_boolEv (754 samples, 0.26%)</title><rect x="61.78" y="622" width="3.08" height="15" fill="rgb(231,86,5)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Item_cond_and8val_boolEv (357 samples, 0.12%)</title><rect x="61.78" y="606" width="1.46" height="15" fill="rgb(231,86,5)" rx="2"/>
+</g>
+<g class="f"><title>_ZN12Item_func_eq8val_boolEv (335 samples, 0.12%)</title><rect x="61.78" y="590" width="1.37" height="15" fill="rgb(243,144,17)" rx="2"/>
+</g>
+<g class="f"><title>_ZN14Arg_comparator14compare_stringEv (95 samples, 0.03%)</title><rect x="61.86" y="574" width="0.39" height="15" fill="rgb(225,12,-8)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaaac0c (158 samples, 0.05%)</title><rect x="62.25" y="574" width="0.65" height="15" fill="rgb(239,184,37)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaa5ce4 (151 samples, 0.05%)</title><rect x="62.25" y="558" width="0.62" height="15" fill="rgb(231,110,17)" rx="2"/>
+</g>
+<g class="f"><title>_ZN15Item_func_equal8val_boolEv (360 samples, 0.12%)</title><rect x="63.24" y="606" width="1.47" height="15" fill="rgb(220,65,4)" rx="2"/>
+</g>
+<g class="f"><title>_ZN14Arg_comparator16compare_e_stringEv (347 samples, 0.12%)</title><rect x="63.24" y="590" width="1.42" height="15" fill="rgb(231,194,2)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaaac0c (176 samples, 0.06%)</title><rect x="63.58" y="574" width="0.72" height="15" fill="rgb(239,184,37)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaa5ce4 (169 samples, 0.06%)</title><rect x="63.58" y="558" width="0.69" height="15" fill="rgb(231,110,17)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3d178c (286 samples, 0.10%)</title><rect x="64.86" y="622" width="1.17" height="15" fill="rgb(248,-64,-18)" rx="2"/>
+</g>
+<g class="f"><title>_ZN11select_send9send_dataER4ListI4ItemE (227 samples, 0.08%)</title><rect x="64.86" y="606" width="0.93" height="15" fill="rgb(245,133,17)" rx="2"/>
+</g>
+<g class="f"><title>_ZN8Protocol19send_result_set_rowEP4ListI4ItemE (176 samples, 0.06%)</title><rect x="64.86" y="590" width="0.72" height="15" fill="rgb(222,-1,-40)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Field_longstr4sendEP8Protocol (77 samples, 0.03%)</title><rect x="64.89" y="574" width="0.31" height="15" fill="rgb(209,98,47)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3c9b48 (161 samples, 0.06%)</title><rect x="66.40" y="638" width="0.66" height="15" fill="rgb(211,-60,-28)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler13ha_index_nextEPh (161 samples, 0.06%)</title><rect x="66.40" y="622" width="0.66" height="15" fill="rgb(238,182,12)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x86ab4c (159 samples, 0.06%)</title><rect x="66.40" y="606" width="0.65" height="15" fill="rgb(254,41,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (157 samples, 0.05%)</title><rect x="66.40" y="590" width="0.64" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3c9e40 (86 samples, 0.03%)</title><rect x="67.06" y="638" width="0.35" height="15" fill="rgb(236,-49,-28)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler18ha_index_next_sameEPhPKhj (86 samples, 0.03%)</title><rect x="67.06" y="622" width="0.35" height="15" fill="rgb(241,54,-50)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x86ab4c (85 samples, 0.03%)</title><rect x="67.06" y="606" width="0.35" height="15" fill="rgb(254,41,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (85 samples, 0.03%)</title><rect x="67.06" y="590" width="0.35" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3c9ea4 (2132 samples, 0.74%)</title><rect x="67.41" y="638" width="8.71" height="15" fill="rgb(235,-43,-28)" rx="2"/>
+</g>
+<g class="f"><title>_Z15key_cmp_if_sameP5TABLEPKhjj (554 samples, 0.19%)</title><rect x="67.41" y="622" width="2.26" height="15" fill="rgb(215,73,14)" rx="2"/>
+</g>
+<g class="f"><title>_ZNK15Field_varstring7key_cmpEPKhj (309 samples, 0.11%)</title><rect x="67.41" y="606" width="1.26" height="15" fill="rgb(235,-9,-25)" rx="2"/>
+</g>
+<g class="f"><title>my_charpos_mb (251 samples, 0.09%)</title><rect x="67.41" y="590" width="1.03" height="15" fill="rgb(232,22,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xac4dc0 (214 samples, 0.07%)</title><rect x="67.41" y="574" width="0.87" height="15" fill="rgb(227,72,45)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaaac0c (154 samples, 0.05%)</title><rect x="68.67" y="606" width="0.63" height="15" fill="rgb(239,184,37)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xaa5ce4 (145 samples, 0.05%)</title><rect x="68.67" y="590" width="0.59" height="15" fill="rgb(231,110,17)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler13ha_index_prevEPh (1560 samples, 0.54%)</title><rect x="69.67" y="622" width="6.37" height="15" fill="rgb(246,-77,-27)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x86ab4c (1519 samples, 0.53%)</title><rect x="69.67" y="606" width="6.20" height="15" fill="rgb(254,41,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9281c0 (1499 samples, 0.52%)</title><rect x="69.67" y="590" width="6.12" height="15" fill="rgb(207,-46,-23)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8ea9c0 (119 samples, 0.04%)</title><rect x="69.80" y="574" width="0.49" height="15" fill="rgb(246,45,-53)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8e9d50 (84 samples, 0.03%)</title><rect x="69.80" y="558" width="0.34" height="15" fill="rgb(253,26,-15)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9252c0 (376 samples, 0.13%)</title><rect x="70.49" y="574" width="1.54" height="15" fill="rgb(245,28,-25)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x924e80 (209 samples, 0.07%)</title><rect x="70.49" y="558" width="0.85" height="15" fill="rgb(232,-42,-24)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x924be0 (74 samples, 0.03%)</title><rect x="70.51" y="542" width="0.30" height="15" fill="rgb(244,-48,-24)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9259c0 (195 samples, 0.07%)</title><rect x="72.16" y="574" width="0.80" height="15" fill="rgb(222,54,-25)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x985ac0 (362 samples, 0.13%)</title><rect x="73.01" y="574" width="1.48" height="15" fill="rgb(238,10,-49)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8d28e0 (356 samples, 0.12%)</title><rect x="73.01" y="558" width="1.45" height="15" fill="rgb(249,-76,-33)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8d1cec (265 samples, 0.09%)</title><rect x="73.01" y="542" width="1.08" height="15" fill="rgb(232,-30,-33)" rx="2"/>
+</g>
+<g class="f"><title>_Z24sub_select_postjoin_aggrP4JOINP13st_join_tableb (75 samples, 0.03%)</title><rect x="76.63" y="654" width="0.31" height="15" fill="rgb(211,155,40)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7AGGR_OP8end_sendEv (75 samples, 0.03%)</title><rect x="76.63" y="638" width="0.31" height="15" fill="rgb(243,165,11)" rx="2"/>
+</g>
+<g class="f"><title>_ZN11select_send24send_result_set_metadataER4ListI4ItemEj (227 samples, 0.08%)</title><rect x="76.93" y="654" width="0.93" height="15" fill="rgb(238,105,7)" rx="2"/>
+</g>
+<g class="f"><title>_ZN8Protocol24send_result_set_metadataEP4ListI4ItemEj (227 samples, 0.08%)</title><rect x="76.93" y="638" width="0.93" height="15" fill="rgb(219,-64,-9)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Protocol_text19store_item_metadataEP3THDP4Itemj (179 samples, 0.06%)</title><rect x="76.93" y="622" width="0.73" height="15" fill="rgb(224,185,17)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Protocol_text20store_field_metadataEPK3THDRK10Send_fieldPK15charset_info_stj (149 samples, 0.05%)</title><rect x="77.03" y="606" width="0.61" height="15" fill="rgb(212,74,37)" rx="2"/>
+</g>
+<g class="f"><title>_ZN8Protocol17net_store_data_csEPKhmPK15charset_info_stS4_ (100 samples, 0.03%)</title><rect x="77.10" y="590" width="0.41" height="15" fill="rgb(208,37,-27)" rx="2"/>
+</g>
+<g class="f"><title>my_convert (74 samples, 0.03%)</title><rect x="77.10" y="574" width="0.30" height="15" fill="rgb(213,-30,-22)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN7prepareEP10TABLE_LISTP4ItemjP8st_orderbS5_S3_S5_P13st_select_lexP18st_select_lex_unit (502 samples, 0.17%)</title><rect x="78.17" y="686" width="2.05" height="15" fill="rgb(221,157,34)" rx="2"/>
+</g>
+<g class="f"><title>_Z10setup_wildP3THDP10TABLE_LISTR4ListI4ItemEPS5_P13st_select_lexb (116 samples, 0.04%)</title><rect x="78.17" y="670" width="0.47" height="15" fill="rgb(230,151,49)" rx="2"/>
+</g>
+<g class="f"><title>_Z13insert_fieldsP3THDP23Name_resolution_contextRK12Lex_ident_dbRK15Lex_ident_tableP13List_iteratorI4ItemEbPjb (115 samples, 0.04%)</title><rect x="78.17" y="654" width="0.47" height="15" fill="rgb(222,6,-46)" rx="2"/>
+</g>
+<g class="f"><title>_ZN20Field_iterator_table11create_itemEP3THD (85 samples, 0.03%)</title><rect x="78.17" y="638" width="0.35" height="15" fill="rgb(254,35,-17)" rx="2"/>
+</g>
+<g class="f"><title>_Z11setup_condsP3THDP10TABLE_LISTR4ListIS1_EPP4Item (238 samples, 0.08%)</title><rect x="78.64" y="670" width="0.97" height="15" fill="rgb(240,129,28)" rx="2"/>
+</g>
+<g class="f"><title>_ZN9Item_cond10fix_fieldsEP3THDPP4Item (135 samples, 0.05%)</title><rect x="78.72" y="654" width="0.55" height="15" fill="rgb(226,34,-18)" rx="2"/>
+</g>
+<g class="f"><title>_ZN9Item_func10fix_fieldsEP3THDPP4Item (118 samples, 0.04%)</title><rect x="78.77" y="638" width="0.48" height="15" fill="rgb(240,60,-5)" rx="2"/>
+</g>
+<g class="f"><title>_ZN9Item_func10fix_fieldsEP3THDPP4Item (81 samples, 0.03%)</title><rect x="79.27" y="654" width="0.33" height="15" fill="rgb(240,60,-5)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN8optimizeEv (2517 samples, 0.87%)</title><rect x="80.22" y="686" width="10.28" height="15" fill="rgb(242,-30,-38)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN13build_explainEv (80 samples, 0.03%)</title><rect x="80.22" y="670" width="0.33" height="15" fill="rgb(207,77,46)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN17save_explain_dataEP13Explain_querybbbb (76 samples, 0.03%)</title><rect x="80.22" y="654" width="0.31" height="15" fill="rgb(251,92,1)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN24save_explain_data_internEP13Explain_querybbbPKc (75 samples, 0.03%)</title><rect x="80.22" y="638" width="0.31" height="15" fill="rgb(220,133,25)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN14optimize_innerEv (2437 samples, 0.84%)</title><rect x="80.54" y="670" width="9.95" height="15" fill="rgb(234,185,14)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13st_select_lex18update_used_tablesEv (119 samples, 0.04%)</title><rect x="80.60" y="654" width="0.49" height="15" fill="rgb(221,56,-15)" rx="2"/>
+</g>
+<g class="f"><title>_ZN4JOIN15optimize_stage2Ev (376 samples, 0.13%)</title><rect x="81.09" y="654" width="1.54" height="15" fill="rgb(247,-32,-45)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3cbb60 (190 samples, 0.07%)</title><rect x="81.80" y="638" width="0.78" height="15" fill="rgb(246,-48,-9)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10SQL_SELECT17test_quick_selectEP3THD6BitmapILj64EEyybbbbN9Item_func6BitmapE (144 samples, 0.05%)</title><rect x="81.89" y="622" width="0.59" height="15" fill="rgb(242,-40,-36)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2a848c (78 samples, 0.03%)</title><rect x="82.15" y="606" width="0.32" height="15" fill="rgb(238,24,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2a77e0 (77 samples, 0.03%)</title><rect x="82.15" y="590" width="0.31" height="15" fill="rgb(224,-76,-54)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10DsMrr_impl16dsmrr_info_constEjP15st_range_seq_ifPvjPjS3_yP13Cost_estimate (77 samples, 0.03%)</title><rect x="82.15" y="574" width="0.31" height="15" fill="rgb(226,-40,-12)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler27multi_range_read_info_constEjP15st_range_seq_ifPvjPjS3_yP13Cost_estimate (77 samples, 0.03%)</title><rect x="82.15" y="558" width="0.31" height="15" fill="rgb(225,-74,-18)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3ae4c0 (101 samples, 0.03%)</title><rect x="82.93" y="654" width="0.41" height="15" fill="rgb(216,58,-37)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3dc7c0 (1740 samples, 0.60%)</title><rect x="83.34" y="654" width="7.11" height="15" fill="rgb(230,19,-50)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10SQL_SELECT17test_quick_selectEP3THD6BitmapILj64EEyybbbbN9Item_func6BitmapE (1408 samples, 0.49%)</title><rect x="83.86" y="638" width="5.75" height="15" fill="rgb(242,-40,-36)" rx="2"/>
+</g>
+<g class="f"><title>_ZN13Item_cond_and11get_mm_treeEP15RANGE_OPT_PARAMPP4Item (127 samples, 0.04%)</title><rect x="83.88" y="622" width="0.52" height="15" fill="rgb(241,17,-5)" rx="2"/>
+</g>
+<g class="f"><title>_ZN14Item_bool_func21get_full_func_mm_treeEP15RANGE_OPT_PARAMP10Item_fieldP4Item (78 samples, 0.03%)</title><rect x="83.90" y="606" width="0.32" height="15" fill="rgb(230,23,-15)" rx="2"/>
+</g>
+<g class="f"><title>_ZN12Item_func_in16get_func_mm_treeEP15RANGE_OPT_PARAMP5FieldP4Item (78 samples, 0.03%)</title><rect x="83.90" y="590" width="0.32" height="15" fill="rgb(239,119,53)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2a77e0 (995 samples, 0.34%)</title><rect x="84.86" y="622" width="4.06" height="15" fill="rgb(224,-76,-54)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10DsMrr_impl16dsmrr_info_constEjP15st_range_seq_ifPvjPjS3_yP13Cost_estimate (991 samples, 0.34%)</title><rect x="84.86" y="606" width="4.05" height="15" fill="rgb(226,-40,-12)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler27multi_range_read_info_constEjP15st_range_seq_ifPvjPjS3_yP13Cost_estimate (991 samples, 0.34%)</title><rect x="84.86" y="590" width="4.05" height="15" fill="rgb(225,-74,-18)" rx="2"/>
+</g>
+<g class="f"><title>_Z22sel_arg_range_seq_nextPvP18st_key_multi_range (88 samples, 0.03%)</title><rect x="84.86" y="574" width="0.36" height="15" fill="rgb(245,191,17)" rx="2"/>
+</g>
+<g class="f"><title>_Z23eq_ranges_exceeds_limitP15st_range_seq_ifPvj (121 samples, 0.04%)</title><rect x="85.22" y="574" width="0.49" height="15" fill="rgb(205,67,43)" rx="2"/>
+</g>
+<g class="f"><title>_Z22sel_arg_range_seq_nextPvP18st_key_multi_range (120 samples, 0.04%)</title><rect x="85.23" y="558" width="0.49" height="15" fill="rgb(245,191,17)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (85 samples, 0.03%)</title><rect x="85.29" y="542" width="0.35" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x866760 (774 samples, 0.27%)</title><rect x="85.73" y="574" width="3.16" height="15" fill="rgb(229,55,-20)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x97ae20 (681 samples, 0.24%)</title><rect x="86.03" y="558" width="2.78" height="15" fill="rgb(246,-8,-43)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8c8940 (332 samples, 0.11%)</title><rect x="86.08" y="542" width="1.36" height="15" fill="rgb(216,-47,-45)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8c6f00 (209 samples, 0.07%)</title><rect x="86.23" y="526" width="0.85" height="15" fill="rgb(205,29,-45)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8e89e0 (139 samples, 0.05%)</title><rect x="86.23" y="510" width="0.57" height="15" fill="rgb(227,34,-16)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x8d2b60 (166 samples, 0.06%)</title><rect x="87.44" y="542" width="0.68" height="15" fill="rgb(254,-64,-33)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x9673a0 (133 samples, 0.05%)</title><rect x="88.15" y="542" width="0.54" height="15" fill="rgb(210,-6,-22)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x98dfcc (123 samples, 0.04%)</title><rect x="88.17" y="526" width="0.50" height="15" fill="rgb(221,38,-28)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x99e2a8 (97 samples, 0.03%)</title><rect x="88.19" y="510" width="0.40" height="15" fill="rgb(206,-74,-14)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x99db4c (97 samples, 0.03%)</title><rect x="88.19" y="494" width="0.40" height="15" fill="rgb(241,-15,-14)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x98ef80 (95 samples, 0.03%)</title><rect x="88.19" y="478" width="0.39" height="15" fill="rgb(228,9,-28)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x98d4cc (95 samples, 0.03%)</title><rect x="88.19" y="462" width="0.39" height="15" fill="rgb(221,-10,-29)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x98a90c (95 samples, 0.03%)</title><rect x="88.19" y="446" width="0.39" height="15" fill="rgb(222,-66,-30)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0xa8fee0 (93 samples, 0.03%)</title><rect x="88.19" y="430" width="0.38" height="15" fill="rgb(247,152,12)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2a848c (138 samples, 0.05%)</title><rect x="88.93" y="622" width="0.56" height="15" fill="rgb(238,24,-54)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x2a77e0 (138 samples, 0.05%)</title><rect x="88.93" y="606" width="0.56" height="15" fill="rgb(224,-76,-54)" rx="2"/>
+</g>
+<g class="f"><title>_ZN10DsMrr_impl16dsmrr_info_constEjP15st_range_seq_ifPvjPjS3_yP13Cost_estimate (137 samples, 0.05%)</title><rect x="88.93" y="590" width="0.56" height="15" fill="rgb(226,-40,-12)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler27multi_range_read_info_constEjP15st_range_seq_ifPvjPjS3_yP13Cost_estimate (137 samples, 0.05%)</title><rect x="88.93" y="574" width="0.56" height="15" fill="rgb(225,-74,-18)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x866760 (113 samples, 0.04%)</title><rect x="89.03" y="558" width="0.46" height="15" fill="rgb(229,55,-20)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x97ae20 (110 samples, 0.04%)</title><rect x="89.04" y="542" width="0.45" height="15" fill="rgb(246,-8,-43)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3d0568 (102 samples, 0.04%)</title><rect x="89.91" y="638" width="0.42" height="15" fill="rgb(230,-48,-18)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x3d02a0 (101 samples, 0.03%)</title><rect x="89.91" y="622" width="0.41" height="15" fill="rgb(222,-54,-18)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler21ha_index_read_idx_mapEPhjPKhj16ha_rkey_function (98 samples, 0.03%)</title><rect x="89.91" y="606" width="0.40" height="15" fill="rgb(207,46,-31)" rx="2"/>
+</g>
+<g class="f"><title>_ZN7handler18index_read_idx_mapEPhjPKhj16ha_rkey_function (97 samples, 0.03%)</title><rect x="89.91" y="590" width="0.40" height="15" fill="rgb(253,81,52)" rx="2"/>
+</g>
+<g class="f"><title>mariadbd+0x874e30 (74 samples, 0.03%)</title><rect x="90.01" y="574" width="0.30" height="15" fill="rgb(231,-38,-6)" rx="2"/>
+</g>
+<g class="f"><title>_Z20open_and_lock_tablesP3THDRK14DDL_options_stP10TABLE_LISTbjP19Prelocking_strategy (175 samples, 0.06%)</title><rect x="90.55" y="718" width="0.71" height="15" fill="rgb(238,63,33)" rx="2"/>
+</g>
+<g class="f"><title>_Z11open_tablesP3THDRK14DDL_options_stPP10TABLE_LISTPjjP19Prelocking_strategy (143 samples, 0.05%)</title><rect x="90.67" y="702" width="0.58" height="15" fill="rgb(226,160,45)" rx="2"/>
+</g>
+<g class="f"><title>_Z10open_tableP3THDP10TABLE_LISTP18Open_table_context (113 samples, 0.04%)</title><rect x="90.67" y="686" width="0.46" height="15" fill="rgb(213,0,-4)" rx="2"/>
+</g>
+<g class="f"><title>_Z9parse_sqlP3THDP12Parser_stateP19Object_creation_ctxb (1232 samples, 0.43%)</title><rect x="91.34" y="750" width="5.03" height="15" fill="rgb(253,93,19)" rx="2"/>
+</g>
+<g class="f"><title>_Z10MYSQLparseP3THD (1231 samples, 0.43%)</title><rect x="91.34" y="734" width="5.03" height="15" fill="rgb(223,92,40)" rx="2"/>
+</g>
+<g class="f"><title>_ZN16Lex_input_stream9lex_tokenEP7YYSTYPEP3THD (352 samples, 0.12%)</title><rect x="91.80" y="718" width="1.44" height="15" fill="rgb(240,-13,-29)" rx="2"/>
+</g>
+<g class="f"><title>_ZN16Lex_input_stream13lex_one_tokenEP7YYSTYPEP3THD (335 samples, 0.12%)</title><rect x="91.80" y="702" width="1.37" height="15" fill="rgb(248,62,21)" rx="2"/>
+</g>
+<g class="f"><title>_ZN16Lex_input_stream17scan_ident_middleEP3THDP16Lex_ident_cli_stPPK15charset_info_stP13my_lex_states (210 samples, 0.07%)</title><rect x="91.86" y="686" width="0.86" height="15" fill="rgb(239,-44,-27)" rx="2"/>
+</g>
+<g class="f"><title>nginx (695 samples, 0.24%)</title><rect x="97.09" y="910" width="2.84" height="15" fill="rgb(223,199,3)" rx="2"/>
+</g>
+<g class="f"><title>nginx (695 samples, 0.24%)</title><rect x="97.09" y="894" width="2.84" height="15" fill="rgb(223,199,3)" rx="2"/>
+</g>
+<g class="f"><title>[kernel] (613 samples, 0.21%)</title><rect x="97.09" y="878" width="2.50" height="15" fill="rgb(250,-41,-3)" rx="2"/>
+</g>
+<g class="f"><title>sys_epoll_pwait (255 samples, 0.09%)</title><rect x="97.33" y="862" width="1.04" height="15" fill="rgb(217,37,-34)" rx="2"/>
+</g>
+<g class="f"><title>sys_writev (290 samples, 0.10%)</title><rect x="98.41" y="862" width="1.18" height="15" fill="rgb(210,38,-35)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (82 samples, 0.03%)</title><rect x="99.59" y="878" width="0.33" height="15" fill="rgb(236,72,0)" rx="2"/>
+</g>
+<g class="f"><title>main (82 samples, 0.03%)</title><rect x="99.59" y="862" width="0.33" height="15" fill="rgb(206,101,51)" rx="2"/>
+</g>
+<g class="f"><title>ngx_master_process_cycle (82 samples, 0.03%)</title><rect x="99.59" y="846" width="0.33" height="15" fill="rgb(214,90,53)" rx="2"/>
+</g>
+<g class="f"><title>nginx+0x4f550 (82 samples, 0.03%)</title><rect x="99.59" y="830" width="0.33" height="15" fill="rgb(244,143,46)" rx="2"/>
+</g>
+<g class="f"><title>ngx_spawn_process (82 samples, 0.03%)</title><rect x="99.59" y="814" width="0.33" height="15" fill="rgb(242,127,35)" rx="2"/>
+</g>
+<g class="f"><title>nginx+0x4fec8 (82 samples, 0.03%)</title><rect x="99.59" y="798" width="0.33" height="15" fill="rgb(206,189,47)" rx="2"/>
+</g>
+<g class="f"><title>ngx_process_events_and_timers (82 samples, 0.03%)</title><rect x="99.59" y="782" width="0.33" height="15" fill="rgb(219,123,24)" rx="2"/>
+</g>
+<g class="f"><title>nginx+0x51478 (82 samples, 0.03%)</title><rect x="99.59" y="766" width="0.33" height="15" fill="rgb(251,99,36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm (266868 samples, 92.38%)</title><rect x="99.92" y="910" width="1090.08" height="15" fill="rgb(223,23,-27)" rx="2"/>
+<text x="102.92" y="922">php-fpm</text>
+</g>
+<g class="f"><title>php-fpm84 (266868 samples, 92.38%)</title><rect x="99.92" y="894" width="1090.08" height="15" fill="rgb(249,10,-3)" rx="2"/>
+<text x="102.92" y="906">php-fpm84</text>
+</g>
+<g class="f"><title>[kernel] (1790 samples, 0.62%)</title><rect x="99.92" y="878" width="7.31" height="15" fill="rgb(250,-41,-3)" rx="2"/>
+</g>
+<g class="f"><title>sys_faccessat (87 samples, 0.03%)</title><rect x="100.28" y="862" width="0.36" height="15" fill="rgb(240,28,-1)" rx="2"/>
+</g>
+<g class="f"><title>sys_ppoll (1094 samples, 0.38%)</title><rect x="100.98" y="862" width="4.47" height="15" fill="rgb(226,80,16)" rx="2"/>
+</g>
+<g class="f"><title>sys_sendto (279 samples, 0.10%)</title><rect x="105.74" y="862" width="1.14" height="15" fill="rgb(220,-27,-39)" rx="2"/>
+</g>
+<g class="f"><title>sys_write (77 samples, 0.03%)</title><rect x="106.92" y="862" width="0.31" height="15" fill="rgb(230,63,6)" rx="2"/>
+</g>
+<g class="f"><title>ld-musl-aarch64.so.1+0x18200 (265078 samples, 91.76%)</title><rect x="107.24" y="878" width="1082.76" height="15" fill="rgb(236,72,0)" rx="2"/>
+<text x="110.24" y="890">ld-musl-aarch64.so.1+0x18200</text>
+</g>
+<g class="f"><title>php-fpm84+0x314d68 (265078 samples, 91.76%)</title><rect x="107.24" y="862" width="1082.76" height="15" fill="rgb(216,-34,-52)" rx="2"/>
+<text x="110.24" y="874">php-fpm84+0x314d68</text>
+</g>
+<g class="f"><title>php_execute_script_ex (264909 samples, 91.70%)</title><rect x="107.26" y="846" width="1082.07" height="15" fill="rgb(207,25,-54)" rx="2"/>
+<text x="110.26" y="858">php_execute_script_ex</text>
+</g>
+<g class="f"><title>zend_execute_script (264909 samples, 91.70%)</title><rect x="107.26" y="830" width="1082.07" height="15" fill="rgb(254,130,11)" rx="2"/>
+<text x="110.26" y="842">zend_execute_script</text>
+</g>
+<g class="f"><title>zend_execute (264902 samples, 91.70%)</title><rect x="107.29" y="814" width="1082.04" height="15" fill="rgb(250,-13,-28)" rx="2"/>
+<text x="110.29" y="826">zend_execute</text>
+</g>
+<g class="f"><title>execute_ex (264902 samples, 91.70%)</title><rect x="107.29" y="798" width="1082.04" height="15" fill="rgb(212,153,35)" rx="2"/>
+<text x="110.29" y="810">execute_ex</text>
+</g>
+<g class="f"><title>php-fpm84+0x243830 (133 samples, 0.05%)</title><rect x="107.53" y="782" width="0.54" height="15" fill="rgb(252,34,-8)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2449e8 (154 samples, 0.05%)</title><rect x="108.48" y="782" width="0.63" height="15" fill="rgb(212,21,-8)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x244b78 (91 samples, 0.03%)</title><rect x="109.11" y="782" width="0.37" height="15" fill="rgb(237,29,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x244e0c (118 samples, 0.04%)</title><rect x="109.48" y="782" width="0.48" height="15" fill="rgb(246,40,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x245150 (216 samples, 0.07%)</title><rect x="109.96" y="782" width="0.88" height="15" fill="rgb(219,-39,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x245438 (96 samples, 0.03%)</title><rect x="110.84" y="782" width="0.39" height="15" fill="rgb(248,-28,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2455c8 (264 samples, 0.09%)</title><rect x="111.24" y="782" width="1.08" height="15" fill="rgb(247,-18,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2457f4 (87 samples, 0.03%)</title><rect x="112.31" y="782" width="0.36" height="15" fill="rgb(208,-10,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x246ad0 (912 samples, 0.32%)</title><rect x="112.81" y="782" width="3.73" height="15" fill="rgb(245,-17,-6)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_identical (211 samples, 0.07%)</title><rect x="112.81" y="766" width="0.86" height="15" fill="rgb(253,-75,-34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x247174 (103 samples, 0.04%)</title><rect x="116.61" y="782" width="0.42" height="15" fill="rgb(217,54,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2472c8 (89 samples, 0.03%)</title><rect x="117.03" y="782" width="0.36" height="15" fill="rgb(246,-77,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x247598 (82 samples, 0.03%)</title><rect x="117.39" y="782" width="0.33" height="15" fill="rgb(227,-71,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24784c (427 samples, 0.15%)</title><rect x="117.73" y="782" width="1.74" height="15" fill="rgb(248,-60,-6)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_identical (97 samples, 0.03%)</title><rect x="117.73" y="766" width="0.40" height="15" fill="rgb(253,-75,-34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x248048 (95 samples, 0.03%)</title><rect x="119.60" y="782" width="0.39" height="15" fill="rgb(208,26,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24bd9c (74 samples, 0.03%)</title><rect x="120.90" y="782" width="0.30" height="15" fill="rgb(250,-70,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24c440 (186 samples, 0.06%)</title><rect x="121.20" y="782" width="0.76" height="15" fill="rgb(207,5,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24d268 (417 samples, 0.14%)</title><rect x="122.08" y="782" width="1.70" height="15" fill="rgb(246,-26,-41)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (81 samples, 0.03%)</title><rect x="122.19" y="766" width="0.33" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24d504 (2230 samples, 0.77%)</title><rect x="123.78" y="782" width="9.11" height="15" fill="rgb(239,-15,-41)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (161 samples, 0.06%)</title><rect x="124.12" y="766" width="0.66" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24d758 (1688 samples, 0.58%)</title><rect x="132.89" y="782" width="6.89" height="15" fill="rgb(220,-7,-41)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (437 samples, 0.15%)</title><rect x="133.19" y="766" width="1.79" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>_efree (102 samples, 0.04%)</title><rect x="133.19" y="750" width="0.42" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (149 samples, 0.05%)</title><rect x="133.71" y="750" width="0.61" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (140 samples, 0.05%)</title><rect x="133.74" y="734" width="0.57" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (122 samples, 0.04%)</title><rect x="133.75" y="718" width="0.50" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (117 samples, 0.04%)</title><rect x="133.76" y="702" width="0.48" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (111 samples, 0.04%)</title><rect x="133.76" y="686" width="0.45" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (93 samples, 0.03%)</title><rect x="133.78" y="670" width="0.38" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24da98 (352 samples, 0.12%)</title><rect x="139.78" y="782" width="1.44" height="15" fill="rgb(206,11,-40)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (199 samples, 0.07%)</title><rect x="139.93" y="766" width="0.81" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24dd90 (167 samples, 0.06%)</title><rect x="141.22" y="782" width="0.68" height="15" fill="rgb(231,23,-40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x24e9a8 (6611 samples, 2.29%)</title><rect x="142.25" y="782" width="27.00" height="15" fill="rgb(247,-18,-40)" rx="2"/>
+<text x="145.25" y="794">p..</text>
+</g>
+<g class="f"><title>php-fpm84+0x29f714 (919 samples, 0.32%)</title><rect x="142.25" y="766" width="3.75" height="15" fill="rgb(229,-77,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (4290 samples, 1.49%)</title><rect x="146.00" y="766" width="17.52" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (615 samples, 0.21%)</title><rect x="146.00" y="750" width="2.51" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_56 (314 samples, 0.11%)</title><rect x="148.51" y="750" width="1.28" height="15" fill="rgb(249,74,46)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (882 samples, 0.31%)</title><rect x="149.95" y="750" width="3.60" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>memset (83 samples, 0.03%)</title><rect x="153.56" y="750" width="0.34" height="15" fill="rgb(216,26,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_lookup (281 samples, 0.10%)</title><rect x="163.52" y="766" width="1.15" height="15" fill="rgb(230,192,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2509c4 (244 samples, 0.08%)</title><rect x="169.80" y="782" width="1.00" height="15" fill="rgb(253,-58,-50)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (158 samples, 0.05%)</title><rect x="169.80" y="766" width="0.65" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x250d88 (472 samples, 0.16%)</title><rect x="170.80" y="782" width="1.93" height="15" fill="rgb(247,-41,-50)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (280 samples, 0.10%)</title><rect x="170.87" y="766" width="1.14" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_lookup (77 samples, 0.03%)</title><rect x="170.92" y="750" width="0.31" height="15" fill="rgb(230,192,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2511d4 (491 samples, 0.17%)</title><rect x="172.73" y="782" width="2.01" height="15" fill="rgb(237,29,-50)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (308 samples, 0.11%)</title><rect x="172.73" y="766" width="1.26" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x251690 (1905 samples, 0.66%)</title><rect x="174.73" y="782" width="7.78" height="15" fill="rgb(205,42,-50)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (1000 samples, 0.35%)</title><rect x="174.74" y="766" width="4.08" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_lookup (160 samples, 0.06%)</title><rect x="174.78" y="750" width="0.65" height="15" fill="rgb(230,192,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (150 samples, 0.05%)</title><rect x="178.84" y="766" width="0.61" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x251abc (99 samples, 0.03%)</title><rect x="182.51" y="782" width="0.40" height="15" fill="rgb(250,-71,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x251e0c (414 samples, 0.14%)</title><rect x="182.92" y="782" width="1.69" height="15" fill="rgb(244,-62,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29f714 (154 samples, 0.05%)</title><rect x="182.92" y="766" width="0.63" height="15" fill="rgb(229,-77,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (126 samples, 0.04%)</title><rect x="183.55" y="766" width="0.51" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2521e4 (103 samples, 0.04%)</title><rect x="184.61" y="782" width="0.42" height="15" fill="rgb(209,5,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x25262c (1065 samples, 0.37%)</title><rect x="185.03" y="782" width="4.35" height="15" fill="rgb(230,18,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29f714 (399 samples, 0.14%)</title><rect x="185.06" y="766" width="1.63" height="15" fill="rgb(229,-77,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (322 samples, 0.11%)</title><rect x="186.69" y="766" width="1.32" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2535a0 (129 samples, 0.04%)</title><rect x="189.64" y="782" width="0.53" height="15" fill="rgb(216,-4,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x253bb4 (252 samples, 0.09%)</title><rect x="190.34" y="782" width="1.03" height="15" fill="rgb(246,25,-48)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (186 samples, 0.06%)</title><rect x="190.47" y="766" width="0.76" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x253e58 (241 samples, 0.08%)</title><rect x="191.37" y="782" width="0.98" height="15" fill="rgb(238,31,-48)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (137 samples, 0.05%)</title><rect x="191.66" y="766" width="0.56" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x254184 (1324 samples, 0.46%)</title><rect x="192.35" y="782" width="5.41" height="15" fill="rgb(246,-47,-49)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (579 samples, 0.20%)</title><rect x="192.35" y="766" width="2.37" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (148 samples, 0.05%)</title><rect x="192.35" y="750" width="0.60" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_56 (75 samples, 0.03%)</title><rect x="192.96" y="750" width="0.31" height="15" fill="rgb(249,74,46)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (533 samples, 0.18%)</title><rect x="194.72" y="766" width="2.18" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x254450 (346 samples, 0.12%)</title><rect x="197.76" y="782" width="1.41" height="15" fill="rgb(232,-36,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (160 samples, 0.06%)</title><rect x="197.77" y="766" width="0.65" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2547dc (1501 samples, 0.52%)</title><rect x="199.17" y="782" width="6.13" height="15" fill="rgb(223,-19,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (991 samples, 0.34%)</title><rect x="199.18" y="766" width="4.05" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_lookup (314 samples, 0.11%)</title><rect x="199.21" y="750" width="1.28" height="15" fill="rgb(230,192,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2bc884 (230 samples, 0.08%)</title><rect x="199.21" y="734" width="0.94" height="15" fill="rgb(245,-74,-53)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_rehash (129 samples, 0.04%)</title><rect x="199.51" y="718" width="0.53" height="15" fill="rgb(209,60,46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x254bf0 (1427 samples, 0.49%)</title><rect x="205.31" y="782" width="5.83" height="15" fill="rgb(207,2,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (464 samples, 0.16%)</title><rect x="205.31" y="766" width="1.90" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (606 samples, 0.21%)</title><rect x="207.21" y="766" width="2.48" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (103 samples, 0.04%)</title><rect x="207.21" y="750" width="0.42" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x255074 (1134 samples, 0.39%)</title><rect x="211.13" y="782" width="4.63" height="15" fill="rgb(245,-75,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29fe48 (666 samples, 0.23%)</title><rect x="211.14" y="766" width="2.72" height="15" fill="rgb(232,-44,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_lookup (238 samples, 0.08%)</title><rect x="211.14" y="750" width="0.97" height="15" fill="rgb(230,192,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2bc884 (135 samples, 0.05%)</title><rect x="211.16" y="734" width="0.55" height="15" fill="rgb(245,-74,-53)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_rehash (75 samples, 0.03%)</title><rect x="211.39" y="718" width="0.31" height="15" fill="rgb(209,60,46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x257928 (1050 samples, 0.36%)</title><rect x="215.77" y="782" width="4.29" height="15" fill="rgb(225,51,-47)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (171 samples, 0.06%)</title><rect x="215.80" y="766" width="0.70" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_store_del (126 samples, 0.04%)</title><rect x="215.86" y="750" width="0.51" height="15" fill="rgb(241,107,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_object_std_dtor (79 samples, 0.03%)</title><rect x="215.97" y="734" width="0.32" height="15" fill="rgb(240,189,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x257cac (165 samples, 0.06%)</title><rect x="220.06" y="782" width="0.67" height="15" fill="rgb(237,-65,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x258044 (503 samples, 0.17%)</title><rect x="220.73" y="782" width="2.05" height="15" fill="rgb(225,-6,-47)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2584ac (651 samples, 0.23%)</title><rect x="222.79" y="782" width="2.66" height="15" fill="rgb(211,15,-47)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2594b4 (919 samples, 0.32%)</title><rect x="225.53" y="782" width="3.75" height="15" fill="rgb(236,-9,-46)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_write_property (765 samples, 0.26%)</title><rect x="225.53" y="766" width="3.12" height="15" fill="rgb(224,-62,-8)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x259a34 (111 samples, 0.04%)</title><rect x="229.33" y="782" width="0.45" height="15" fill="rgb(224,14,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x25bcf8 (104 samples, 0.04%)</title><rect x="230.21" y="782" width="0.42" height="15" fill="rgb(212,39,-27)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_store_del (99 samples, 0.03%)</title><rect x="230.22" y="766" width="0.40" height="15" fill="rgb(241,107,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_object_std_dtor (99 samples, 0.03%)</title><rect x="230.22" y="750" width="0.40" height="15" fill="rgb(240,189,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x301f48 (95 samples, 0.03%)</title><rect x="230.22" y="734" width="0.39" height="15" fill="rgb(232,-63,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (95 samples, 0.03%)</title><rect x="230.22" y="718" width="0.39" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (84 samples, 0.03%)</title><rect x="230.26" y="702" width="0.34" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (83 samples, 0.03%)</title><rect x="230.27" y="686" width="0.34" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (82 samples, 0.03%)</title><rect x="230.27" y="670" width="0.33" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (76 samples, 0.03%)</title><rect x="230.28" y="654" width="0.31" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x25c670 (379 samples, 0.13%)</title><rect x="230.94" y="782" width="1.55" height="15" fill="rgb(243,-19,-27)" rx="2"/>
+</g>
+<g class="f"><title>concat_function (304 samples, 0.11%)</title><rect x="231.01" y="766" width="1.24" height="15" fill="rgb(230,-64,-2)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x25c784 (548 samples, 0.19%)</title><rect x="232.49" y="782" width="2.24" height="15" fill="rgb(239,-15,-27)" rx="2"/>
+</g>
+<g class="f"><title>concat_function (488 samples, 0.17%)</title><rect x="232.49" y="766" width="1.99" height="15" fill="rgb(230,-64,-2)" rx="2"/>
+</g>
+<g class="f"><title>_safe_erealloc (115 samples, 0.04%)</title><rect x="232.80" y="750" width="0.47" height="15" fill="rgb(217,51,-27)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x25eac4 (347 samples, 0.12%)</title><rect x="234.90" y="782" width="1.42" height="15" fill="rgb(216,-40,-26)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_get_property_ptr_ptr (139 samples, 0.05%)</title><rect x="235.12" y="766" width="0.57" height="15" fill="rgb(205,132,28)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x260498 (101 samples, 0.03%)</title><rect x="236.61" y="782" width="0.41" height="15" fill="rgb(221,26,-36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x260650 (89 samples, 0.03%)</title><rect x="237.02" y="782" width="0.36" height="15" fill="rgb(211,33,-36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x260734 (198 samples, 0.07%)</title><rect x="237.63" y="782" width="0.81" height="15" fill="rgb(214,37,-36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2616bc (186 samples, 0.06%)</title><rect x="238.44" y="782" width="0.76" height="15" fill="rgb(248,15,-36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x261f0c (404 samples, 0.14%)</title><rect x="239.24" y="782" width="1.65" height="15" fill="rgb(226,49,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2620ec (506 samples, 0.18%)</title><rect x="240.89" y="782" width="2.07" height="15" fill="rgb(216,-31,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2622f4 (530 samples, 0.18%)</title><rect x="242.96" y="782" width="2.16" height="15" fill="rgb(222,-23,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x262660 (552 samples, 0.19%)</title><rect x="245.12" y="782" width="2.25" height="15" fill="rgb(224,-14,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x262848 (283 samples, 0.10%)</title><rect x="247.38" y="782" width="1.16" height="15" fill="rgb(242,-7,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x262be4 (119 samples, 0.04%)</title><rect x="248.53" y="782" width="0.49" height="15" fill="rgb(219,17,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x263200 (172 samples, 0.06%)</title><rect x="249.02" y="782" width="0.70" height="15" fill="rgb(235,-53,-35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x264424 (158 samples, 0.05%)</title><rect x="249.82" y="782" width="0.65" height="15" fill="rgb(214,-69,-34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26473c (83 samples, 0.03%)</title><rect x="250.47" y="782" width="0.34" height="15" fill="rgb(225,-58,-34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x264a80 (455 samples, 0.16%)</title><rect x="250.81" y="782" width="1.86" height="15" fill="rgb(241,-40,-34)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_build_object_properties_array (96 samples, 0.03%)</title><rect x="251.23" y="766" width="0.39" height="15" fill="rgb(237,42,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x265348 (132 samples, 0.05%)</title><rect x="252.92" y="782" width="0.54" height="15" fill="rgb(210,44,-34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x265650 (759 samples, 0.26%)</title><rect x="253.46" y="782" width="3.10" height="15" fill="rgb(216,55,-34)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (225 samples, 0.08%)</title><rect x="253.46" y="766" width="0.92" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (150 samples, 0.05%)</title><rect x="254.45" y="766" width="0.61" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x265920 (282 samples, 0.10%)</title><rect x="256.56" y="782" width="1.15" height="15" fill="rgb(206,-74,-34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x265cd0 (93 samples, 0.03%)</title><rect x="257.71" y="782" width="0.38" height="15" fill="rgb(218,-50,-33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x266688 (261 samples, 0.09%)</title><rect x="258.26" y="782" width="1.07" height="15" fill="rgb(208,32,-33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26736c (85 samples, 0.03%)</title><rect x="259.93" y="782" width="0.35" height="15" fill="rgb(247,-3,-33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x267404 (669 samples, 0.23%)</title><rect x="260.28" y="782" width="2.73" height="15" fill="rgb(225,0,-33)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (81 samples, 0.03%)</title><rect x="260.29" y="766" width="0.33" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (150 samples, 0.05%)</title><rect x="260.66" y="766" width="0.61" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26785c (99 samples, 0.03%)</title><rect x="263.03" y="782" width="0.40" height="15" fill="rgb(221,15,-33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x267c64 (1913 samples, 0.66%)</title><rect x="263.45" y="782" width="7.81" height="15" fill="rgb(228,37,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x267da8 (1027 samples, 0.36%)</title><rect x="271.27" y="782" width="4.19" height="15" fill="rgb(226,46,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2681c4 (2693 samples, 0.93%)</title><rect x="275.46" y="782" width="11.00" height="15" fill="rgb(214,-29,-33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x33820 (74 samples, 0.03%)</title><rect x="275.47" y="766" width="0.30" height="15" fill="rgb(254,94,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x268b54 (452 samples, 0.16%)</title><rect x="286.46" y="782" width="1.85" height="15" fill="rgb(227,9,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x268c48 (173 samples, 0.06%)</title><rect x="288.31" y="782" width="0.71" height="15" fill="rgb(211,13,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x268f64 (132 samples, 0.05%)</title><rect x="289.01" y="782" width="0.54" height="15" fill="rgb(252,24,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x268fd4 (118 samples, 0.04%)</title><rect x="289.55" y="782" width="0.48" height="15" fill="rgb(228,30,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2690a0 (1376 samples, 0.48%)</title><rect x="290.03" y="782" width="5.62" height="15" fill="rgb(228,-57,-32)" rx="2"/>
+</g>
+<g class="f"><title>gc_possible_root (109 samples, 0.04%)</title><rect x="290.03" y="766" width="0.45" height="15" fill="rgb(254,104,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2691dc (830 samples, 0.29%)</title><rect x="295.87" y="782" width="3.39" height="15" fill="rgb(233,-52,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x269824 (226 samples, 0.08%)</title><rect x="299.26" y="782" width="0.92" height="15" fill="rgb(213,-32,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26a0b8 (1740 samples, 0.60%)</title><rect x="300.18" y="782" width="7.11" height="15" fill="rgb(207,-22,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26a358 (147 samples, 0.05%)</title><rect x="307.29" y="782" width="0.60" height="15" fill="rgb(245,-16,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26a548 (234 samples, 0.08%)</title><rect x="307.89" y="782" width="0.96" height="15" fill="rgb(236,-9,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26a600 (1054 samples, 0.36%)</title><rect x="308.84" y="782" width="4.31" height="15" fill="rgb(215,-5,-14)" rx="2"/>
+</g>
+<g class="f"><title>object_init_ex (794 samples, 0.27%)</title><rect x="308.84" y="766" width="3.24" height="15" fill="rgb(235,-47,-27)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_new (312 samples, 0.11%)</title><rect x="308.87" y="750" width="1.27" height="15" fill="rgb(228,42,-11)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (149 samples, 0.05%)</title><rect x="308.87" y="734" width="0.61" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26ae98 (338 samples, 0.12%)</title><rect x="313.63" y="782" width="1.38" height="15" fill="rgb(219,32,-13)" rx="2"/>
+</g>
+<g class="f"><title>_zend_new_array (99 samples, 0.03%)</title><rect x="313.63" y="766" width="0.40" height="15" fill="rgb(206,148,34)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (194 samples, 0.07%)</title><rect x="314.04" y="766" width="0.79" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26afc0 (165 samples, 0.06%)</title><rect x="315.01" y="782" width="0.67" height="15" fill="rgb(224,41,-13)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26b080 (85 samples, 0.03%)</title><rect x="315.69" y="782" width="0.35" height="15" fill="rgb(238,-51,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26b190 (133 samples, 0.05%)</title><rect x="316.04" y="782" width="0.54" height="15" fill="rgb(230,-47,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26b250 (103 samples, 0.04%)</title><rect x="316.58" y="782" width="0.42" height="15" fill="rgb(217,-43,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26b440 (698 samples, 0.24%)</title><rect x="317.00" y="782" width="2.85" height="15" fill="rgb(208,-36,-14)" rx="2"/>
+</g>
+<g class="f"><title>_zend_new_array (174 samples, 0.06%)</title><rect x="317.00" y="766" width="0.71" height="15" fill="rgb(206,148,34)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_56 (76 samples, 0.03%)</title><rect x="317.00" y="750" width="0.31" height="15" fill="rgb(249,74,46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26d174 (312 samples, 0.11%)</title><rect x="317.71" y="766" width="1.27" height="15" fill="rgb(254,46,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_update (187 samples, 0.06%)</title><rect x="317.73" y="750" width="0.76" height="15" fill="rgb(207,135,24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_real_init_mixed (139 samples, 0.05%)</title><rect x="318.99" y="766" width="0.57" height="15" fill="rgb(247,175,1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26b500 (305 samples, 0.11%)</title><rect x="319.85" y="782" width="1.25" height="15" fill="rgb(245,-33,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26d75c (204 samples, 0.07%)</title><rect x="320.12" y="766" width="0.83" height="15" fill="rgb(205,-72,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (165 samples, 0.06%)</title><rect x="320.12" y="750" width="0.67" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26b5c0 (132 samples, 0.05%)</title><rect x="321.13" y="782" width="0.54" height="15" fill="rgb(226,-27,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_update (92 samples, 0.03%)</title><rect x="321.13" y="766" width="0.38" height="15" fill="rgb(207,135,24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26ba80 (272 samples, 0.09%)</title><rect x="321.67" y="782" width="1.11" height="15" fill="rgb(227,-7,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (236 samples, 0.08%)</title><rect x="321.67" y="766" width="0.96" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26bdd0 (243 samples, 0.08%)</title><rect x="322.78" y="782" width="0.99" height="15" fill="rgb(224,10,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_update (183 samples, 0.06%)</title><rect x="322.78" y="766" width="0.75" height="15" fill="rgb(207,135,24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26d174 (172 samples, 0.06%)</title><rect x="324.31" y="782" width="0.70" height="15" fill="rgb(254,46,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_update (108 samples, 0.04%)</title><rect x="324.31" y="766" width="0.44" height="15" fill="rgb(207,135,24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26d75c (290 samples, 0.10%)</title><rect x="325.01" y="782" width="1.18" height="15" fill="rgb(205,-72,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert (225 samples, 0.08%)</title><rect x="325.02" y="766" width="0.92" height="15" fill="rgb(252,59,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26e3ec (952 samples, 0.33%)</title><rect x="326.43" y="782" width="3.89" height="15" fill="rgb(240,35,-12)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a3d6c (857 samples, 0.30%)</title><rect x="326.56" y="766" width="3.50" height="15" fill="rgb(225,-2,-33)" rx="2"/>
+</g>
+<g class="f"><title>compile_filename (618 samples, 0.21%)</title><rect x="326.56" y="750" width="2.52" height="15" fill="rgb(248,-10,-2)" rx="2"/>
+</g>
+<g class="f"><title>opcache.so+0x1d960 (587 samples, 0.20%)</title><rect x="326.56" y="734" width="2.40" height="15" fill="rgb(253,189,38)" rx="2"/>
+</g>
+<g class="f"><title>opcache.so+0xad94 (283 samples, 0.10%)</title><rect x="326.58" y="718" width="1.16" height="15" fill="rgb(253,-77,-51)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (168 samples, 0.06%)</title><rect x="326.60" y="702" width="0.69" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_hash_func (106 samples, 0.04%)</title><rect x="327.29" y="702" width="0.43" height="15" fill="rgb(250,59,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_func (94 samples, 0.03%)</title><rect x="327.29" y="686" width="0.38" height="15" fill="rgb(218,-6,-18)" rx="2"/>
+</g>
+<g class="f"><title>opcache.so+0xdde8 (214 samples, 0.07%)</title><rect x="327.73" y="718" width="0.87" height="15" fill="rgb(244,-3,-49)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find_known_hash (100 samples, 0.03%)</title><rect x="327.83" y="702" width="0.41" height="15" fill="rgb(242,-52,-14)" rx="2"/>
+</g>
+<g class="f"><title>opcache.so+0x21810 (109 samples, 0.04%)</title><rect x="329.33" y="750" width="0.45" height="15" fill="rgb(217,98,29)" rx="2"/>
+</g>
+<g class="f"><title>opcache.so+0xae54 (96 samples, 0.03%)</title><rect x="329.36" y="734" width="0.39" height="15" fill="rgb(240,-74,-51)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26edbc (1724 samples, 0.60%)</title><rect x="330.36" y="782" width="7.04" height="15" fill="rgb(236,-61,-11)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (826 samples, 0.29%)</title><rect x="330.36" y="766" width="3.37" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (125 samples, 0.04%)</title><rect x="330.36" y="750" width="0.51" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (361 samples, 0.12%)</title><rect x="331.22" y="750" width="1.47" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_del (569 samples, 0.20%)</title><rect x="333.74" y="766" width="2.32" height="15" fill="rgb(243,189,32)" rx="2"/>
+</g>
+<g class="f"><title>zval_ptr_dtor (80 samples, 0.03%)</title><rect x="333.74" y="750" width="0.33" height="15" fill="rgb(217,9,-3)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26f404 (729 samples, 0.25%)</title><rect x="337.40" y="782" width="2.98" height="15" fill="rgb(252,9,-12)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_index_del (499 samples, 0.17%)</title><rect x="337.61" y="766" width="2.04" height="15" fill="rgb(218,87,42)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x301f48 (154 samples, 0.05%)</title><rect x="337.72" y="750" width="0.63" height="15" fill="rgb(232,-63,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (113 samples, 0.04%)</title><rect x="337.85" y="734" width="0.46" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x26fdac (74 samples, 0.03%)</title><rect x="340.57" y="782" width="0.30" height="15" fill="rgb(246,55,-11)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2709d4 (186 samples, 0.06%)</title><rect x="341.06" y="782" width="0.76" height="15" fill="rgb(226,18,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x270c88 (207 samples, 0.07%)</title><rect x="341.82" y="782" width="0.85" height="15" fill="rgb(228,30,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x271064 (541 samples, 0.19%)</title><rect x="342.67" y="782" width="2.21" height="15" fill="rgb(242,-45,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27132c (4372 samples, 1.51%)</title><rect x="344.88" y="782" width="17.86" height="15" fill="rgb(248,-34,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x271768 (266 samples, 0.09%)</title><rect x="362.83" y="782" width="1.09" height="15" fill="rgb(223,-19,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2719dc (209 samples, 0.07%)</title><rect x="363.92" y="782" width="0.85" height="15" fill="rgb(214,-6,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x271c68 (1634 samples, 0.57%)</title><rect x="364.77" y="782" width="6.67" height="15" fill="rgb(207,6,-21)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (381 samples, 0.13%)</title><rect x="364.77" y="766" width="1.56" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (327 samples, 0.11%)</title><rect x="364.90" y="750" width="1.34" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x271f2c (3733 samples, 1.29%)</title><rect x="371.45" y="782" width="15.25" height="15" fill="rgb(209,17,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a519c (85 samples, 0.03%)</title><rect x="371.45" y="766" width="0.35" height="15" fill="rgb(239,39,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_read_dimension (83 samples, 0.03%)</title><rect x="371.45" y="750" width="0.34" height="15" fill="rgb(216,182,33)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (83 samples, 0.03%)</title><rect x="371.45" y="734" width="0.34" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (83 samples, 0.03%)</title><rect x="371.45" y="718" width="0.34" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (83 samples, 0.03%)</title><rect x="371.45" y="702" width="0.34" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find_known_hash (149 samples, 0.05%)</title><rect x="371.79" y="766" width="0.61" height="15" fill="rgb(242,-52,-14)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (114 samples, 0.04%)</title><rect x="371.84" y="750" width="0.47" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27242c (4686 samples, 1.62%)</title><rect x="386.75" y="782" width="19.14" height="15" fill="rgb(250,-54,-21)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (1389 samples, 0.48%)</title><rect x="386.89" y="766" width="5.67" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>bcmp (189 samples, 0.07%)</title><rect x="386.96" y="750" width="0.77" height="15" fill="rgb(253,89,46)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (1062 samples, 0.37%)</title><rect x="387.73" y="750" width="4.34" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2727f8 (94 samples, 0.03%)</title><rect x="405.89" y="782" width="0.38" height="15" fill="rgb(252,-37,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2730e4 (3561 samples, 1.23%)</title><rect x="406.28" y="782" width="14.55" height="15" fill="rgb(231,53,-21)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_read_property (738 samples, 0.26%)</title><rect x="406.28" y="766" width="3.01" height="15" fill="rgb(249,130,28)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2e5a34 (678 samples, 0.23%)</title><rect x="406.28" y="750" width="2.77" height="15" fill="rgb(218,-51,-31)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (678 samples, 0.23%)</title><rect x="406.28" y="734" width="2.77" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (678 samples, 0.23%)</title><rect x="406.28" y="718" width="2.77" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (672 samples, 0.23%)</title><rect x="406.28" y="702" width="2.74" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2819cc (90 samples, 0.03%)</title><rect x="407.16" y="686" width="0.37" height="15" fill="rgb(254,-39,-8)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286fc8 (110 samples, 0.04%)</title><rect x="407.61" y="686" width="0.45" height="15" fill="rgb(211,12,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf7a44 (107 samples, 0.04%)</title><rect x="407.62" y="670" width="0.44" height="15" fill="rgb(206,177,50)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x273898 (906 samples, 0.31%)</title><rect x="420.82" y="782" width="3.70" height="15" fill="rgb(209,-62,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x273f4c (200 samples, 0.07%)</title><rect x="424.52" y="782" width="0.82" height="15" fill="rgb(253,-30,-20)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_read_property (131 samples, 0.05%)</title><rect x="424.52" y="766" width="0.54" height="15" fill="rgb(249,130,28)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27448c (1453 samples, 0.50%)</title><rect x="425.55" y="782" width="5.94" height="15" fill="rgb(218,39,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a5b7c (1193 samples, 0.41%)</title><rect x="425.55" y="766" width="4.87" height="15" fill="rgb(216,-57,-32)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (148 samples, 0.05%)</title><rect x="425.55" y="750" width="0.60" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x274554 (100 samples, 0.03%)</title><rect x="431.48" y="782" width="0.41" height="15" fill="rgb(239,42,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a5b7c (84 samples, 0.03%)</title><rect x="431.48" y="766" width="0.34" height="15" fill="rgb(216,-57,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27465c (2528 samples, 0.88%)</title><rect x="431.91" y="782" width="10.33" height="15" fill="rgb(247,46,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a5b7c (2269 samples, 0.79%)</title><rect x="431.91" y="766" width="9.27" height="15" fill="rgb(216,-57,-32)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (230 samples, 0.08%)</title><rect x="431.91" y="750" width="0.94" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_lookup (123 samples, 0.04%)</title><rect x="432.85" y="750" width="0.50" height="15" fill="rgb(230,192,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x274f9c (393 samples, 0.14%)</title><rect x="442.36" y="782" width="1.61" height="15" fill="rgb(249,-53,-20)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27626c (1920 samples, 0.66%)</title><rect x="444.24" y="782" width="7.84" height="15" fill="rgb(216,-16,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a6078 (1796 samples, 0.62%)</title><rect x="444.24" y="766" width="7.34" height="15" fill="rgb(214,12,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (692 samples, 0.24%)</title><rect x="444.24" y="750" width="2.83" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (655 samples, 0.23%)</title><rect x="444.30" y="734" width="2.68" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x277840 (1827 samples, 0.63%)</title><rect x="452.25" y="782" width="7.46" height="15" fill="rgb(210,-17,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a65b0 (1596 samples, 0.55%)</title><rect x="452.25" y="766" width="6.52" height="15" fill="rgb(244,36,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (247 samples, 0.09%)</title><rect x="452.25" y="750" width="1.01" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (189 samples, 0.07%)</title><rect x="452.35" y="734" width="0.77" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27795c (1202 samples, 0.42%)</title><rect x="459.74" y="782" width="4.91" height="15" fill="rgb(253,-13,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a65b0 (1043 samples, 0.36%)</title><rect x="459.74" y="766" width="4.26" height="15" fill="rgb(244,36,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (159 samples, 0.06%)</title><rect x="459.74" y="750" width="0.65" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (105 samples, 0.04%)</title><rect x="459.77" y="734" width="0.43" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2779d4 (1874 samples, 0.65%)</title><rect x="464.65" y="782" width="7.65" height="15" fill="rgb(213,-8,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a65b0 (1735 samples, 0.60%)</title><rect x="464.65" y="766" width="7.09" height="15" fill="rgb(244,36,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (339 samples, 0.12%)</title><rect x="464.65" y="750" width="1.38" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (253 samples, 0.09%)</title><rect x="464.87" y="734" width="1.03" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x277a94 (360 samples, 0.12%)</title><rect x="472.33" y="782" width="1.47" height="15" fill="rgb(220,-3,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a65b0 (336 samples, 0.12%)</title><rect x="472.33" y="766" width="1.37" height="15" fill="rgb(244,36,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (84 samples, 0.03%)</title><rect x="472.33" y="750" width="0.34" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (76 samples, 0.03%)</title><rect x="472.35" y="734" width="0.31" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27833c (463 samples, 0.16%)</title><rect x="473.87" y="782" width="1.89" height="15" fill="rgb(216,-60,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x278990 (237 samples, 0.08%)</title><rect x="475.77" y="782" width="0.97" height="15" fill="rgb(217,-37,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x279428 (361 samples, 0.12%)</title><rect x="476.86" y="782" width="1.47" height="15" fill="rgb(244,60,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x271f2c (344 samples, 0.12%)</title><rect x="476.86" y="766" width="1.41" height="15" fill="rgb(209,17,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x279c34 (634 samples, 0.22%)</title><rect x="478.80" y="782" width="2.59" height="15" fill="rgb(238,-43,-17)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a6c48 (549 samples, 0.19%)</title><rect x="478.80" y="766" width="2.24" height="15" fill="rgb(232,-77,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27a42c (153 samples, 0.05%)</title><rect x="481.39" y="782" width="0.62" height="15" fill="rgb(227,-45,0)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27b138 (384 samples, 0.13%)</title><rect x="482.02" y="782" width="1.57" height="15" fill="rgb(223,60,-54)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a7108 (362 samples, 0.13%)</title><rect x="482.02" y="766" width="1.48" height="15" fill="rgb(249,-9,-32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27b240 (94 samples, 0.03%)</title><rect x="483.58" y="782" width="0.38" height="15" fill="rgb(207,-76,-54)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27b5b4 (132 samples, 0.05%)</title><rect x="483.97" y="782" width="0.54" height="15" fill="rgb(220,-59,-54)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27cc10 (441 samples, 0.15%)</title><rect x="484.80" y="782" width="1.80" height="15" fill="rgb(244,-56,-53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27d5d0 (918 samples, 0.32%)</title><rect x="486.60" y="782" width="3.75" height="15" fill="rgb(210,34,-53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27dbf0 (711 samples, 0.25%)</title><rect x="490.35" y="782" width="2.90" height="15" fill="rgb(217,-77,-53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27e350 (190 samples, 0.07%)</title><rect x="493.26" y="782" width="0.78" height="15" fill="rgb(222,-3,-53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x27f500 (983 samples, 0.34%)</title><rect x="494.03" y="782" width="4.02" height="15" fill="rgb(230,-20,-53)" rx="2"/>
+</g>
+<g class="f"><title>zend_fetch_class (735 samples, 0.25%)</title><rect x="494.04" y="766" width="3.00" height="15" fill="rgb(212,78,23)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x281008 (633 samples, 0.22%)</title><rect x="498.39" y="782" width="2.59" height="15" fill="rgb(231,-79,-8)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a79f4 (130 samples, 0.05%)</title><rect x="498.47" y="766" width="0.53" height="15" fill="rgb(207,28,-32)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find_known_hash (145 samples, 0.05%)</title><rect x="499.00" y="766" width="0.59" height="15" fill="rgb(242,-52,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x281660 (2775 samples, 0.96%)</title><rect x="501.17" y="782" width="11.34" height="15" fill="rgb(225,-55,-8)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (532 samples, 0.18%)</title><rect x="501.17" y="766" width="2.17" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (304 samples, 0.11%)</title><rect x="501.34" y="750" width="1.24" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_hash_func (131 samples, 0.05%)</title><rect x="502.59" y="750" width="0.54" height="15" fill="rgb(250,59,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_func (115 samples, 0.04%)</title><rect x="502.59" y="734" width="0.47" height="15" fill="rgb(218,-6,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2819cc (3320 samples, 1.15%)</title><rect x="512.51" y="782" width="13.56" height="15" fill="rgb(254,-39,-8)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find_known_hash (1411 samples, 0.49%)</title><rect x="512.77" y="766" width="5.76" height="15" fill="rgb(242,-52,-14)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (75 samples, 0.03%)</title><rect x="512.85" y="750" width="0.31" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x281cc0 (124 samples, 0.04%)</title><rect x="526.07" y="782" width="0.51" height="15" fill="rgb(215,-21,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2820b4 (8198 samples, 2.84%)</title><rect x="526.58" y="782" width="33.49" height="15" fill="rgb(218,44,-7)" rx="2"/>
+<text x="529.58" y="794">ph..</text>
+</g>
+<g class="f"><title>zend_hash_find (2131 samples, 0.74%)</title><rect x="526.60" y="766" width="8.70" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>bcmp (117 samples, 0.04%)</title><rect x="526.66" y="750" width="0.48" height="15" fill="rgb(253,89,46)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (1248 samples, 0.43%)</title><rect x="527.14" y="750" width="5.10" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_hash_func (594 samples, 0.21%)</title><rect x="532.24" y="750" width="2.43" height="15" fill="rgb(250,59,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_func (580 samples, 0.20%)</title><rect x="532.24" y="734" width="2.37" height="15" fill="rgb(218,-6,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x282850 (154 samples, 0.05%)</title><rect x="560.06" y="782" width="0.63" height="15" fill="rgb(207,-72,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x282b78 (228 samples, 0.08%)</title><rect x="560.69" y="782" width="0.93" height="15" fill="rgb(239,-54,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x282e1c (2467 samples, 0.85%)</title><rect x="561.62" y="782" width="10.08" height="15" fill="rgb(229,-43,-6)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_callable_ex (2012 samples, 0.70%)</title><rect x="561.63" y="766" width="8.22" height="15" fill="rgb(206,43,-3)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_callable_at_frame (1819 samples, 0.63%)</title><rect x="561.63" y="750" width="7.43" height="15" fill="rgb(208,93,21)" rx="2"/>
+</g>
+<g class="f"><title>memrchr (140 samples, 0.05%)</title><rect x="561.63" y="734" width="0.57" height="15" fill="rgb(217,162,21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x1f58bc (89 samples, 0.03%)</title><rect x="562.21" y="734" width="0.36" height="15" fill="rgb(241,-64,-14)" rx="2"/>
+</g>
+<g class="f"><title>zend_fetch_function (392 samples, 0.14%)</title><rect x="562.57" y="734" width="1.60" height="15" fill="rgb(206,61,29)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (228 samples, 0.08%)</title><rect x="562.58" y="718" width="0.93" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_tolower_ex (79 samples, 0.03%)</title><rect x="564.26" y="734" width="0.32" height="15" fill="rgb(253,144,6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2830cc (78 samples, 0.03%)</title><rect x="571.70" y="782" width="0.32" height="15" fill="rgb(237,20,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2832ec (995 samples, 0.34%)</title><rect x="572.02" y="782" width="4.06" height="15" fill="rgb(221,28,-7)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x283d48 (123 samples, 0.04%)</title><rect x="576.10" y="782" width="0.50" height="15" fill="rgb(209,-70,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x284294 (192 samples, 0.07%)</title><rect x="576.84" y="782" width="0.78" height="15" fill="rgb(251,-1,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2846cc (788 samples, 0.27%)</title><rect x="577.78" y="782" width="3.22" height="15" fill="rgb(244,19,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28480c (3053 samples, 1.06%)</title><rect x="581.00" y="782" width="12.47" height="15" fill="rgb(235,21,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286068 (78 samples, 0.03%)</title><rect x="593.85" y="782" width="0.32" height="15" fill="rgb(222,-56,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286390 (326 samples, 0.11%)</title><rect x="594.17" y="782" width="1.33" height="15" fill="rgb(240,-44,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286a80 (1397 samples, 0.48%)</title><rect x="595.50" y="782" width="5.71" height="15" fill="rgb(215,-12,-5)" rx="2"/>
+</g>
+<g class="f"><title>_efree_56 (113 samples, 0.04%)</title><rect x="595.50" y="766" width="0.46" height="15" fill="rgb(223,-22,-43)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (578 samples, 0.20%)</title><rect x="596.13" y="766" width="2.36" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>_efree (178 samples, 0.06%)</title><rect x="596.13" y="750" width="0.73" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286dfc (3301 samples, 1.14%)</title><rect x="601.40" y="782" width="13.48" height="15" fill="rgb(225,5,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x64270 (405 samples, 0.14%)</title><rect x="601.98" y="766" width="1.65" height="15" fill="rgb(247,91,32)" rx="2"/>
+</g>
+<g class="f"><title>php_pcre_match_impl (392 samples, 0.14%)</title><rect x="602.01" y="750" width="1.60" height="15" fill="rgb(227,150,31)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_jit_match_8 (165 samples, 0.06%)</title><rect x="602.24" y="734" width="0.67" height="15" fill="rgb(212,-14,-6)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_match_8 (79 samples, 0.03%)</title><rect x="602.91" y="734" width="0.32" height="15" fill="rgb(244,-36,-54)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xe99a0 (688 samples, 0.24%)</title><rect x="603.80" y="766" width="2.81" height="15" fill="rgb(218,157,36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2bbb10 (654 samples, 0.23%)</title><rect x="603.80" y="750" width="2.67" height="15" fill="rgb(245,-34,-53)" rx="2"/>
+</g>
+<g class="f"><title>zend_insert_sort (99 samples, 0.03%)</title><rect x="603.83" y="734" width="0.40" height="15" fill="rgb(239,74,30)" rx="2"/>
+</g>
+<g class="f"><title>zend_sort (531 samples, 0.18%)</title><rect x="604.23" y="734" width="2.17" height="15" fill="rgb(247,80,53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xfc6b8 (211 samples, 0.07%)</title><rect x="604.23" y="718" width="0.86" height="15" fill="rgb(217,101,14)" rx="2"/>
+</g>
+<g class="f"><title>zendi_smart_strcmp (165 samples, 0.06%)</title><rect x="604.23" y="702" width="0.67" height="15" fill="rgb(239,9,-4)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (86 samples, 0.03%)</title><rect x="604.30" y="686" width="0.35" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_insert_sort (179 samples, 0.06%)</title><rect x="605.13" y="718" width="0.73" height="15" fill="rgb(239,74,30)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xfc6b8 (136 samples, 0.05%)</title><rect x="605.13" y="702" width="0.56" height="15" fill="rgb(217,101,14)" rx="2"/>
+</g>
+<g class="f"><title>zendi_smart_strcmp (101 samples, 0.03%)</title><rect x="605.13" y="686" width="0.41" height="15" fill="rgb(239,9,-4)" rx="2"/>
+</g>
+<g class="f"><title>zend_sort (110 samples, 0.04%)</title><rect x="605.86" y="718" width="0.45" height="15" fill="rgb(247,80,53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xea8bc (254 samples, 0.09%)</title><rect x="606.80" y="766" width="1.04" height="15" fill="rgb(229,189,54)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2bbdec (132 samples, 0.05%)</title><rect x="606.82" y="750" width="0.54" height="15" fill="rgb(230,-20,-53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2bbb10 (131 samples, 0.05%)</title><rect x="606.82" y="734" width="0.54" height="15" fill="rgb(245,-34,-53)" rx="2"/>
+</g>
+<g class="f"><title>zend_insert_sort (74 samples, 0.03%)</title><rect x="606.86" y="718" width="0.30" height="15" fill="rgb(239,74,30)" rx="2"/>
+</g>
+<g class="f"><title>zend_fcall_info_init (76 samples, 0.03%)</title><rect x="607.49" y="750" width="0.31" height="15" fill="rgb(221,-75,-10)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xec714 (559 samples, 0.19%)</title><rect x="607.84" y="766" width="2.28" height="15" fill="rgb(234,131,0)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xec274 (558 samples, 0.19%)</title><rect x="607.84" y="750" width="2.28" height="15" fill="rgb(215,113,0)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (290 samples, 0.10%)</title><rect x="608.14" y="734" width="1.18" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (172 samples, 0.06%)</title><rect x="608.14" y="718" width="0.70" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf223c (278 samples, 0.10%)</title><rect x="610.21" y="766" width="1.14" height="15" fill="rgb(250,118,47)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_packed_del_val (118 samples, 0.04%)</title><rect x="610.35" y="750" width="0.48" height="15" fill="rgb(212,-68,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf28e0 (562 samples, 0.19%)</title><rect x="611.34" y="766" width="2.30" height="15" fill="rgb(215,147,47)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert_new (153 samples, 0.05%)</title><rect x="612.05" y="750" width="0.62" height="15" fill="rgb(219,160,49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286fc8 (38648 samples, 13.38%)</title><rect x="614.88" y="782" width="157.87" height="15" fill="rgb(211,12,-5)" rx="2"/>
+<text x="617.88" y="794">php-fpm84+0x286fc8</text>
+</g>
+<g class="f"><title>mbstring.so+0x155bc (140 samples, 0.05%)</title><rect x="614.99" y="766" width="0.57" height="15" fill="rgb(218,158,10)" rx="2"/>
+</g>
+<g class="f"><title>mbstring.so+0x15910 (83 samples, 0.03%)</title><rect x="614.99" y="750" width="0.34" height="15" fill="rgb(242,167,10)" rx="2"/>
+</g>
+<g class="f"><title>mysqli.so+0x14a64 (467 samples, 0.16%)</title><rect x="615.86" y="766" width="1.91" height="15" fill="rgb(241,28,-3)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x15e84 (322 samples, 0.11%)</title><rect x="615.90" y="750" width="1.32" height="15" fill="rgb(251,-35,-34)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x16a90 (201 samples, 0.07%)</title><rect x="615.97" y="734" width="0.82" height="15" fill="rgb(225,-73,-34)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x18e00 (182 samples, 0.06%)</title><rect x="615.97" y="718" width="0.74" height="15" fill="rgb(222,33,-33)" rx="2"/>
+</g>
+<g class="f"><title>mysqli.so+0xbef4 (531 samples, 0.18%)</title><rect x="618.08" y="766" width="2.17" height="15" fill="rgb(230,155,5)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x9e2c (287 samples, 0.10%)</title><rect x="618.14" y="750" width="1.17" height="15" fill="rgb(229,2,-25)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x15210 (266 samples, 0.09%)</title><rect x="618.14" y="734" width="1.09" height="15" fill="rgb(219,53,-35)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x16440 (200 samples, 0.07%)</title><rect x="618.14" y="718" width="0.82" height="15" fill="rgb(225,37,-34)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x14ca8 (196 samples, 0.07%)</title><rect x="618.14" y="702" width="0.80" height="15" fill="rgb(213,-14,-34)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x1b484 (188 samples, 0.07%)</title><rect x="618.16" y="686" width="0.77" height="15" fill="rgb(207,-22,-14)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x1c888 (94 samples, 0.03%)</title><rect x="618.22" y="670" width="0.38" height="15" fill="rgb(246,-30,-14)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0xa054 (212 samples, 0.07%)</title><rect x="619.31" y="750" width="0.87" height="15" fill="rgb(232,-22,-8)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x15cb4 (209 samples, 0.07%)</title><rect x="619.31" y="734" width="0.85" height="15" fill="rgb(231,-37,-34)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x157fc (198 samples, 0.07%)</title><rect x="619.34" y="718" width="0.81" height="15" fill="rgb(218,-62,-35)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x1bb10 (174 samples, 0.06%)</title><rect x="619.36" y="702" width="0.71" height="15" fill="rgb(242,10,-14)" rx="2"/>
+</g>
+<g class="f"><title>mysqlnd.so+0x1cbd8 (77 samples, 0.03%)</title><rect x="619.56" y="686" width="0.31" height="15" fill="rgb(222,-7,-13)" rx="2"/>
+</g>
+<g class="f"><title>phar.so+0x6270 (290 samples, 0.10%)</title><rect x="620.31" y="766" width="1.18" height="15" fill="rgb(224,15,-27)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x111ec8 (289 samples, 0.10%)</title><rect x="620.31" y="750" width="1.18" height="15" fill="rgb(247,-39,-47)" rx="2"/>
+</g>
+<g class="f"><title>_php_stream_open_wrapper_ex (177 samples, 0.06%)</title><rect x="620.70" y="734" width="0.72" height="15" fill="rgb(220,-24,-35)" rx="2"/>
+</g>
+<g class="f"><title>_php_stream_fopen (160 samples, 0.06%)</title><rect x="620.73" y="718" width="0.65" height="15" fill="rgb(222,175,54)" rx="2"/>
+</g>
+<g class="f"><title>expand_filepath_with_mode (105 samples, 0.04%)</title><rect x="620.85" y="702" width="0.43" height="15" fill="rgb(214,48,-8)" rx="2"/>
+</g>
+<g class="f"><title>virtual_file_ex (87 samples, 0.03%)</title><rect x="620.92" y="686" width="0.36" height="15" fill="rgb(247,153,4)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x105bc8 (331 samples, 0.11%)</title><rect x="621.58" y="766" width="1.35" height="15" fill="rgb(207,28,-5)" rx="2"/>
+</g>
+<g class="f"><title>add_assoc_str_ex (107 samples, 0.04%)</title><rect x="622.01" y="750" width="0.44" height="15" fill="rgb(214,-13,-43)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_str_update (93 samples, 0.03%)</title><rect x="622.01" y="734" width="0.38" height="15" fill="rgb(225,76,2)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2bbb10 (76 samples, 0.03%)</title><rect x="622.44" y="750" width="0.31" height="15" fill="rgb(245,-34,-53)" rx="2"/>
+</g>
+<g class="f"><title>zend_sort (75 samples, 0.03%)</title><rect x="622.45" y="734" width="0.31" height="15" fill="rgb(247,80,53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x117250 (289 samples, 0.10%)</title><rect x="622.98" y="766" width="1.18" height="15" fill="rgb(248,42,-45)" rx="2"/>
+</g>
+<g class="f"><title>tsrm_realpath (251 samples, 0.09%)</title><rect x="623.06" y="750" width="1.03" height="15" fill="rgb(247,52,-28)" rx="2"/>
+</g>
+<g class="f"><title>virtual_file_ex (231 samples, 0.08%)</title><rect x="623.10" y="734" width="0.94" height="15" fill="rgb(247,153,4)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x302b34 (168 samples, 0.06%)</title><rect x="623.19" y="718" width="0.69" height="15" fill="rgb(244,38,-12)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x11d088 (272 samples, 0.09%)</title><rect x="624.47" y="766" width="1.11" height="15" fill="rgb(222,-48,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x11d1c4 (247 samples, 0.09%)</title><rect x="624.47" y="750" width="1.01" height="15" fill="rgb(212,-39,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x13a208 (1650 samples, 0.57%)</title><rect x="625.97" y="766" width="6.74" height="15" fill="rgb(215,-35,-53)" rx="2"/>
+</g>
+<g class="f"><title>PHP_MD5Final (142 samples, 0.05%)</title><rect x="625.97" y="750" width="0.58" height="15" fill="rgb(244,125,34)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x13a9d8 (124 samples, 0.04%)</title><rect x="625.98" y="734" width="0.51" height="15" fill="rgb(254,-3,-53)" rx="2"/>
+</g>
+<g class="f"><title>PHP_MD5Update (1449 samples, 0.50%)</title><rect x="626.55" y="750" width="5.92" height="15" fill="rgb(251,-67,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x13a9d8 (1439 samples, 0.50%)</title><rect x="626.55" y="734" width="5.88" height="15" fill="rgb(254,-3,-53)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14c100 (141 samples, 0.05%)</title><rect x="632.73" y="766" width="0.58" height="15" fill="rgb(249,21,-38)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14c108 (636 samples, 0.22%)</title><rect x="633.31" y="766" width="2.60" height="15" fill="rgb(207,21,-38)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14c624 (129 samples, 0.04%)</title><rect x="635.91" y="766" width="0.53" height="15" fill="rgb(220,40,-38)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14f010 (598 samples, 0.21%)</title><rect x="636.81" y="766" width="2.44" height="15" fill="rgb(242,-54,-37)" rx="2"/>
+</g>
+<g class="f"><title>php_explode (447 samples, 0.15%)</title><rect x="637.02" y="750" width="1.83" height="15" fill="rgb(243,97,8)" rx="2"/>
+</g>
+<g class="f"><title>memchr (133 samples, 0.05%)</title><rect x="637.28" y="734" width="0.54" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14fd88 (170 samples, 0.06%)</title><rect x="639.25" y="766" width="0.69" height="15" fill="rgb(239,3,-36)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_toupper_ex (132 samples, 0.05%)</title><rect x="639.25" y="750" width="0.54" height="15" fill="rgb(208,139,5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14fe7c (302 samples, 0.10%)</title><rect x="639.94" y="766" width="1.23" height="15" fill="rgb(212,6,-36)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_tolower_ex (234 samples, 0.08%)</title><rect x="639.94" y="750" width="0.96" height="15" fill="rgb(253,144,6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x15ab70 (95 samples, 0.03%)</title><rect x="642.39" y="766" width="0.39" height="15" fill="rgb(244,-59,-24)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x161510 (348 samples, 0.12%)</title><rect x="642.80" y="766" width="1.42" height="15" fill="rgb(216,33,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_callable_ex (314 samples, 0.11%)</title><rect x="642.80" y="750" width="1.28" height="15" fill="rgb(206,43,-3)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_callable_at_frame (298 samples, 0.10%)</title><rect x="642.80" y="734" width="1.22" height="15" fill="rgb(208,93,21)" rx="2"/>
+</g>
+<g class="f"><title>memrchr (85 samples, 0.03%)</title><rect x="642.81" y="718" width="0.35" height="15" fill="rgb(217,162,21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x1673fc (113 samples, 0.04%)</title><rect x="644.23" y="766" width="0.46" height="15" fill="rgb(234,30,-30)" rx="2"/>
+</g>
+<g class="f"><title>php_url_parse_ex2 (94 samples, 0.03%)</title><rect x="644.25" y="750" width="0.38" height="15" fill="rgb(231,-52,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x1732cc (873 samples, 0.30%)</title><rect x="644.86" y="766" width="3.57" height="15" fill="rgb(237,-52,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x175370 (840 samples, 0.29%)</title><rect x="644.94" y="750" width="3.43" height="15" fill="rgb(215,39,-17)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x171418 (355 samples, 0.12%)</title><rect x="645.17" y="734" width="1.45" height="15" fill="rgb(234,-4,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x173e88 (91 samples, 0.03%)</title><rect x="645.44" y="718" width="0.37" height="15" fill="rgb(222,-6,-17)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x175370 (150 samples, 0.05%)</title><rect x="646.62" y="734" width="0.61" height="15" fill="rgb(215,39,-17)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x173b1c (1289 samples, 0.45%)</title><rect x="648.42" y="766" width="5.27" height="15" fill="rgb(215,-18,-17)" rx="2"/>
+</g>
+<g class="f"><title>php_unserialize_with_options (1281 samples, 0.44%)</title><rect x="648.42" y="750" width="5.23" height="15" fill="rgb(235,21,-34)" rx="2"/>
+</g>
+<g class="f"><title>php_var_unserialize (1252 samples, 0.43%)</title><rect x="648.46" y="734" width="5.11" height="15" fill="rgb(223,-34,-49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x16b1e4 (1249 samples, 0.43%)</title><rect x="648.46" y="718" width="5.10" height="15" fill="rgb(247,-14,-10)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x16b1e4 (1221 samples, 0.42%)</title><rect x="648.48" y="702" width="4.99" height="15" fill="rgb(247,-14,-10)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x16b1e4 (1001 samples, 0.35%)</title><rect x="648.55" y="686" width="4.09" height="15" fill="rgb(247,-14,-10)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x16b1e4 (545 samples, 0.19%)</title><rect x="648.90" y="670" width="2.23" height="15" fill="rgb(247,-14,-10)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x16b1e4 (155 samples, 0.05%)</title><rect x="649.08" y="654" width="0.63" height="15" fill="rgb(247,-14,-10)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_finit_existing_interned (131 samples, 0.05%)</title><rect x="649.95" y="654" width="0.54" height="15" fill="rgb(229,69,45)" rx="2"/>
+</g>
+<g class="f"><title>opcache.so+0x213d0 (125 samples, 0.04%)</title><rect x="649.95" y="638" width="0.51" height="15" fill="rgb(243,85,29)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x20bb54 (149 samples, 0.05%)</title><rect x="653.73" y="766" width="0.61" height="15" fill="rgb(223,52,-42)" rx="2"/>
+</g>
+<g class="f"><title>zend_get_constant_ex (145 samples, 0.05%)</title><rect x="653.73" y="750" width="0.59" height="15" fill="rgb(228,-75,-11)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x20c3a8 (186 samples, 0.06%)</title><rect x="654.34" y="766" width="0.76" height="15" fill="rgb(215,-3,-43)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x30ddc (103 samples, 0.04%)</title><rect x="655.47" y="766" width="0.42" height="15" fill="rgb(216,197,43)" rx="2"/>
+</g>
+<g class="f"><title>php_date_initialize (97 samples, 0.03%)</title><rect x="655.48" y="750" width="0.40" height="15" fill="rgb(233,83,49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x64268 (93 samples, 0.03%)</title><rect x="656.06" y="766" width="0.38" height="15" fill="rgb(224,91,32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x64270 (1781 samples, 0.62%)</title><rect x="656.44" y="766" width="7.27" height="15" fill="rgb(247,91,32)" rx="2"/>
+</g>
+<g class="f"><title>pcre_get_compiled_regex_cache_ex (133 samples, 0.05%)</title><rect x="656.44" y="750" width="0.54" height="15" fill="rgb(207,77,10)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (90 samples, 0.03%)</title><rect x="656.44" y="734" width="0.37" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>php_pcre_match_impl (1615 samples, 0.56%)</title><rect x="656.98" y="750" width="6.60" height="15" fill="rgb(227,150,31)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_jit_match_8 (677 samples, 0.23%)</title><rect x="657.26" y="734" width="2.77" height="15" fill="rgb(212,-14,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x63c90 (475 samples, 0.16%)</title><rect x="660.07" y="734" width="1.94" height="15" fill="rgb(207,159,32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x6397c (431 samples, 0.15%)</title><rect x="660.12" y="718" width="1.76" height="15" fill="rgb(234,141,31)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert_new (101 samples, 0.03%)</title><rect x="660.57" y="702" width="0.41" height="15" fill="rgb(219,160,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_new_pair (74 samples, 0.03%)</title><rect x="661.20" y="702" width="0.30" height="15" fill="rgb(248,114,25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x65af4 (2059 samples, 0.71%)</title><rect x="663.84" y="766" width="8.41" height="15" fill="rgb(216,110,33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x65dbc (1852 samples, 0.64%)</title><rect x="663.84" y="750" width="7.56" height="15" fill="rgb(222,121,33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x680fc (1840 samples, 0.64%)</title><rect x="663.84" y="734" width="7.52" height="15" fill="rgb(247,135,33)" rx="2"/>
+</g>
+<g class="f"><title>pcre_get_compiled_regex_cache_ex (1232 samples, 0.43%)</title><rect x="663.84" y="718" width="5.03" height="15" fill="rgb(207,77,10)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (1197 samples, 0.41%)</title><rect x="663.84" y="702" width="4.89" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (1160 samples, 0.40%)</title><rect x="663.85" y="686" width="4.74" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x682dc (575 samples, 0.20%)</title><rect x="668.87" y="718" width="2.35" height="15" fill="rgb(207,142,33)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_jit_match_8 (342 samples, 0.12%)</title><rect x="668.96" y="702" width="1.40" height="15" fill="rgb(212,-14,-6)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (133 samples, 0.05%)</title><rect x="670.43" y="702" width="0.54" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (124 samples, 0.04%)</title><rect x="670.43" y="686" width="0.51" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>zend_fcall_info_init (132 samples, 0.05%)</title><rect x="671.41" y="750" width="0.54" height="15" fill="rgb(221,-75,-10)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_callable_at_frame (115 samples, 0.04%)</title><rect x="671.41" y="734" width="0.47" height="15" fill="rgb(208,93,21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x66410 (1708 samples, 0.59%)</title><rect x="672.25" y="766" width="6.98" height="15" fill="rgb(215,191,33)" rx="2"/>
+</g>
+<g class="f"><title>php_pcre_split_impl (1655 samples, 0.57%)</title><rect x="672.37" y="750" width="6.76" height="15" fill="rgb(234,-47,-11)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (106 samples, 0.04%)</title><rect x="672.37" y="734" width="0.43" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_jit_match_8 (1076 samples, 0.37%)</title><rect x="673.17" y="734" width="4.40" height="15" fill="rgb(212,-14,-6)" rx="2"/>
+</g>
+<g class="f"><title>[anon 0xffff851e09d4] (76 samples, 0.03%)</title><rect x="673.40" y="718" width="0.31" height="15" fill="rgb(253,-36,-52)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_next_index_insert_new (139 samples, 0.05%)</title><rect x="677.58" y="734" width="0.57" height="15" fill="rgb(219,160,49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xa1694 (2328 samples, 0.81%)</title><rect x="679.49" y="766" width="9.51" height="15" fill="rgb(237,180,31)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (2274 samples, 0.79%)</title><rect x="679.61" y="750" width="9.29" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (2254 samples, 0.78%)</title><rect x="679.66" y="734" width="9.21" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9a15c (238 samples, 0.08%)</title><rect x="679.66" y="718" width="0.97" height="15" fill="rgb(233,187,39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (1910 samples, 0.66%)</title><rect x="680.63" y="718" width="7.80" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (1860 samples, 0.64%)</title><rect x="680.63" y="702" width="7.60" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9a15c (670 samples, 0.23%)</title><rect x="680.63" y="686" width="2.74" height="15" fill="rgb(233,187,39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (1076 samples, 0.37%)</title><rect x="683.37" y="686" width="4.40" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (1022 samples, 0.35%)</title><rect x="683.37" y="670" width="4.17" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9a15c (108 samples, 0.04%)</title><rect x="683.37" y="654" width="0.44" height="15" fill="rgb(233,187,39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (887 samples, 0.31%)</title><rect x="683.81" y="654" width="3.62" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (878 samples, 0.30%)</title><rect x="683.81" y="638" width="3.59" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (821 samples, 0.28%)</title><rect x="683.95" y="622" width="3.35" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (816 samples, 0.28%)</title><rect x="683.95" y="606" width="3.33" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (731 samples, 0.25%)</title><rect x="684.19" y="590" width="2.99" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (709 samples, 0.25%)</title><rect x="684.19" y="574" width="2.90" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9a15c (97 samples, 0.03%)</title><rect x="684.19" y="558" width="0.40" height="15" fill="rgb(233,187,39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (569 samples, 0.20%)</title><rect x="684.59" y="558" width="2.32" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (551 samples, 0.19%)</title><rect x="684.59" y="542" width="2.25" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9a15c (98 samples, 0.03%)</title><rect x="684.59" y="526" width="0.40" height="15" fill="rgb(233,187,39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (414 samples, 0.14%)</title><rect x="684.99" y="526" width="1.69" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (389 samples, 0.13%)</title><rect x="684.99" y="510" width="1.59" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (287 samples, 0.10%)</title><rect x="685.21" y="494" width="1.17" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (259 samples, 0.09%)</title><rect x="685.21" y="478" width="1.06" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9a15c (80 samples, 0.03%)</title><rect x="685.21" y="462" width="0.33" height="15" fill="rgb(233,187,39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9bf24 (136 samples, 0.05%)</title><rect x="685.54" y="462" width="0.56" height="15" fill="rgb(217,81,41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9c780 (115 samples, 0.04%)</title><rect x="685.54" y="446" width="0.47" height="15" fill="rgb(223,162,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xa1a04 (7210 samples, 2.50%)</title><rect x="689.00" y="766" width="29.45" height="15" fill="rgb(231,60,32)" rx="2"/>
+<text x="692.00" y="778">p..</text>
+</g>
+<g class="f"><title>php_json_decode_ex (7199 samples, 2.49%)</title><rect x="689.00" y="750" width="29.41" height="15" fill="rgb(245,39,-29)" rx="2"/>
+<text x="692.00" y="762">p..</text>
+</g>
+<g class="f"><title>php-fpm84+0x9dc84 (7194 samples, 2.49%)</title><rect x="689.00" y="734" width="29.39" height="15" fill="rgb(252,164,41)" rx="2"/>
+<text x="692.00" y="746">p..</text>
+</g>
+<g class="f"><title>php-fpm84+0x9e300 (202 samples, 0.07%)</title><rect x="689.00" y="718" width="0.83" height="15" fill="rgb(213,99,41)" rx="2"/>
+</g>
+<g class="f"><title>_zend_fnew_array_0 (168 samples, 0.06%)</title><rect x="689.00" y="702" width="0.69" height="15" fill="rgb(233,70,53)" rx="2"/>
+</g>
+<g class="f"><title>_femalloc (132 samples, 0.05%)</title><rect x="689.00" y="686" width="0.54" height="15" fill="rgb(215,77,46)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (92 samples, 0.03%)</title><rect x="689.00" y="670" width="0.38" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9e5cc (947 samples, 0.33%)</title><rect x="690.22" y="718" width="3.87" height="15" fill="rgb(217,113,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_fupdate (745 samples, 0.26%)</title><rect x="690.26" y="702" width="3.04" height="15" fill="rgb(213,-53,-22)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_real_finit_mixed (140 samples, 0.05%)</title><rect x="690.29" y="686" width="0.57" height="15" fill="rgb(207,3,-8)" rx="2"/>
+</g>
+<g class="f"><title>_femalloc (105 samples, 0.04%)</title><rect x="690.29" y="670" width="0.43" height="15" fill="rgb(215,77,46)" rx="2"/>
+</g>
+<g class="f"><title>zend_string_hash_func (331 samples, 0.11%)</title><rect x="690.86" y="686" width="1.35" height="15" fill="rgb(250,59,-24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_func (157 samples, 0.05%)</title><rect x="690.86" y="670" width="0.64" height="15" fill="rgb(218,-6,-18)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x9e7c4 (3622 samples, 1.25%)</title><rect x="694.08" y="718" width="14.79" height="15" fill="rgb(242,120,41)" rx="2"/>
+</g>
+<g class="f"><title>_femalloc (446 samples, 0.15%)</title><rect x="694.08" y="702" width="1.82" height="15" fill="rgb(215,77,46)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (320 samples, 0.11%)</title><rect x="694.08" y="686" width="1.31" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xe2eb4 (431 samples, 0.15%)</title><rect x="718.45" y="766" width="1.76" height="15" fill="rgb(250,68,34)" rx="2"/>
+</g>
+<g class="f"><title>spl_iterator_apply (430 samples, 0.15%)</title><rect x="718.45" y="750" width="1.76" height="15" fill="rgb(240,148,51)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xe305c (81 samples, 0.03%)</title><rect x="718.46" y="734" width="0.33" height="15" fill="rgb(210,120,33)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (325 samples, 0.11%)</title><rect x="718.79" y="734" width="1.33" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (323 samples, 0.11%)</title><rect x="718.79" y="718" width="1.32" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xe5768 (250 samples, 0.09%)</title><rect x="719.05" y="702" width="1.02" height="15" fill="rgb(207,99,34)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_method (150 samples, 0.05%)</title><rect x="719.44" y="686" width="0.61" height="15" fill="rgb(245,8,-49)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (134 samples, 0.05%)</title><rect x="719.44" y="670" width="0.55" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (133 samples, 0.05%)</title><rect x="719.44" y="654" width="0.54" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xe0360 (124 samples, 0.04%)</title><rect x="719.44" y="638" width="0.51" height="15" fill="rgb(250,62,32)" rx="2"/>
+</g>
+<g class="f"><title>php_pcre_match_impl (86 samples, 0.03%)</title><rect x="719.44" y="622" width="0.35" height="15" fill="rgb(227,150,31)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xeafcc (469 samples, 0.16%)</title><rect x="720.36" y="766" width="1.92" height="15" fill="rgb(216,81,0)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_dup (279 samples, 0.10%)</title><rect x="720.36" y="750" width="1.14" height="15" fill="rgb(208,-26,-20)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc (80 samples, 0.03%)</title><rect x="720.36" y="734" width="0.33" height="15" fill="rgb(253,150,45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xeb424 (158 samples, 0.05%)</title><rect x="722.29" y="766" width="0.65" height="15" fill="rgb(241,144,0)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf0794 (149 samples, 0.05%)</title><rect x="723.02" y="766" width="0.61" height="15" fill="rgb(212,185,46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf4234 (2104 samples, 0.73%)</title><rect x="723.87" y="766" width="8.59" height="15" fill="rgb(235,71,48)" rx="2"/>
+</g>
+<g class="f"><title>_zend_new_array (90 samples, 0.03%)</title><rect x="723.88" y="750" width="0.37" height="15" fill="rgb(206,148,34)" rx="2"/>
+</g>
+<g class="f"><title>php_array_merge (783 samples, 0.27%)</title><rect x="724.38" y="750" width="3.20" height="15" fill="rgb(250,-30,-36)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_update (78 samples, 0.03%)</title><rect x="724.38" y="734" width="0.32" height="15" fill="rgb(207,135,24)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_real_init_mixed (108 samples, 0.04%)</title><rect x="727.58" y="750" width="0.44" height="15" fill="rgb(247,175,1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf4c48 (226 samples, 0.08%)</title><rect x="732.60" y="766" width="0.92" height="15" fill="rgb(209,115,49)" rx="2"/>
+</g>
+<g class="f"><title>php_array_replace_recursive (217 samples, 0.08%)</title><rect x="732.60" y="750" width="0.89" height="15" fill="rgb(233,90,5)" rx="2"/>
+</g>
+<g class="f"><title>php_array_replace_recursive (203 samples, 0.07%)</title><rect x="732.60" y="734" width="0.83" height="15" fill="rgb(233,90,5)" rx="2"/>
+</g>
+<g class="f"><title>php_array_replace_recursive (149 samples, 0.05%)</title><rect x="732.60" y="718" width="0.61" height="15" fill="rgb(233,90,5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf4d9c (1676 samples, 0.58%)</title><rect x="733.52" y="766" width="6.85" height="15" fill="rgb(218,120,49)" rx="2"/>
+</g>
+<g class="f"><title>_zend_new_array (340 samples, 0.12%)</title><rect x="733.52" y="750" width="1.39" height="15" fill="rgb(206,148,34)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_56 (137 samples, 0.05%)</title><rect x="733.52" y="734" width="0.56" height="15" fill="rgb(249,74,46)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_real_init_packed (350 samples, 0.12%)</title><rect x="734.91" y="750" width="1.43" height="15" fill="rgb(234,16,-45)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_160 (149 samples, 0.05%)</title><rect x="734.94" y="734" width="0.61" height="15" fill="rgb(243,-11,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf6998 (229 samples, 0.08%)</title><rect x="740.69" y="766" width="0.94" height="15" fill="rgb(234,191,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_add_empty_element (75 samples, 0.03%)</title><rect x="740.74" y="750" width="0.31" height="15" fill="rgb(232,-31,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf7218 (423 samples, 0.15%)</title><rect x="741.75" y="766" width="1.73" height="15" fill="rgb(250,140,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_insert_sort (87 samples, 0.03%)</title><rect x="742.34" y="750" width="0.36" height="15" fill="rgb(239,74,30)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf7a44 (466 samples, 0.16%)</title><rect x="743.57" y="766" width="1.90" height="15" fill="rgb(206,177,50)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_add_new (93 samples, 0.03%)</title><rect x="743.63" y="750" width="0.38" height="15" fill="rgb(226,-72,-5)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find_known_hash (198 samples, 0.07%)</title><rect x="744.01" y="750" width="0.81" height="15" fill="rgb(242,-52,-14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf9f80 (311 samples, 0.11%)</title><rect x="745.69" y="766" width="1.27" height="15" fill="rgb(213,149,51)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (283 samples, 0.10%)</title><rect x="745.70" y="750" width="1.16" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (231 samples, 0.08%)</title><rect x="745.70" y="734" width="0.94" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xfa228 (362 samples, 0.13%)</title><rect x="746.96" y="766" width="1.48" height="15" fill="rgb(253,128,13)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (254 samples, 0.09%)</title><rect x="747.01" y="750" width="1.04" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (183 samples, 0.06%)</title><rect x="747.01" y="734" width="0.75" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xfacb0 (1660 samples, 0.57%)</title><rect x="748.44" y="766" width="6.78" height="15" fill="rgb(222,177,14)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xfa750 (1118 samples, 0.39%)</title><rect x="748.44" y="750" width="4.57" height="15" fill="rgb(243,147,14)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (926 samples, 0.32%)</title><rect x="748.44" y="734" width="3.78" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (397 samples, 0.14%)</title><rect x="748.44" y="718" width="1.62" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a33a0 (237 samples, 0.08%)</title><rect x="748.82" y="702" width="0.97" height="15" fill="rgb(218,-41,-34)" rx="2"/>
+</g>
+<g class="f"><title>zend_init_func_execute_data (123 samples, 0.04%)</title><rect x="750.10" y="718" width="0.50" height="15" fill="rgb(241,-22,-16)" rx="2"/>
+</g>
+<g class="f"><title>zend_fcall_info_init (258 samples, 0.09%)</title><rect x="753.01" y="750" width="1.05" height="15" fill="rgb(221,-75,-10)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_callable_at_frame (147 samples, 0.05%)</title><rect x="753.01" y="734" width="0.60" height="15" fill="rgb(208,93,21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xfae58 (1489 samples, 0.52%)</title><rect x="755.22" y="766" width="6.08" height="15" fill="rgb(207,179,14)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (1366 samples, 0.47%)</title><rect x="755.26" y="750" width="5.58" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (1222 samples, 0.42%)</title><rect x="755.26" y="734" width="4.99" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2594b4 (88 samples, 0.03%)</title><rect x="755.48" y="718" width="0.36" height="15" fill="rgb(236,-9,-46)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_write_property (77 samples, 0.03%)</title><rect x="755.48" y="702" width="0.31" height="15" fill="rgb(224,-62,-8)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x286fc8 (284 samples, 0.10%)</title><rect x="757.12" y="718" width="1.16" height="15" fill="rgb(211,12,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xf4234 (176 samples, 0.06%)</title><rect x="757.50" y="702" width="0.72" height="15" fill="rgb(235,71,48)" rx="2"/>
+</g>
+<g class="f"><title>php_array_merge (122 samples, 0.04%)</title><rect x="757.52" y="686" width="0.50" height="15" fill="rgb(250,-30,-36)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a33a0 (93 samples, 0.03%)</title><rect x="759.29" y="718" width="0.38" height="15" fill="rgb(218,-41,-34)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_store_del (443 samples, 0.15%)</title><rect x="761.56" y="766" width="1.81" height="15" fill="rgb(241,107,49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x211e20 (190 samples, 0.07%)</title><rect x="762.06" y="750" width="0.78" height="15" fill="rgb(221,-72,-51)" rx="2"/>
+</g>
+<g class="f"><title>zend_object_std_dtor (122 samples, 0.04%)</title><rect x="762.30" y="734" width="0.50" height="15" fill="rgb(240,189,40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28738c (75 samples, 0.03%)</title><rect x="772.75" y="782" width="0.31" height="15" fill="rgb(251,-68,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28748c (1126 samples, 0.39%)</title><rect x="773.05" y="782" width="4.60" height="15" fill="rgb(212,-64,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28771c (249 samples, 0.09%)</title><rect x="777.65" y="782" width="1.02" height="15" fill="rgb(228,-54,-5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x287a60 (3475 samples, 1.20%)</title><rect x="778.67" y="782" width="14.19" height="15" fill="rgb(244,-36,-4)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29e734 (117 samples, 0.04%)</title><rect x="778.79" y="766" width="0.48" height="15" fill="rgb(250,-53,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x288784 (210 samples, 0.07%)</title><rect x="792.87" y="782" width="0.86" height="15" fill="rgb(239,-77,-4)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_get_property_ptr_ptr (104 samples, 0.04%)</title><rect x="793.06" y="766" width="0.42" height="15" fill="rgb(205,132,28)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x289684 (155 samples, 0.05%)</title><rect x="793.72" y="782" width="0.63" height="15" fill="rgb(219,36,-4)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_get_property_ptr_ptr (82 samples, 0.03%)</title><rect x="793.93" y="766" width="0.33" height="15" fill="rgb(205,132,28)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28a648 (526 samples, 0.18%)</title><rect x="794.48" y="782" width="2.15" height="15" fill="rgb(239,-70,-41)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28ae48 (588 samples, 0.20%)</title><rect x="796.73" y="782" width="2.40" height="15" fill="rgb(206,-33,-40)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x212604 (539 samples, 0.19%)</title><rect x="796.73" y="766" width="2.20" height="15" fill="rgb(237,8,-51)" rx="2"/>
+</g>
+<g class="f"><title>object_init_ex (277 samples, 0.10%)</title><rect x="796.75" y="750" width="1.13" height="15" fill="rgb(235,-47,-27)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x211dbc (215 samples, 0.07%)</title><rect x="796.75" y="734" width="0.88" height="15" fill="rgb(249,-70,-51)" rx="2"/>
+</g>
+<g class="f"><title>zend_object_std_init (83 samples, 0.03%)</title><rect x="796.98" y="718" width="0.34" height="15" fill="rgb(245,188,42)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28aec0 (129 samples, 0.04%)</title><rect x="799.13" y="782" width="0.53" height="15" fill="rgb(205,-28,-40)" rx="2"/>
+</g>
+<g class="f"><title>zend_register_constant (99 samples, 0.03%)</title><rect x="799.13" y="766" width="0.40" height="15" fill="rgb(229,-61,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28b994 (345 samples, 0.12%)</title><rect x="800.00" y="782" width="1.41" height="15" fill="rgb(214,58,-40)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_has_property (289 samples, 0.10%)</title><rect x="800.00" y="766" width="1.18" height="15" fill="rgb(225,88,12)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2e5a34 (98 samples, 0.03%)</title><rect x="800.00" y="750" width="0.40" height="15" fill="rgb(218,-51,-31)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (95 samples, 0.03%)</title><rect x="800.00" y="734" width="0.39" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (91 samples, 0.03%)</title><rect x="800.00" y="718" width="0.37" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (83 samples, 0.03%)</title><rect x="800.00" y="702" width="0.34" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (92 samples, 0.03%)</title><rect x="800.40" y="750" width="0.38" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (88 samples, 0.03%)</title><rect x="800.40" y="734" width="0.36" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28c274 (237 samples, 0.08%)</title><rect x="801.58" y="782" width="0.97" height="15" fill="rgb(216,8,-40)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_has_property (153 samples, 0.05%)</title><rect x="801.58" y="766" width="0.62" height="15" fill="rgb(225,88,12)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28c548 (344 samples, 0.12%)</title><rect x="802.55" y="782" width="1.41" height="15" fill="rgb(210,19,-40)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_has_property (226 samples, 0.08%)</title><rect x="802.55" y="766" width="0.92" height="15" fill="rgb(225,88,12)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28d2a8 (561 samples, 0.19%)</title><rect x="803.97" y="782" width="2.29" height="15" fill="rgb(213,-10,-39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28d368 (1196 samples, 0.41%)</title><rect x="806.26" y="782" width="4.89" height="15" fill="rgb(241,-12,-39)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x290744 (2220 samples, 0.77%)</title><rect x="811.15" y="782" width="9.07" height="15" fill="rgb(208,-61,-49)" rx="2"/>
+</g>
+<g class="f"><title>_zend_new_array (450 samples, 0.16%)</title><rect x="811.15" y="766" width="1.84" height="15" fill="rgb(206,148,34)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_56 (204 samples, 0.07%)</title><rect x="811.15" y="750" width="0.83" height="15" fill="rgb(249,74,46)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_real_init_packed (452 samples, 0.16%)</title><rect x="812.99" y="766" width="1.85" height="15" fill="rgb(234,16,-45)" rx="2"/>
+</g>
+<g class="f"><title>_emalloc_160 (238 samples, 0.08%)</title><rect x="812.99" y="750" width="0.97" height="15" fill="rgb(243,-11,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2922c0 (2234 samples, 0.77%)</title><rect x="820.24" y="782" width="9.13" height="15" fill="rgb(238,19,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2925a8 (168 samples, 0.06%)</title><rect x="829.36" y="782" width="0.69" height="15" fill="rgb(217,30,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x293058 (444 samples, 0.15%)</title><rect x="830.11" y="782" width="1.81" height="15" fill="rgb(239,-18,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a8d94 (430 samples, 0.15%)</title><rect x="830.11" y="766" width="1.76" height="15" fill="rgb(226,20,-31)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x293078 (140 samples, 0.05%)</title><rect x="831.92" y="782" width="0.57" height="15" fill="rgb(251,-18,-48)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a8d94 (140 samples, 0.05%)</title><rect x="831.92" y="766" width="0.57" height="15" fill="rgb(226,20,-31)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29426c (1634 samples, 0.57%)</title><rect x="832.64" y="782" width="6.67" height="15" fill="rgb(226,-34,-47)" rx="2"/>
+</g>
+<g class="f"><title>zend_fetch_class (1516 samples, 0.52%)</title><rect x="832.64" y="766" width="6.19" height="15" fill="rgb(212,78,23)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x294974 (299 samples, 0.10%)</title><rect x="839.38" y="782" width="1.22" height="15" fill="rgb(237,-7,-47)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x294ee4 (248 samples, 0.09%)</title><rect x="840.71" y="782" width="1.01" height="15" fill="rgb(247,23,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29526c (99 samples, 0.03%)</title><rect x="841.72" y="782" width="0.40" height="15" fill="rgb(217,-57,-47)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x295d24 (129 samples, 0.04%)</title><rect x="842.17" y="782" width="0.53" height="15" fill="rgb(246,-10,-46)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (74 samples, 0.03%)</title><rect x="842.17" y="766" width="0.30" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29629c (206 samples, 0.07%)</title><rect x="842.70" y="782" width="0.84" height="15" fill="rgb(251,59,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2964c8 (156 samples, 0.05%)</title><rect x="843.54" y="782" width="0.64" height="15" fill="rgb(232,-68,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x296f60 (143 samples, 0.05%)</title><rect x="844.18" y="782" width="0.58" height="15" fill="rgb(229,-26,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a8fbc (79 samples, 0.03%)</title><rect x="844.18" y="766" width="0.32" height="15" fill="rgb(216,33,-31)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x297674 (131 samples, 0.05%)</title><rect x="844.93" y="782" width="0.54" height="15" fill="rgb(227,50,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a8fbc (88 samples, 0.03%)</title><rect x="844.93" y="766" width="0.36" height="15" fill="rgb(216,33,-31)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2977bc (1215 samples, 0.42%)</title><rect x="845.46" y="782" width="4.96" height="15" fill="rgb(218,60,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a8fbc (897 samples, 0.31%)</title><rect x="845.46" y="766" width="3.66" height="15" fill="rgb(216,33,-31)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (631 samples, 0.22%)</title><rect x="845.46" y="750" width="2.58" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (213 samples, 0.07%)</title><rect x="845.68" y="734" width="0.87" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x298bec (639 samples, 0.22%)</title><rect x="850.49" y="782" width="2.61" height="15" fill="rgb(225,58,-45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14d0e8 (308 samples, 0.11%)</title><rect x="850.49" y="766" width="1.26" height="15" fill="rgb(230,0,-38)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x298f60 (4546 samples, 1.57%)</title><rect x="853.10" y="782" width="18.57" height="15" fill="rgb(211,-73,-45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14d39c (232 samples, 0.08%)</title><rect x="853.22" y="766" width="0.95" height="15" fill="rgb(242,6,-38)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x14f884 (380 samples, 0.13%)</title><rect x="854.17" y="766" width="1.55" height="15" fill="rgb(251,-23,-37)" rx="2"/>
+</g>
+<g class="f"><title>php_implode (237 samples, 0.08%)</title><rect x="854.17" y="750" width="0.97" height="15" fill="rgb(210,187,5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x1522d8 (1076 samples, 0.37%)</title><rect x="855.73" y="766" width="4.40" height="15" fill="rgb(242,36,-46)" rx="2"/>
+</g>
+<g class="f"><title>memchr (753 samples, 0.26%)</title><rect x="855.78" y="750" width="3.08" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x1526b4 (405 samples, 0.14%)</title><rect x="860.12" y="766" width="1.65" height="15" fill="rgb(220,51,-46)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (129 samples, 0.04%)</title><rect x="860.17" y="750" width="0.53" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x152cc8 (157 samples, 0.05%)</title><rect x="861.78" y="766" width="0.64" height="15" fill="rgb(250,-60,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x152b64 (96 samples, 0.03%)</title><rect x="861.78" y="750" width="0.39" height="15" fill="rgb(240,-69,-46)" rx="2"/>
+</g>
+<g class="f"><title>memchr (84 samples, 0.03%)</title><rect x="861.78" y="734" width="0.34" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x1544b4 (87 samples, 0.03%)</title><rect x="862.42" y="766" width="0.36" height="15" fill="rgb(230,-4,-45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x157c40 (311 samples, 0.11%)</title><rect x="862.77" y="766" width="1.27" height="15" fill="rgb(240,-44,-43)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x156e04 (294 samples, 0.10%)</title><rect x="862.77" y="750" width="1.20" height="15" fill="rgb(251,-13,-44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x15ea4c (117 samples, 0.04%)</title><rect x="862.85" y="734" width="0.48" height="15" fill="rgb(205,-18,-22)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x64498 (846 samples, 0.29%)</title><rect x="864.08" y="766" width="3.46" height="15" fill="rgb(239,99,32)" rx="2"/>
+</g>
+<g class="f"><title>pcre_get_compiled_regex_cache_ex (83 samples, 0.03%)</title><rect x="864.08" y="750" width="0.34" height="15" fill="rgb(207,77,10)" rx="2"/>
+</g>
+<g class="f"><title>php_pcre_match_impl (678 samples, 0.23%)</title><rect x="864.42" y="750" width="2.77" height="15" fill="rgb(227,150,31)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_jit_match_8 (434 samples, 0.15%)</title><rect x="864.44" y="734" width="1.77" height="15" fill="rgb(212,-14,-6)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x299504 (21326 samples, 7.38%)</title><rect x="871.67" y="782" width="87.11" height="15" fill="rgb(231,-1,-45)" rx="2"/>
+<text x="874.67" y="794">php-fpm84+..</text>
+</g>
+<g class="f"><title>php-fpm84+0x152e7c (215 samples, 0.07%)</title><rect x="871.80" y="766" width="0.88" height="15" fill="rgb(251,-57,-46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x152b64 (131 samples, 0.05%)</title><rect x="871.80" y="750" width="0.54" height="15" fill="rgb(240,-69,-46)" rx="2"/>
+</g>
+<g class="f"><title>memchr (121 samples, 0.04%)</title><rect x="871.80" y="734" width="0.49" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x154768 (284 samples, 0.10%)</title><rect x="872.68" y="766" width="1.16" height="15" fill="rgb(253,2,-45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x15431c (152 samples, 0.05%)</title><rect x="872.68" y="750" width="0.62" height="15" fill="rgb(247,-13,-45)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x159888 (4297 samples, 1.49%)</title><rect x="873.84" y="766" width="17.55" height="15" fill="rgb(231,28,-43)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x159b0c (3944 samples, 1.37%)</title><rect x="873.84" y="750" width="16.11" height="15" fill="rgb(238,45,-42)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x15f048 (3707 samples, 1.28%)</title><rect x="873.84" y="734" width="15.14" height="15" fill="rgb(214,54,-23)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x15e780 (407 samples, 0.14%)</title><rect x="873.85" y="718" width="1.66" height="15" fill="rgb(216,-35,-23)" rx="2"/>
+</g>
+<g class="f"><title>memchr (302 samples, 0.10%)</title><rect x="873.96" y="702" width="1.23" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x15ea4c (2349 samples, 0.81%)</title><rect x="875.51" y="718" width="9.59" height="15" fill="rgb(205,-18,-22)" rx="2"/>
+</g>
+<g class="f"><title>memchr (1332 samples, 0.46%)</title><rect x="876.01" y="702" width="5.44" height="15" fill="rgb(231,-34,-1)" rx="2"/>
+</g>
+<g class="f"><title>zend_memnstr_ex (155 samples, 0.05%)</title><rect x="881.94" y="702" width="0.63" height="15" fill="rgb(215,-72,0)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x654ac (5048 samples, 1.75%)</title><rect x="891.39" y="766" width="20.62" height="15" fill="rgb(213,80,32)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x65730 (4813 samples, 1.67%)</title><rect x="891.39" y="750" width="19.66" height="15" fill="rgb(219,86,32)" rx="2"/>
+</g>
+<g class="f"><title>pcre_get_compiled_regex_cache_ex (269 samples, 0.09%)</title><rect x="891.39" y="734" width="1.10" height="15" fill="rgb(207,77,10)" rx="2"/>
+</g>
+<g class="f"><title>zend_hash_find (140 samples, 0.05%)</title><rect x="891.40" y="718" width="0.57" height="15" fill="rgb(237,-51,-19)" rx="2"/>
+</g>
+<g class="f"><title>php_pcre_replace_impl (4400 samples, 1.52%)</title><rect x="892.53" y="734" width="17.97" height="15" fill="rgb(206,17,-37)" rx="2"/>
+</g>
+<g class="f"><title>_safe_erealloc (78 samples, 0.03%)</title><rect x="893.27" y="718" width="0.32" height="15" fill="rgb(217,51,-27)" rx="2"/>
+</g>
+<g class="f"><title>_safe_ferealloc (243 samples, 0.08%)</title><rect x="893.59" y="718" width="0.99" height="15" fill="rgb(211,-73,-34)" rx="2"/>
+</g>
+<g class="f"><title>_erealloc (218 samples, 0.08%)</title><rect x="893.59" y="702" width="0.89" height="15" fill="rgb(233,178,30)" rx="2"/>
+</g>
+<g class="f"><title>memcpy (160 samples, 0.06%)</title><rect x="894.58" y="718" width="0.65" height="15" fill="rgb(236,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>pcre2_jit_match_8 (2354 samples, 0.81%)</title><rect x="895.27" y="718" width="9.62" height="15" fill="rgb(212,-14,-6)" rx="2"/>
+</g>
+<g class="f"><title>[anon 0xffff851cd8c4] (124 samples, 0.04%)</title><rect x="895.75" y="702" width="0.51" height="15" fill="rgb(241,29,-29)" rx="2"/>
+</g>
+<g class="f"><title>[anon 0xffff851fb018] (126 samples, 0.04%)</title><rect x="897.61" y="702" width="0.51" height="15" fill="rgb(248,14,-16)" rx="2"/>
+</g>
+<g class="f"><title>[anon 0xffff853c36e4] (105 samples, 0.04%)</title><rect x="899.10" y="702" width="0.43" height="15" fill="rgb(218,119,19)" rx="2"/>
+</g>
+<g class="f"><title>[anon 0xffff853f6018] (128 samples, 0.04%)</title><rect x="900.76" y="702" width="0.52" height="15" fill="rgb(240,166,49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0xecf40 (10012 samples, 3.47%)</title><rect x="912.01" y="766" width="40.90" height="15" fill="rgb(240,168,1)" rx="2"/>
+<text x="915.01" y="778">php..</text>
+</g>
+<g class="f"><title>php-fpm84+0xeca14 (9885 samples, 3.42%)</title><rect x="912.01" y="750" width="40.38" height="15" fill="rgb(246,149,1)" rx="2"/>
+<text x="915.01" y="762">php..</text>
+</g>
+<g class="f"><title>zend_is_identical (5411 samples, 1.87%)</title><rect x="912.01" y="734" width="22.10" height="15" fill="rgb(253,-75,-34)" rx="2"/>
+</g>
+<g class="f"><title>bcmp (150 samples, 0.05%)</title><rect x="912.14" y="718" width="0.61" height="15" fill="rgb(253,89,46)" rx="2"/>
+</g>
+<g class="f"><title>memcmp (129 samples, 0.04%)</title><rect x="912.75" y="718" width="0.53" height="15" fill="rgb(234,-33,-1)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29a010 (1351 samples, 0.47%)</title><rect x="958.78" y="782" width="5.52" height="15" fill="rgb(243,15,-27)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29a188 (96 samples, 0.03%)</title><rect x="964.30" y="782" width="0.39" height="15" fill="rgb(229,19,-27)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29a83c (149 samples, 0.05%)</title><rect x="965.03" y="782" width="0.61" height="15" fill="rgb(244,45,-27)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29afb0 (1348 samples, 0.47%)</title><rect x="965.68" y="782" width="5.51" height="15" fill="rgb(206,-57,-26)" rx="2"/>
+</g>
+<g class="f"><title>zend_is_identical (718 samples, 0.25%)</title><rect x="965.68" y="766" width="2.93" height="15" fill="rgb(253,-75,-34)" rx="2"/>
+</g>
+<g class="f"><title>bcmp (78 samples, 0.03%)</title><rect x="965.82" y="750" width="0.32" height="15" fill="rgb(253,89,46)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29b1d8 (134 samples, 0.05%)</title><rect x="971.32" y="782" width="0.55" height="15" fill="rgb(234,1,-26)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29c390 (181 samples, 0.06%)</title><rect x="972.43" y="782" width="0.74" height="15" fill="rgb(206,-20,-26)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29c6ac (941 samples, 0.33%)</title><rect x="973.56" y="782" width="3.84" height="15" fill="rgb(230,-4,-26)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a519c (922 samples, 0.32%)</title><rect x="973.56" y="766" width="3.77" height="15" fill="rgb(239,39,-33)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_read_dimension (910 samples, 0.32%)</title><rect x="973.56" y="750" width="3.72" height="15" fill="rgb(216,182,33)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (909 samples, 0.31%)</title><rect x="973.56" y="734" width="3.71" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (904 samples, 0.31%)</title><rect x="973.56" y="718" width="3.69" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (883 samples, 0.31%)</title><rect x="973.56" y="702" width="3.61" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2727f8 (116 samples, 0.04%)</title><rect x="974.43" y="686" width="0.47" height="15" fill="rgb(252,-37,-21)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_read_property (111 samples, 0.04%)</title><rect x="974.43" y="670" width="0.45" height="15" fill="rgb(249,130,28)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2e5a34 (100 samples, 0.03%)</title><rect x="974.43" y="654" width="0.41" height="15" fill="rgb(218,-51,-31)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (99 samples, 0.03%)</title><rect x="974.43" y="638" width="0.40" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (98 samples, 0.03%)</title><rect x="974.43" y="622" width="0.40" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (86 samples, 0.03%)</title><rect x="974.43" y="606" width="0.35" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2730e4 (102 samples, 0.04%)</title><rect x="974.91" y="686" width="0.42" height="15" fill="rgb(231,53,-21)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x28b994 (225 samples, 0.08%)</title><rect x="975.72" y="686" width="0.92" height="15" fill="rgb(214,58,-40)" rx="2"/>
+</g>
+<g class="f"><title>zend_std_has_property (222 samples, 0.08%)</title><rect x="975.72" y="670" width="0.91" height="15" fill="rgb(225,88,12)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2e5a34 (179 samples, 0.06%)</title><rect x="975.72" y="654" width="0.73" height="15" fill="rgb(218,-51,-31)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (178 samples, 0.06%)</title><rect x="975.72" y="638" width="0.73" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (174 samples, 0.06%)</title><rect x="975.72" y="622" width="0.71" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>execute_ex (157 samples, 0.05%)</title><rect x="975.72" y="606" width="0.64" height="15" fill="rgb(212,153,35)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29c81c (452 samples, 0.16%)</title><rect x="977.41" y="782" width="1.85" height="15" fill="rgb(214,-2,-26)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a519c (107 samples, 0.04%)</title><rect x="977.41" y="766" width="0.44" height="15" fill="rgb(239,39,-33)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29c974 (275 samples, 0.10%)</title><rect x="979.25" y="782" width="1.12" height="15" fill="rgb(214,2,-26)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29caf0 (842 samples, 0.29%)</title><rect x="980.48" y="782" width="3.44" height="15" fill="rgb(207,18,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29cba8 (1818 samples, 0.63%)</title><rect x="983.94" y="782" width="7.43" height="15" fill="rgb(221,21,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29ccb8 (137 samples, 0.05%)</title><rect x="991.37" y="782" width="0.56" height="15" fill="rgb(213,25,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29ccf0 (643 samples, 0.22%)</title><rect x="991.93" y="782" width="2.63" height="15" fill="rgb(229,25,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29cd5c (2107 samples, 0.73%)</title><rect x="994.56" y="782" width="8.61" height="15" fill="rgb(222,23,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x29cf78 (887 samples, 0.31%)</title><rect x="1003.16" y="782" width="3.62" height="15" fill="rgb(213,31,-25)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a33a0 (19587 samples, 6.78%)</title><rect x="1006.98" y="782" width="80.01" height="15" fill="rgb(218,-41,-34)" rx="2"/>
+<text x="1009.98" y="794">php-fpm84..</text>
+</g>
+<g class="f"><title>_efree (328 samples, 0.11%)</title><rect x="1006.98" y="766" width="1.34" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>_efree_56 (382 samples, 0.13%)</title><rect x="1008.57" y="766" width="1.56" height="15" fill="rgb(223,-22,-43)" rx="2"/>
+</g>
+<g class="f"><title>gc_possible_root (298 samples, 0.10%)</title><rect x="1010.20" y="766" width="1.22" height="15" fill="rgb(254,104,44)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x301f48 (760 samples, 0.26%)</title><rect x="1011.42" y="766" width="3.10" height="15" fill="rgb(232,-63,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (627 samples, 0.22%)</title><rect x="1011.63" y="750" width="2.56" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>_efree (80 samples, 0.03%)</title><rect x="1011.63" y="734" width="0.33" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x301f48 (87 samples, 0.03%)</title><rect x="1012.20" y="734" width="0.36" height="15" fill="rgb(232,-63,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (136 samples, 0.05%)</title><rect x="1012.55" y="734" width="0.56" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (7090 samples, 2.45%)</title><rect x="1014.53" y="766" width="28.96" height="15" fill="rgb(229,146,44)" rx="2"/>
+<text x="1017.53" y="778">z..</text>
+</g>
+<g class="f"><title>_efree (688 samples, 0.24%)</title><rect x="1014.53" y="750" width="2.81" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>_efree_56 (170 samples, 0.06%)</title><rect x="1017.40" y="750" width="0.69" height="15" fill="rgb(223,-22,-43)" rx="2"/>
+</g>
+<g class="f"><title>gc_remove_from_buffer (116 samples, 0.04%)</title><rect x="1018.16" y="750" width="0.47" height="15" fill="rgb(206,131,5)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x301f48 (152 samples, 0.05%)</title><rect x="1018.65" y="750" width="0.62" height="15" fill="rgb(232,-63,-13)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (131 samples, 0.05%)</title><rect x="1018.67" y="734" width="0.54" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (4341 samples, 1.50%)</title><rect x="1019.27" y="750" width="17.73" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>_efree (364 samples, 0.13%)</title><rect x="1019.27" y="734" width="1.49" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>_efree_56 (106 samples, 0.04%)</title><rect x="1020.76" y="734" width="0.43" height="15" fill="rgb(223,-22,-43)" rx="2"/>
+</g>
+<g class="f"><title>gc_possible_root (173 samples, 0.06%)</title><rect x="1021.19" y="734" width="0.71" height="15" fill="rgb(254,104,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (2458 samples, 0.85%)</title><rect x="1022.26" y="734" width="10.04" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>_efree (188 samples, 0.07%)</title><rect x="1022.26" y="718" width="0.77" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>_efree_56 (121 samples, 0.04%)</title><rect x="1023.03" y="718" width="0.49" height="15" fill="rgb(223,-22,-43)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (1526 samples, 0.53%)</title><rect x="1023.65" y="718" width="6.23" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>_efree (267 samples, 0.09%)</title><rect x="1023.65" y="702" width="1.09" height="15" fill="rgb(239,11,-15)" rx="2"/>
+</g>
+<g class="f"><title>gc_remove_from_buffer (127 samples, 0.04%)</title><rect x="1024.81" y="702" width="0.52" height="15" fill="rgb(206,131,5)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (400 samples, 0.14%)</title><rect x="1025.33" y="702" width="1.63" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (293 samples, 0.10%)</title><rect x="1025.49" y="686" width="1.20" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (266 samples, 0.09%)</title><rect x="1025.53" y="670" width="1.09" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (243 samples, 0.08%)</title><rect x="1025.57" y="654" width="0.99" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (229 samples, 0.08%)</title><rect x="1025.60" y="638" width="0.94" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (200 samples, 0.07%)</title><rect x="1025.66" y="622" width="0.82" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (186 samples, 0.06%)</title><rect x="1025.69" y="606" width="0.76" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (180 samples, 0.06%)</title><rect x="1025.71" y="590" width="0.74" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (177 samples, 0.06%)</title><rect x="1025.71" y="574" width="0.72" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (177 samples, 0.06%)</title><rect x="1025.71" y="558" width="0.72" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (173 samples, 0.06%)</title><rect x="1025.72" y="542" width="0.71" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (170 samples, 0.06%)</title><rect x="1025.73" y="526" width="0.69" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (168 samples, 0.06%)</title><rect x="1025.73" y="510" width="0.69" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (166 samples, 0.06%)</title><rect x="1025.73" y="494" width="0.68" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (163 samples, 0.06%)</title><rect x="1025.73" y="478" width="0.67" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (163 samples, 0.06%)</title><rect x="1025.73" y="462" width="0.67" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (163 samples, 0.06%)</title><rect x="1025.73" y="446" width="0.67" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (163 samples, 0.06%)</title><rect x="1025.73" y="430" width="0.67" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (162 samples, 0.06%)</title><rect x="1025.74" y="414" width="0.66" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (159 samples, 0.06%)</title><rect x="1025.75" y="398" width="0.65" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (145 samples, 0.05%)</title><rect x="1025.76" y="382" width="0.59" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (124 samples, 0.04%)</title><rect x="1025.80" y="366" width="0.51" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (123 samples, 0.04%)</title><rect x="1025.80" y="350" width="0.50" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (123 samples, 0.04%)</title><rect x="1025.80" y="334" width="0.50" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (117 samples, 0.04%)</title><rect x="1025.81" y="318" width="0.48" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (95 samples, 0.03%)</title><rect x="1025.83" y="302" width="0.39" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (85 samples, 0.03%)</title><rect x="1025.85" y="286" width="0.35" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (85 samples, 0.03%)</title><rect x="1025.85" y="270" width="0.35" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (84 samples, 0.03%)</title><rect x="1025.85" y="254" width="0.34" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (80 samples, 0.03%)</title><rect x="1025.86" y="238" width="0.33" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_store_del (793 samples, 0.27%)</title><rect x="1043.61" y="766" width="3.24" height="15" fill="rgb(241,107,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_object_std_dtor (569 samples, 0.20%)</title><rect x="1044.14" y="750" width="2.32" height="15" fill="rgb(240,189,40)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (99 samples, 0.03%)</title><rect x="1044.43" y="734" width="0.40" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_store_del (112 samples, 0.04%)</title><rect x="1044.83" y="734" width="0.46" height="15" fill="rgb(241,107,49)" rx="2"/>
+</g>
+<g class="f"><title>zend_object_std_dtor (100 samples, 0.03%)</title><rect x="1044.85" y="718" width="0.41" height="15" fill="rgb(240,189,40)" rx="2"/>
+</g>
+<g class="f"><title>zend_array_destroy (78 samples, 0.03%)</title><rect x="1044.87" y="702" width="0.32" height="15" fill="rgb(229,146,44)" rx="2"/>
+</g>
+<g class="f"><title>zend_objects_store_del (77 samples, 0.03%)</title><rect x="1044.87" y="686" width="0.31" height="15" fill="rgb(241,107,49)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x2a41dc (175 samples, 0.06%)</title><rect x="1086.98" y="782" width="0.71" height="15" fill="rgb(231,-72,-34)" rx="2"/>
+</g>
+<g class="f"><title>zend_user_it_get_current_data (79 samples, 0.03%)</title><rect x="1087.20" y="766" width="0.32" height="15" fill="rgb(224,155,8)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_known_function (77 samples, 0.03%)</title><rect x="1087.20" y="750" width="0.31" height="15" fill="rgb(208,158,41)" rx="2"/>
+</g>
+<g class="f"><title>zend_call_function (77 samples, 0.03%)</title><rect x="1087.20" y="734" width="0.31" height="15" fill="rgb(236,14,-37)" rx="2"/>
+</g>
+<g class="f"><title>php_request_shutdown (138 samples, 0.05%)</title><rect x="1189.35" y="846" width="0.56" height="15" fill="rgb(236,189,36)" rx="2"/>
+</g>
+<g class="f"><title>zend_deactivate (76 samples, 0.03%)</title><rect x="1189.56" y="830" width="0.31" height="15" fill="rgb(227,165,10)" rx="2"/>
+</g>
+<g class="f"><title>php-fpm84+0x23b280 (76 samples, 0.03%)</title><rect x="1189.56" y="814" width="0.31" height="15" fill="rgb(247,54,-1)" rx="2"/>
+</g>
+<text x="10" y="966" fill="#555">288883 samples</text>
+</svg>

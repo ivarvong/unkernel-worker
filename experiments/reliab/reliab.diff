@@ -1,0 +1,1855 @@
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/cloudflare.config.ts reliab/cf-worker/cloudflare.config.ts
+--- base-d9a5fa5a/cf-worker/cloudflare.config.ts	2026-11-28 19:16:58
++++ reliab/cf-worker/cloudflare.config.ts	2026-11-29 04:09:23
+@@ -19,6 +19,8 @@
+ 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
+ 			// /ci/ is forwarded to the CI orchestrator Worker (ci-worker/cloudflare.config.ts).
+ 			CI_WORKER: bindings.worker({ worker: "unkernel-ci" }),
++			// job.ts tells a hop that died across a deploy apart from one that died of its own (env.VERSION.id).
++			VERSION: { type: "version-metadata" } as never,
+ 		},
+ 	},
+ } satisfies CloudflareConfig;
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/reliab/cloudflare.config.ts reliab/cf-worker/reliab/cloudflare.config.ts
+--- base-d9a5fa5a/cf-worker/reliab/cloudflare.config.ts	1969-12-31 19:00:00
++++ reliab/cf-worker/reliab/cloudflare.config.ts	2026-11-29 02:14:38
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: MIT
++// Test worker `unkernel-reliab` (reliability agent): VM + CI + Probe in one Worker. VM ids reliab-*.
++import { bindings, exports, type CloudflareConfig } from "cf/config";
++
++export default {
++	worker: {
++		name: "unkernel-reliab",
++		compatibilityDate: "2026-11-23",
++		compatibilityFlags: ["nodejs_compat"],
++		entrypoint: "./entry.ts",
++		observability: { enabled: true },
++		limits: { cpuMs: 300000 },
++		exports: {
++			VM: exports.durableObject({ storage: "sqlite" }),
++			CI: exports.durableObject({ storage: "sqlite" }),
++			Probe: exports.durableObject({ storage: "sqlite" }),
++		},
++		env: {
++			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
++			// job.ts tells a hop that died across a deploy apart (env.VERSION.id).
++			VERSION: { type: "version-metadata" } as never,
++			// The sec drop's default egress allowlist is enough for the mpl suite.
++		},
++	},
++} satisfies CloudflareConfig;
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/reliab/entry.ts reliab/cf-worker/reliab/entry.ts
+--- base-d9a5fa5a/cf-worker/reliab/entry.ts	1969-12-31 19:00:00
++++ reliab/cf-worker/reliab/entry.ts	2026-11-29 01:48:58
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: MIT
++// Test worker `unkernel-reliab`: the VM worker (src/index.ts) plus the CI orchestrator in the same
++// Worker (no isolate recycling any more, so a CI object may share an isolate with VMs) and the
++// platform probe (probe.ts). Not for production: the integrator keeps the existing split.
++import vm from "../src/index.ts";
++import { ciFetch } from "../src/ci.ts";
++import { probeFetch, type Probe } from "./probe.ts";
++export { VM } from "../src/index.ts";
++export { CI } from "../src/ci.ts";
++export { Probe } from "./probe.ts";
++
++interface Env { RUN_TOKEN?: string }
++
++export default {
++	async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
++		const url = new URL(req.url);
++		if (url.pathname.startsWith("/probe/")) {
++			if (!env.RUN_TOKEN || req.headers.get("authorization") !== `Bearer ${env.RUN_TOKEN}`) return new Response("unauthorized\n", { status: 401 });
++			return probeFetch(req, (ctx as unknown as { exports: { Probe: DurableObjectNamespace<Probe> } }).exports.Probe);
++		}
++		if (url.pathname.startsWith("/ci/")) return ciFetch(req, env as never, ctx);
++		return vm.fetch(req, env as never, ctx);
++	},
++};
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/reliab/package.json reliab/cf-worker/reliab/package.json
+--- base-d9a5fa5a/cf-worker/reliab/package.json	1969-12-31 19:00:00
++++ reliab/cf-worker/reliab/package.json	2026-11-29 01:49:10
+@@ -0,0 +1,13 @@
++{
++  "name": "unkernel-reliab",
++  "private": true,
++  "type": "module",
++  "devDependencies": {
++    "cf": "^1.0.0-rc.6",
++    "wrangler": "^4.169.0"
++  },
++  "scripts": {
++    "dev": "cf dev",
++    "deploy": "cf deploy"
++  }
++}
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/reliab/probe.ts reliab/cf-worker/reliab/probe.ts
+--- base-d9a5fa5a/cf-worker/reliab/probe.ts	1969-12-31 19:00:00
++++ reliab/cf-worker/reliab/probe.ts	2026-11-29 02:05:06
+@@ -0,0 +1,96 @@
++// SPDX-License-Identifier: MIT
++// Test only (unkernel-reliab): a Durable Object that reproduces the guest's host pattern without a
++// kernel: CPU-bound work in slices, a yield after each slice, a 1 s host timer and a storage write
++// every few seconds, all in one alarm. Used to measure how workerd charges CPU to events and how its
++// clock and timers behave under each yield mode.
++import { DurableObject } from "cloudflare:workers";
++
++const ISO = Math.random().toString(36).slice(2, 8);
++let warmed = false;
++interface Cfg { mode: string; sliceIters: number; slices: number; writeEvery: number; tag: string; inRpc?: boolean; warmAlarms?: number; warmMs?: number; warmCpuMs?: number; noTick?: boolean; tickMs?: number }
++
++function work(n: number): number {
++	let x = 0x9e3779b9 | 0;
++	for (let i = 0; i < n; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; }
++	return x;
++}
++
++export class Probe extends DurableObject {
++	st: Record<string, unknown> = {};
++	async start(cfg: Cfg): Promise<Record<string, unknown>> {
++		this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
++		this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('cfg', ?)", JSON.stringify(cfg));
++		this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('warm', ?)", String(cfg.warmAlarms ?? 0));
++		if (cfg.inRpc) { await this.#run(cfg); return { ok: true, inRpc: true, st: this.st }; }
++		await this.ctx.storage.setAlarm(Date.now() + 50);
++		return { ok: true, now: Date.now() };
++	}
++	async status(): Promise<Record<string, unknown>> {
++		return { ...this.st, now: Date.now(), perf: performance.now() };
++	}
++	async alarm(): Promise<void> {
++		const cfg = JSON.parse(String(this.ctx.storage.sql.exec("SELECT v FROM kv WHERE k = 'cfg'").one().v)) as Cfg;
++		const warm = Number(this.ctx.storage.sql.exec("SELECT v FROM kv WHERE k = 'warm'").one().v);
++		if (warm > 0) {
++			this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('warm', ?)", String(warm - 1));
++			console.log(`[probe] ${cfg.tag} warm alarm ${warm}`);
++			await this.ctx.storage.setAlarm(Date.now() + (cfg.warmMs ?? 2000));
++			return;
++		}
++		console.log(`[probe] ${cfg.tag} alarm iso=${ISO} warmed=${warmed}`);
++		if (cfg.warmCpuMs && !warmed) {
++			// Burn CPU in slices until about warmCpuMs (Date.now-based) of CPU has run in this isolate.
++			const t = Date.now();
++			let n = 0;
++			while (Date.now() - t < cfg.warmCpuMs) { work(cfg.sliceIters); n++; await new Promise((r) => setTimeout(r, n % 4 ? 0 : 1)); }
++			warmed = true;
++			console.log(`[probe] ${cfg.tag} warmed iso=${ISO} slices=${n} ms=${Date.now() - t}`);
++		}
++		await this.#run(cfg);
++	}
++	async #run(cfg: Cfg): Promise<void> {
++		const st = this.st = { tag: cfg.tag, mode: cfg.mode, slices: 0, ticks: 0, maxGap: 0, writes: 0, maxSyncMs: 0, syncPending: 0, t0: Date.now(), gaps: [] as number[] };
++		let lastTick = Date.now(), stop = false, n = 0;
++		const tick = () => {
++			if (stop) return;
++			const now = Date.now(), gap = now - lastTick;
++			lastTick = now; st.ticks++;
++			if (gap > st.maxGap) st.maxGap = gap;
++			if (gap > 3000) { st.gaps.push(gap); console.log(`[probe] ${cfg.tag} gap=${gap} slices=${st.slices}`); }
++			if (st.ticks % 5 === 0) console.log(`[probe] ${cfg.tag} t=${now - st.t0} slices=${st.slices} writes=${st.writes} maxSync=${st.maxSyncMs} pending=${st.syncPending}`);
++			setTimeout(tick, cfg.tickMs ?? 1000);
++		};
++		if (!cfg.noTick) setTimeout(tick, cfg.tickMs ?? 1000);
++		let gate: Promise<void> | null = null;
++		for (let i = 0; i < cfg.slices; i++) {
++			work(cfg.sliceIters);
++			st.slices++;
++			if (cfg.writeEvery && i % cfg.writeEvery === 0) {
++				this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('w', ?)", String(i) + "x".repeat(4000));
++				st.writes++; st.syncPending++;
++				const t = Date.now();
++				const p = this.ctx.storage.sync().then(() => { st.syncPending--; const ms = Date.now() - t; if (ms > st.maxSyncMs) st.maxSyncMs = ms; });
++				if (cfg.mode.includes("gate")) gate = p;
++			}
++			if (gate) { const g = gate; gate = null; await g; if (cfg.mode.includes("gate1")) { await new Promise((r) => setTimeout(r, 1)); } continue; }
++			const m = cfg.mode.replace(/\+gate1?/, "");
++			if (m === "t0") await new Promise((r) => setTimeout(r, 0));
++			else if (m === "t0x4") await new Promise((r) => setTimeout(r, ++n % 4 ? 0 : 1));
++			else if (m === "t1") await new Promise((r) => setTimeout(r, 1));
++			else if (m === "sched") await (globalThis as unknown as { scheduler: { wait(ms: number): Promise<void> } }).scheduler.wait(1);
++			else if (m === "micro") await Promise.resolve();
++		}
++		stop = true;
++		console.log(`[probe] ${cfg.tag} done ${JSON.stringify({ ...st, gaps: st.gaps.slice(0, 20) })}`);
++		this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('done', ?)", JSON.stringify(st));
++	}
++}
++
++export async function probeFetch(req: Request, ns: DurableObjectNamespace<Probe>): Promise<Response> {
++	const url = new URL(req.url);
++	const m = /^\/probe\/([a-z0-9-]{1,40})(\/start)?$/.exec(url.pathname);
++	if (!m) return new Response("not found\n", { status: 404 });
++	const stub = ns.get(ns.idFromName(m[1]!));
++	if (m[2]) return Response.json(await stub.start(await req.json() as Cfg));
++	return Response.json(await stub.status());
++}
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/reliab/wrangler.config.ts reliab/cf-worker/reliab/wrangler.config.ts
+--- base-d9a5fa5a/cf-worker/reliab/wrangler.config.ts	1969-12-31 19:00:00
++++ reliab/cf-worker/reliab/wrangler.config.ts	2026-11-29 01:49:10
+@@ -0,0 +1 @@
++export default {};
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/src/ci.ts reliab/cf-worker/src/ci.ts
+--- base-d9a5fa5a/cf-worker/src/ci.ts	2026-11-29 01:31:40
++++ reliab/cf-worker/src/ci.ts	2026-11-29 02:13:22
+@@ -6,10 +6,15 @@
+ //   POST /ci/run              {repo, sha, golden, shards, jobs:[{name, cmd, memoryMiB, mode?, timeoutSec?, maxHops?}], pool?, workdir?,
+ //                             regions?, setup?, readonlyData?, escalate?, force?}
+ //   GET  /ci/<runId>          JSON summary
+-//   GET  /ci/<runId>/html     results page (?t=<RUN_TOKEN> works instead of the header)
+-//   POST /ci/golden/<name>    {vm}: copy that VM's data disk to R2 as golden <name> (store.ts exportGolden)
++//   GET  /ci/<runId>/html     results page (?v=<view key> works instead of the header: see viewKey)
++//   POST /ci/golden/<name>    {vm, replace?}: copy that VM's data disk to R2 as golden <name> (golden.ts exportGolden)
+ //   POST /ci/<runId>/cancel
+-// All need `Authorization: Bearer <RUN_TOKEN>`.
++//   POST /ci/drain            {on: true|false}: before a deploy, stop handing out jobs and make every
++//                             job-API job checkpoint and wait; GET /ci/drain says when it is safe
++//                             (no /run/ job and no job-API hop still running). Then deploy, then {on: false}.
++// All need `Authorization: Bearer <RUN_TOKEN>`. RUN_TOKEN is never accepted in the query string (it
++// would land in request logs, browser history and Referer headers); the start reply's `html` link carries
++// a key that only reads that one run.
+ //
+ // Each shard VM (`ci-<pool>-<k>`) first gets the golden disk (importGolden from R2), then runs
+ // jobs. A job runs as one vm.exec on a freshly booted kernel (VM.selftest, the /run/ path), or,
+@@ -19,8 +24,9 @@
+ // error, guest stall), retried up to 2 more times before it is final.
+ import { DurableObject } from "cloudflare:workers";
+ 
+-interface JobSpec { name: string; cmd: string; memoryMiB?: number; mode?: "run" | "job"; timeoutSec?: number; maxHops?: number }
+-export interface RunSpec { repo: string; sha: string; golden: string; shards: number; jobs: JobSpec[]; pool?: string; workdir?: string; escalate?: boolean; regions?: string[]; setup?: string; readonlyData?: boolean }
++interface JobSpec { name: string; cmd: string; memoryMiB?: number; mode?: "run" | "job"; timeoutSec?: number; maxHops?: number; budgetMs?: number }
++/** vmPrefix: shard VM names are `<vmPrefix><k>` (default `ci-<pool>-`). */
++export interface RunSpec { repo: string; sha: string; golden: string; shards: number; jobs: JobSpec[]; pool?: string; workdir?: string; escalate?: boolean; regions?: string[]; setup?: string; readonlyData?: boolean; vmPrefix?: string }
+ 
+ /** Infrastructure failures of one job retried before it is reported as infra. */
+ const INFRA_RETRIES = 2;
+@@ -30,6 +36,15 @@
+  * other VM object placed in the same isolate: with 32 shards most such resets hit an innocent job.
+  */
+ const RESET_RETRIES = 8;
++/**
++ * A /run/ job whose object was reset under it by the platform, not by the job: a deploy of the VM
++ * Worker ("Durable Object reset because its code was updated", which also comes once on fresh objects
++ * and isolates) or a lost connection to it. Requeued without counting as an infra failure (/run/ is
++ * replay-safe: index.ts rolls the disk back to where the dead run started), up to RESET_RETRIES.
++ */
++const PLATFORM_RESET = /code was updated|Network connection lost|object to be reset|Durable Object is overloaded/;
++/** A job-API job is polled at most this often (its hop's CPU is charged to every RPC that arrives meanwhile). */
++const POLL_MS = 30_000;
+ /** Guest OOM kill (rc 137): retried with this much more guest memory, up to MEM_MAX (workerd refuses a WebAssembly.Memory over 128 MiB). */
+ const MEM_STEP = 16, MEM_MAX = 128;
+ const TICK_MS = 10_000;
+@@ -40,9 +55,10 @@
+ type VMStub = {
+ 	selftest(cmds: string[], memoryMiB: number, timeoutSec: number, probeMiB: number): Promise<Record<string, unknown>>;
+ 	diskImport(name: string): Promise<Record<string, unknown>>;
+-	diskExport(name: string): Promise<Record<string, unknown>>;
+-	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number }): Promise<{ status: number; body: Record<string, unknown> }>;
++	diskExport(name: string, replace?: boolean): Promise<Record<string, unknown>>;
++	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number; budgetMs?: number }): Promise<{ status: number; body: Record<string, unknown> }>;
+ 	jobStatus(id?: string): Promise<{ status: number; body: Record<string, unknown> }>;
++	jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }>;
+ };
+ type NS = { idFromName(n: string): DurableObjectId; get(id: DurableObjectId, o?: { locationHint?: string }): unknown };
+ interface CIEnv { RUN_TOKEN?: string; VM?: unknown }
+@@ -72,7 +88,7 @@
+ 	}
+ }
+ 
+-type Verdict = { state: "pass" | "fail" | "limit" | "infra" | "busy" | "oom"; rc: number | null; tail: string; note: string };
++type Verdict = { state: "pass" | "fail" | "limit" | "infra" | "busy" | "oom" | "reset"; rc: number | null; tail: string; note: string };
+ 
+ /** What a selftest() reply means for the job. */
+ function classify(r: Record<string, unknown>): Verdict {
+@@ -80,6 +96,7 @@
+ 	if (failed) {
+ 		if (failed.startsWith("busy")) return { state: "busy", rc: null, tail: "", note: failed };
+ 		if (failed.includes("CPU time limit")) return { state: "limit", rc: null, tail: "", note: "300 s CPU limit: " + failed };
++		if (PLATFORM_RESET.test(failed)) return { state: "reset", rc: null, tail: "", note: "platform reset (a deploy, or a fresh object): " + failed.slice(0, 250) };
+ 		return { state: "infra", rc: null, tail: "", note: failed.slice(0, 300) };
+ 	}
+ 	if (r.error) return { state: "infra", rc: null, tail: String(r.console ?? "").slice(-TAIL), note: "kernel: " + String(r.error).slice(0, 300) };
+@@ -109,7 +126,8 @@
+ 		this.#sql.exec(`CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)`);
+ 		this.#sql.exec(`CREATE TABLE IF NOT EXISTS jobs (idx INTEGER PRIMARY KEY, name TEXT, cmd TEXT, mem INTEGER, mode TEXT, timeout INTEGER,
+ 			state TEXT, attempts INTEGER DEFAULT 0, infra INTEGER DEFAULT 0, resets INTEGER DEFAULT 0, shard INTEGER, started INTEGER, finished INTEGER, wall_ms INTEGER,
+-			busy_ms INTEGER DEFAULT 0, rc INTEGER, tail TEXT, note TEXT, history TEXT DEFAULT '[]', jobref TEXT, max_hops INTEGER)`);
++			busy_ms INTEGER DEFAULT 0, rc INTEGER, tail TEXT, note TEXT, history TEXT DEFAULT '[]', jobref TEXT, max_hops INTEGER, budget_ms INTEGER)`);
++		try { this.#sql.exec("ALTER TABLE jobs ADD COLUMN budget_ms INTEGER"); } catch { /* there already */ }
+ 		this.#sql.exec(`CREATE TABLE IF NOT EXISTS shards (idx INTEGER PRIMARY KEY, vm TEXT, state TEXT, job INTEGER, seed_ms INTEGER, seed TEXT,
+ 			tries INTEGER DEFAULT 0, until INTEGER DEFAULT 0, hint TEXT, jobs_run INTEGER DEFAULT 0, busy_ms INTEGER DEFAULT 0, error TEXT)`);
+ 	}
+@@ -126,6 +144,48 @@
+ 	}
+ 	async unlock(runId: string): Promise<void> { if (this.#get("holder") === runId) this.#sql.exec("DELETE FROM kv WHERE k = 'holder'"); }
+ 
++	// ---- drain (used on the object named `ops`): the runs in progress and the drain switch ----
++	async addRun(runId: string): Promise<void> { this.#sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, '1')", `run:${runId}`); }
++	async removeRun(runId: string): Promise<void> { this.#sql.exec("DELETE FROM kv WHERE k = ?", `run:${runId}`); }
++	async isDraining(): Promise<boolean> { return this.#get("drain") === "1"; }
++	async setDrain(on: boolean): Promise<Record<string, unknown>> {
++		if (on) this.#set("drain", "1"); else this.#sql.exec("DELETE FROM kv WHERE k = 'drain'");
++		const runs = this.#sql.exec("SELECT k FROM kv WHERE k LIKE 'run:%'").toArray().map((r) => String(r.k).slice(4));
++		const out: Record<string, unknown>[] = [];
++		for (const id of runs) out.push(await (this.#ciNs().get(this.#ciNs().idFromName(id)) as unknown as CI).drainRun(on));
++		return { draining: on, ...this.#safe(out), runs: out };
++	}
++	async drainStatus(): Promise<Record<string, unknown>> {
++		const runs = this.#sql.exec("SELECT k FROM kv WHERE k LIKE 'run:%'").toArray().map((r) => String(r.k).slice(4));
++		const out: Record<string, unknown>[] = [];
++		for (const id of runs) out.push(await (this.#ciNs().get(this.#ciNs().idFromName(id)) as unknown as CI).drainRun(null));
++		return { draining: this.#get("drain") === "1", ...this.#safe(out), runs: out };
++	}
++	#safe(runs: Record<string, unknown>[]): { safe: boolean; runJobs: number; liveHops: number } {
++		let runJobs = 0, liveHops = 0;
++		for (const r of runs) { runJobs += Number(r.runJobs ?? 0); liveHops += Number(r.liveHops ?? 0); }
++		return { safe: runJobs === 0 && liveHops === 0, runJobs, liveHops };
++	}
++
++	/** On a run's object: pass drain on/off (or null: just look) to its job-API jobs; count what still runs. */
++	async drainRun(on: boolean | null): Promise<Record<string, unknown>> {
++		const id = this.#get("id");
++		if (on === false) await this.#kick();
++		const runJobs = [...this.#sql.exec("SELECT name FROM jobs WHERE state = 'running' AND mode = 'run'").toArray().map((r) => r.name),
++			...this.#sql.exec("SELECT vm FROM shards WHERE state = 'seeding'").toArray().map((r) => `seed ${r.vm}`)];
++		const hops: Record<string, unknown>[] = [];
++		for (const j of this.#sql.exec("SELECT idx, name, shard, jobref FROM jobs WHERE state = 'running' AND mode = 'job'").toArray()) {
++			const vm = this.#sql.exec("SELECT vm FROM shards WHERE idx = ?", j.shard).one().vm as string;
++			const stub = vmStub(this.#ns(), vm, this.#hint(j.shard as number));
++			try {
++				const b = on === null ? (await stub.jobStatus(j.jobref as string)).body : (await stub.jobDrain(on)).body;
++				const live = on === null ? !!(b.hop as { live?: boolean } | null)?.live : !!b.live;
++				hops.push({ name: j.name, vm, live, phase: on === null ? (b.hop as { phase?: string } | null)?.phase ?? null : b.phase });
++			} catch (e) { hops.push({ name: j.name, vm, live: true, error: String((e as Error).message ?? e).slice(0, 120) }); }
++		}
++		return { id, runJobs: runJobs.length, runJobNames: runJobs, liveHops: hops.filter((h) => h.live).length, hops };
++	}
++
+ 	// ---- a run (used on the object named after the run id) ----
+ 	async start(runId: string, spec: RunSpec): Promise<Record<string, unknown>> {
+ 		if (this.#get("id")) return { error: "run exists", id: this.#get("id") };
+@@ -134,17 +194,21 @@
+ 		this.#set("spec", JSON.stringify({ ...spec, jobs: undefined, pool }));
+ 		this.#set("created", Date.now());
+ 		this.#set("state", "running");
+-		spec.jobs.forEach((j, i) => this.#sql.exec("INSERT INTO jobs (idx, name, cmd, mem, mode, timeout, state, max_hops) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)",
+-			i, j.name, j.cmd, j.memoryMiB ?? 96, j.mode ?? "run", j.timeoutSec ?? 420, j.maxHops ?? null));
++		spec.jobs.forEach((j, i) => this.#sql.exec("INSERT INTO jobs (idx, name, cmd, mem, mode, timeout, state, max_hops, budget_ms) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
++			i, j.name, j.cmd, j.memoryMiB ?? 96, j.mode ?? "run", j.timeoutSec ?? 420, j.maxHops ?? null, j.budgetMs ?? null));
+ 		const regions = spec.regions ?? [];
+-		for (let k = 0; k < spec.shards; k++) this.#sql.exec("INSERT INTO shards (idx, vm, state, hint) VALUES (?, ?, 'new', ?)", k, `ci-${pool}-${k}`, regions.length ? regions[k % regions.length]! : null);
++		for (let k = 0; k < spec.shards; k++) this.#sql.exec("INSERT INTO shards (idx, vm, state, hint) VALUES (?, ?, 'new', ?)", k, `${spec.vmPrefix ?? `ci-${pool}-`}${k}`, regions.length ? regions[k % regions.length]! : null);
+ 		await this.ctx.storage.setAlarm(Date.now() + 100);
++		await this.#ops().addRun(runId);
+ 		return { id: runId, jobs: spec.jobs.length, shards: spec.shards };
+ 	}
+ 
+ 	async cancel(): Promise<void> {
+ 		this.#sql.exec("UPDATE jobs SET state = 'cancelled', note = 'run cancelled' WHERE state IN ('queued')");
+ 		this.#set("state", "cancelled");
++		// #tick stops at a run that is not running, so it never released the pool: do it here.
++		const pool = this.#spec().pool, id = this.#get("id");
++		if (pool && id) await (this.#ciNs().get(this.#ciNs().idFromName(`pool-${pool}`)) as unknown as CI).unlock(id);
+ 	}
+ 
+ 	async alarm(): Promise<void> {
+@@ -173,10 +237,11 @@
+ 		}
+ 		if (this.#get("state") !== "running") return;
+ 		if (!this.#get("started")) this.#set("started", now);
++		const draining = await this.#ops().isDraining();
+ 		// Seed new shards.
+ 		// At most SEED_CONCURRENCY imports at once: ~20 at once caused storage resets (long-jobs agent).
+ 		const seeding = this.#sql.exec("SELECT count(*) AS c FROM shards WHERE state = 'seeding'").one().c as number;
+-		for (const s of this.#sql.exec("SELECT idx, vm, tries FROM shards WHERE state = 'new' AND until <= ? ORDER BY idx LIMIT ?", now, Math.max(0, SEED_CONCURRENCY - seeding)).toArray()) {
++		for (const s of this.#sql.exec("SELECT idx, vm, tries FROM shards WHERE state = 'new' AND until <= ? ORDER BY idx LIMIT ?", now, draining ? 0 : Math.max(0, SEED_CONCURRENCY - seeding)).toArray()) {
+ 			if ((s.tries as number) >= 8) { this.#sql.exec("UPDATE shards SET state = 'dead' WHERE idx = ?", s.idx); continue; }
+ 			this.#sql.exec("UPDATE shards SET state = 'seeding', tries = tries + 1 WHERE idx = ?", s.idx);
+ 			this.#track(`seed:${s.idx}`, this.#seed(s.idx as number, s.vm as string, spec.golden));
+@@ -184,12 +249,23 @@
+ 		// Poll job-API jobs.
+ 		for (const j of this.#sql.exec("SELECT idx, shard, jobref FROM jobs WHERE state = 'running' AND mode = 'job'").toArray()) {
+ 			if (!j.jobref && !this.#inflight.has(`start:${j.idx}`)) { this.#requeue(j.idx as number, j.shard as number, "infra", "orchestrator restarted while starting the job"); continue; }
+-			if (j.jobref && !this.#inflight.has(`poll:${j.idx}`)) this.#track(`poll:${j.idx}`, this.#poll(j.idx as number, j.shard as number, j.jobref as string));
++			if (j.jobref && !this.#inflight.has(`poll:${j.idx}`) && now - (this.#lastPoll.get(j.idx as number) ?? 0) >= POLL_MS) {
++				this.#lastPoll.set(j.idx as number, now);
++				this.#track(`poll:${j.idx}`, this.#poll(j.idx as number, j.shard as number, j.jobref as string));
++			}
+ 		}
++		// Draining (before a deploy): hand out nothing; tell each job-API job to checkpoint and wait.
++		if (draining) {
++			for (const j of this.#sql.exec("SELECT idx, shard FROM jobs WHERE state = 'running' AND mode = 'job' AND jobref IS NOT NULL").toArray()) {
++				const vm = this.#sql.exec("SELECT vm FROM shards WHERE idx = ?", j.shard).one().vm as string;
++				try { await vmStub(this.#ns(), vm, this.#hint(j.shard as number)).jobDrain(true); } catch { /* next tick */ }
++			}
++			return;
++		}
+ 		// Hand queued jobs to idle shards, in order.
+ 		const idle = this.#sql.exec("SELECT idx, vm FROM shards WHERE state = 'ready' AND until <= ? ORDER BY idx", now).toArray();
+ 		for (const s of idle) {
+-			const j = this.#sql.exec("SELECT idx, cmd, mem, mode, timeout, max_hops FROM jobs WHERE state = 'queued' ORDER BY idx LIMIT 1").toArray()[0];
++			const j = this.#sql.exec("SELECT idx, cmd, mem, mode, timeout, max_hops, budget_ms FROM jobs WHERE state = 'queued' ORDER BY idx LIMIT 1").toArray()[0];
+ 			if (!j) break;
+ 			this.#sql.exec("UPDATE jobs SET state = 'running', shard = ?, started = COALESCE(started, ?), attempts = attempts + 1 WHERE idx = ?", s.idx, now, j.idx);
+ 			this.#sql.exec("UPDATE shards SET state = 'busy', job = ? WHERE idx = ?", j.idx, s.idx);
+@@ -203,6 +279,7 @@
+ 			if (live === 0) this.#sql.exec("UPDATE jobs SET state = 'infra', note = 'no shard could be seeded' WHERE state = 'queued'");
+ 			this.#set("state", "done");
+ 			this.#set("finished", Date.now());
++			await this.#ops().removeRun(this.#get("id")!);
+ 			const pool = spec.pool;
+ 			if (pool) await (this.#ciNs().get(this.#ciNs().idFromName(`pool-${pool}`)) as unknown as CI).unlock(this.#get("id")!);
+ 		}
+@@ -210,8 +287,17 @@
+ 
+ 	#ciNs(): NS { return (this.ctx as unknown as { exports: { CI: NS } }).exports.CI; }
+ 
++	/** When each job-API job was last polled (POLL_MS). */
++	#lastPoll = new Map<number, number>();
++
++	#ops(): CI { return this.#ciNs().get(this.#ciNs().idFromName("ops")) as unknown as CI; }
++
+ 	#track(key: string, p: Promise<void>): void {
+-		const q = p.catch((e) => console.log(`[ci] ${key}: ${(e as Error).stack ?? e}`)).finally(() => { this.#inflight.delete(key); void this.#kick(); });
++		// A finished job, start or seed hands its shard on at once; a poll does not kick (each poll
++		// finishing used to kick a tick that polled again: several jobStatus RPCs a second per job,
++		// each charged the running hop's CPU).
++		const kick = !key.startsWith("poll:");
++		const q = p.catch((e) => console.log(`[ci] ${key}: ${(e as Error).stack ?? e}`)).finally(() => { this.#inflight.delete(key); if (kick) void this.#kick(); });
+ 		this.#inflight.set(key, q);
+ 		this.ctx.waitUntil(q);
+ 	}
+@@ -266,7 +352,7 @@
+ 			// The VM is still running something (an earlier attempt): not this job's fault.
+ 			this.#sql.exec("UPDATE jobs SET state = 'queued', attempts = attempts - 1 WHERE idx = ?", idx);
+ 			until = Date.now() + 30000;
+-		} else if (v.state === "infra" && v.note.includes("exceeded its memory limit") && (job.resets as number) < RESET_RETRIES) {
++		} else if ((v.state === "reset" || (v.state === "infra" && v.note.includes("exceeded its memory limit"))) && (job.resets as number) < RESET_RETRIES) {
+ 			this.#sql.exec("UPDATE jobs SET state = 'queued', resets = resets + 1, note = ? WHERE idx = ?", v.note, idx);
+ 			until = Date.now() + 3000 + Math.floor(Math.random() * 15000);
+ 		} else if (v.state === "infra" && (job.infra as number) < INFRA_RETRIES) {
+@@ -279,7 +365,7 @@
+ 		} else if (v.state === "oom" && mem + MEM_STEP <= MEM_MAX) {
+ 			this.#sql.exec("UPDATE jobs SET state = 'queued', mem = ?, note = ? WHERE idx = ?", mem + MEM_STEP, v.note, idx);
+ 		} else {
+-			const state = v.state === "oom" ? "limit" : v.state;
++			const state = v.state === "oom" ? "limit" : v.state === "reset" ? "infra" : v.state;
+ 			this.#sql.exec("UPDATE jobs SET state = ?, rc = ?, tail = ?, note = ?, finished = ?, wall_ms = ? WHERE idx = ?",
+ 				state, v.rc, v.tail, v.note, Date.now(), ms, idx);
+ 		}
+@@ -293,7 +379,7 @@
+ 	// ---- job API (save-and-resume across invocations, job.ts; see scratchpad job-api.md) ----
+ 	async #startJob(idx: number, shard: number, vm: string, j: Record<string, unknown>, spec: RunSpec): Promise<void> {
+ 		let r: { status: number; body: Record<string, unknown> };
+-		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}) }); }
++		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}), ...(j.budget_ms ? { budgetMs: j.budget_ms as number } : {}) }); }
+ 		catch (e) { return this.#finish(idx, shard, { state: "infra", rc: null, tail: "", note: `job API: ${(e as Error).message ?? e}` }, 0, j.mem as number); }
+ 		if (r.status === 202 && r.body?.id) {
+ 			this.#sql.exec("UPDATE jobs SET jobref = ?, note = 'job API' WHERE idx = ?", String(r.body.id), idx);
+@@ -373,19 +459,58 @@
+ 	return d === 0;
+ }
+ 
++const GOLDEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
++/** Location hints a shard may ask for. */
++const HINTS = new Set(["wnam", "enam", "sam", "weur", "eeur", "apac", "oc", "afr", "me"]);
++/** Most jobs in one run, and the longest command, setup or name accepted. */
++const MAX_JOBS = 1000, MAX_CMD = 16 << 10;
++
++/** Why a run spec is refused, or "" (it also clamps each job's memory, timeout and hops in place). */
++function checkSpec(spec: RunSpec): string {
++	if (typeof spec.golden !== "string" || !GOLDEN_NAME.test(spec.golden)) return "golden: [A-Za-z0-9._-]{1,64}";
++	if (spec.jobs.length < 1 || spec.jobs.length > MAX_JOBS) return `jobs: 1 to ${MAX_JOBS}`;
++	for (const k of ["repo", "sha", "workdir", "setup"] as const) if (spec[k] !== undefined && (typeof spec[k] !== "string" || spec[k]!.length > MAX_CMD)) return `${k}: a string up to ${MAX_CMD}`;
++	if (spec.vmPrefix !== undefined && !(typeof spec.vmPrefix === "string" && /^[a-z][a-z0-9-]{0,23}$/.test(spec.vmPrefix))) return "vmPrefix: [a-z][a-z0-9-]{0,23}";
++	if (spec.regions !== undefined && !(Array.isArray(spec.regions) && spec.regions.length <= 16 && spec.regions.every((r) => HINTS.has(r)))) return `regions: up to 16 of ${[...HINTS].join(" ")}`;
++	const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
++	for (const j of spec.jobs) {
++		if (j.name.length > 200 || j.cmd.length > MAX_CMD) return `job ${j.name.slice(0, 40)}: name up to 200, cmd up to ${MAX_CMD}`;
++		if (j.mode !== undefined && j.mode !== "run" && j.mode !== "job") return "mode: run or job";
++		// These reach VM.selftest/jobStart over RPC unclamped (only the HTTP /run/ route clamped them).
++		j.memoryMiB = num(j.memoryMiB, 48, MEM_MAX, 96);
++		j.timeoutSec = num(j.timeoutSec, 30, 3600, 420);
++		if (j.maxHops !== undefined) j.maxHops = num(j.maxHops, 1, 50, 50);
++		if (j.budgetMs !== undefined) j.budgetMs = num(j.budgetMs, 5000, 270000, 240000);
++	}
++	return "";
++}
++
++/** The key in a run's html link: HMAC-SHA256(RUN_TOKEN, "view:" + runId), so a leaked link shows one run and never the token. */
++async function viewKey(token: string, runId: string): Promise<string> {
++	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
++	const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`view:${runId}`)));
++	return [...mac.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
++}
++
+ /** The /ci/ routes (index.ts hands every /ci/ request here). */
+ export async function ciFetch(req: Request, env: CIEnv, ctx: ExecutionContext): Promise<Response> {
+ 	const url = new URL(req.url);
+ 	if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+-	const ok = same(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) || same(url.searchParams.get("t") ?? "", env.RUN_TOKEN);
++	const parts = url.pathname.split("/").filter(Boolean); // ["ci", ...]
++	let ok = same(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`);
++	// A run's view key reads that run (GET /ci/<runId>[/html]) and nothing else.
++	const view = url.searchParams.get("v");
++	if (!ok && view && req.method === "GET" && parts[1] && /^r-[a-z0-9-]{1,40}$/.test(parts[1]) && parts.length <= 3 && (parts.length === 2 || parts[2] === "html"))
++		ok = same(view, await viewKey(env.RUN_TOKEN, parts[1]));
+ 	if (!ok) return new Response("unauthorized\n", { status: 401 });
+ 	const ex = { CI: (ctx as unknown as { exports: { CI: NS } }).exports.CI, VM: vmNs(ctx as unknown as { exports?: unknown }, env) };
+ 	const ci = (name: string) => ex.CI.get(ex.CI.idFromName(name)) as unknown as CI;
+-	const parts = url.pathname.split("/").filter(Boolean); // ["ci", ...]
+ 	if (parts[1] === "run" && parts.length === 2 && req.method === "POST") {
+ 		let spec: RunSpec & { force?: boolean };
+ 		try { spec = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 		if (!spec.golden || !Array.isArray(spec.jobs) || !spec.jobs.every((j) => typeof j?.name === "string" && typeof j?.cmd === "string")) return Response.json({ error: "need golden and jobs:[{name, cmd}]" }, { status: 400 });
++		const bad = checkSpec(spec);
++		if (bad) return Response.json({ error: bad }, { status: 400 });
+ 		spec.shards = Math.max(1, Math.min(Number(spec.shards) || 4, 64));
+ 		const pool = spec.pool ?? "p";
+ 		if (!/^[a-z0-9]{1,16}$/.test(pool)) return Response.json({ error: "pool: [a-z0-9]{1,16}" }, { status: 400 });
+@@ -393,13 +518,26 @@
+ 		const holder = await ci(`pool-${pool}`).lock(runId, !!spec.force);
+ 		if (holder) return Response.json({ error: "pool busy", running: holder }, { status: 409 });
+ 		const r = await ci(runId).start(runId, { ...spec, pool });
+-		return Response.json({ ...r, url: `/ci/${runId}`, html: `/ci/${runId}/html` }, { status: 202 });
++		return Response.json({ ...r, url: `/ci/${runId}`, html: `/ci/${runId}/html?v=${await viewKey(env.RUN_TOKEN, runId)}` }, { status: 202 });
+ 	}
++	if (parts[1] === "drain" && parts.length === 2) {
++		const ops = ci("ops");
++		if (req.method === "GET") return Response.json(await ops.drainStatus());
++		if (req.method === "POST") {
++			let b: { on?: boolean };
++			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
++			if (typeof b.on !== "boolean") return Response.json({ error: "on: boolean" }, { status: 400 });
++			return Response.json(await ops.setDrain(b.on));
++		}
++		return new Response("method not allowed\n", { status: 405 });
++	}
+ 	if (parts[1] === "golden" && parts.length === 3 && req.method === "POST") {
+-		let b: { vm?: string };
++		let b: { vm?: string; replace?: boolean };
+ 		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+-		if (!b.vm || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm) || !/^[A-Za-z0-9._-]{1,64}$/.test(parts[2]!)) return Response.json({ error: "need vm and a golden name" }, { status: 400 });
+-		try { return Response.json(await vmStub(ex.VM, b.vm).diskExport(parts[2]!)); }
++		if (!b.vm || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm) || !GOLDEN_NAME.test(parts[2]!)) return Response.json({ error: "need vm and a golden name" }, { status: 400 });
++		// A CI shard's disk has run a pull request's code: it must never become the golden that later runs start from.
++		if (b.vm.startsWith("ci-")) return Response.json({ error: "a CI shard's disk cannot be exported as a golden disk" }, { status: 403 });
++		try { return Response.json(await vmStub(ex.VM, b.vm).diskExport(parts[2]!, !!b.replace)); }
+ 		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
+ 	}
+ 	if (parts[1] && /^r-[a-z0-9-]{1,40}$/.test(parts[1])) {
+@@ -407,7 +545,12 @@
+ 		if (parts[2] === "cancel" && req.method === "POST") { await stub.cancel(); return Response.json({ cancelled: parts[1] }); }
+ 		const s = await stub.summary();
+ 		if (s.error) return Response.json(s, { status: 404 });
+-		if (parts[2] === "html") return new Response(page(s), { headers: { "content-type": "text/html; charset=utf-8" } });
++		if (parts[2] === "html") return new Response(page(s), { headers: {
++			"content-type": "text/html; charset=utf-8",
++			// Job output is the pull request's: no script, no subresources, no framing, no Referer.
++			"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
++			"referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "cache-control": "private, no-store",
++		} });
+ 		if (parts.length === 2) return Response.json(s);
+ 	}
+ 	return new Response("not found\n", { status: 404 });
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/src/golden.ts reliab/cf-worker/src/golden.ts
+--- base-d9a5fa5a/cf-worker/src/golden.ts	2026-11-28 19:09:41
++++ reliab/cf-worker/src/golden.ts	2026-11-29 02:10:45
+@@ -10,7 +10,9 @@
+ /** Rows per storage transaction when importing (each followed by storage.sync()). */
+ const IMPORT_TX = 512;
+ 
+-export interface GoldenManifest { name: string; identity: string; gen: string | null; rows: number; bytes: number; packed: number; chunks: number; at: string; ms: number }
++export interface GoldenManifest { name: string; identity: string; gen: string | null; rows: number; bytes: number; packed: number; chunks: number; at: string; ms: number;
++	/** Where the chunks are (`golden/<name>/<export>/`), so a replacement is atomic: the old manifest keeps naming the old chunks until the new one is written. Absent: `golden/<name>/`. */
++	prefix?: string }
+ 
+ async function gz(data: Uint8Array, mode: "gzip" | "gunzip"): Promise<Uint8Array> {
+ 	const s = new Blob([data]).stream().pipeThrough(mode === "gzip" ? new CompressionStream("gzip") : new DecompressionStream("gzip"));
+@@ -18,8 +20,11 @@
+ }
+ 
+ /** Copy this object's data disk (blk rows and its identity/gen) to R2 as golden `name`. */
+-export async function exportGolden(storage: DurableObjectStorage, bucket: R2Bucket, name: string): Promise<GoldenManifest> {
+-	const t0 = Date.now(), sql = storage.sql, pre = `golden/${name}/`;
++export async function exportGolden(storage: DurableObjectStorage, bucket: R2Bucket, name: string, replace = false): Promise<GoldenManifest> {
++	const t0 = Date.now(), sql = storage.sql;
++	// Goldens are immutable unless the caller says otherwise: a run reading one must not see it change under it.
++	if (!replace && await bucket.head(`golden/${name}/manifest.json`)) throw new Error(`golden ${name} exists (pass replace: true to replace it)`);
++	const pre = `golden/${name}/${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}/`;
+ 	const meta = new Map(sql.exec("SELECT k, v FROM meta").toArray().map((r) => [r.k as string, r.v as string]));
+ 	if (!meta.get("identity")) throw new Error("this object has no data disk");
+ 	let last = -1, chunks = 0, rows = 0, bytes = 0, packed = 0;
+@@ -37,9 +42,9 @@
+ 		chunks++; rows += part.length; bytes += size; packed += z.length;
+ 		last = part[part.length - 1]!.n as number;
+ 	}
+-	const m: GoldenManifest = { name, identity: meta.get("identity")!, gen: meta.get("gen") ?? null, rows, bytes, packed, chunks, at: new Date().toISOString(), ms: 0 };
++	const m: GoldenManifest = { name, identity: meta.get("identity")!, gen: meta.get("gen") ?? null, rows, bytes, packed, chunks, at: new Date().toISOString(), ms: 0, prefix: pre };
+ 	m.ms = Date.now() - t0;
+-	await bucket.put(`${pre}manifest.json`, JSON.stringify(m));
++	await bucket.put(`golden/${name}/manifest.json`, JSON.stringify(m));
+ 	return m;
+ }
+ 
+@@ -53,6 +58,7 @@
+ 	const mo = await bucket.get(`${pre}manifest.json`);
+ 	if (!mo) throw new Error(`no golden ${name}`);
+ 	const m = await mo.json<GoldenManifest>();
++	const base = typeof m.prefix === "string" && m.prefix.startsWith(pre) ? m.prefix : pre;
+ 	sql.exec("CREATE TABLE IF NOT EXISTS blk (n INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+ 	sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+ 	storage.transactionSync(() => {
+@@ -72,7 +78,7 @@
+ 	let fetchMs = 0;
+ 	const fetchChunk = async (i: number): Promise<Uint8Array> => {
+ 		const t = Date.now();
+-		const o = await bucket.get(`${pre}c${i}`);
++		const o = await bucket.get(`${base}c${i}`);
+ 		if (!o) throw new Error(`golden ${name}: chunk ${i} missing`);
+ 		const b = await gz(new Uint8Array(await o.arrayBuffer()), "gunzip");
+ 		fetchMs += Date.now() - t;
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/src/index.ts reliab/cf-worker/src/index.ts
+--- base-d9a5fa5a/cf-worker/src/index.ts	2026-11-28 21:51:37
++++ reliab/cf-worker/src/index.ts	2026-11-29 03:43:38
+@@ -9,9 +9,9 @@
+ import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../../js/core/block.ts";
+ import { bundledBoot } from "../../js/core/kernel.ts";
+ import { decodeKwsparse, gunzipIfNeeded } from "../../js/core/kwsparse.ts";
+-import { SqlStore } from "./store.ts";
++import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen } from "./store.ts";
+ import { coreDevices } from "../../js/core/devices.ts";
+-import { socketsBackend } from "./net.ts";
++import { egressPolicy, socketsBackend } from "./net.ts";
+ import { vclock } from "../../js/core/wasi.ts";
+ import { JobRunner, type JobSpec } from "./job.ts";
+ import { exportGolden, importGolden } from "./golden.ts";
+@@ -19,12 +19,24 @@
+ const RELEASE = "https://mirror.unkernel.dev/github/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+ const MEMORY_MIB = 96;
+ const SCROLLBACK = 64 * 1024;
++/** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
++const EXEC_MAX = 1 << 20;
+ /** Most 4 KiB blocks of the data disk in JS memory (dirty or held by the save in flight) before a write waits for a flush (4 MiB). */
+ const DIRTY_MAX = 1024;
+ /** How long a VM keeps running with no terminal attached before it is stopped. */
+ const IDLE_MS = 5 * 60 * 1000;
+ /** /run/ calls served by this isolate, for the reply. */
+ let isolateRuns = 0;
++/**
++ * Kernels of this isolate whose guest memory has been garbage-collected (a FinalizationRegistry on
++ * each kernel's WebAssembly.Memory): evidence that Kernel.dispose() really lets the memory go.
++ */
++export const kernelsFreed = { n: 0, booted: 0 };
++const freedReg = typeof FinalizationRegistry === "function" ? new FinalizationRegistry<number>(() => { kernelsFreed.n++; }) : undefined;
++export function trackFree(vm: KernelInstance): void {
++	kernelsFreed.booted++;
++	freedReg?.register(vm.kernel.memory, kernelsFreed.booted);
++}
+ /** alpine.erofs for jobs, once per isolate. */
+ let erofs: Promise<{ bytes: Uint8Array; identity: string }> | undefined;
+ 
+@@ -68,6 +80,9 @@
+ }
+ 
+ export class VM extends DurableObject {
++	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
++	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
++
+ 	/** The persistent data disk (ext4 "kwdata"): its blocks live in this object's SQLite storage. */
+ 	async #dataDisk(log: (m: string) => void, { journal = false, onMismatch = "clear" }: { journal?: boolean; onMismatch?: "clear" | "refuse" } = {}): Promise<CowDisk> {
+ 		const gz = bundledBoot(kernelModule as WebAssembly.Module).datadisk;
+@@ -117,7 +132,7 @@
+ 	}
+ 
+ 	#output(bytes: Uint8Array): void {
+-		const copy = bytes.slice();
++		const copy = bytes.length > SCROLLBACK ? bytes.slice(-SCROLLBACK) : bytes.slice();
+ 		this.#scroll.push(copy);
+ 		this.#scrollBytes += copy.length;
+ 		while (this.#scrollBytes > SCROLLBACK && this.#scroll.length > 1) this.#scrollBytes -= this.#scroll.shift()!.length;
+@@ -142,7 +157,7 @@
+ 			jit: false,
+ 			memoryMiB: MEMORY_MIB,
+ 			distro: disk,
+-			net: socketsBackend((m) => console.log(m)),
++			net: socketsBackend((m) => console.log(m), this.#egress()),
+ 			consoleSize: size,
+ 			onOutput: (b) => this.#output(b),
+ 			log: (m) => console.log(m),
+@@ -176,17 +191,44 @@
+ 			return new BaseDisk(new BytesBase(e.bytes, e.identity));
+ 		},
+ 		dataDisk: (log, opts) => this.#dataDisk(log, opts),
++		egress: () => this.#egress(),
+ 		kernels: () => isolateRuns,
+ 		addKernel: () => { isolateRuns++; },
++		onKernel: (vm) => trackFree(vm),
++		kernelsFreed: () => kernelsFreed.n,
++		version: () => (this.env as { VERSION?: { id?: string } }).VERSION?.id,
+ 		runBusy: () => this.#running,
+ 	});
+ 
+-	async jobStart(vm: string, spec: JobSpec): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.start(vm, spec); }
++	async jobStart(vm: string, spec: JobSpec): Promise<{ status: number; body: Record<string, unknown> }> {
++		if (!this.#running && !this.#jobs.running()) await this.#settleRun();
++		return this.#jobs.start(vm, spec);
++	}
++	/** Drain (ci.ts, before a deploy): the running job checkpoints and waits, or goes on (job.ts drain). */
++	async jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.drain(on); }
++
++	/**
++	 * /run/ is replay-safe: its disk writes are journaled (store.ts undo journal) from the generation
++	 * it started at (meta 'runbase'), and the journal is cleared only once the run's writes are all
++	 * durable. A run that died part way (a deploy, a reset) left a journal: put the disk back to where
++	 * it started, so a retry runs on the same disk the first attempt saw.
++	 */
++	async #settleRun(): Promise<number> {
++		const sql = this.ctx.storage.sql;
++		if (journalRows(sql) === 0) { sql.exec("DELETE FROM meta WHERE k = 'runbase'"); return 0; }
++		const base = sql.exec("SELECT v FROM meta WHERE k = 'runbase'").toArray()[0]?.v as string | undefined;
++		if (base === undefined) return 0; // a job's journal (job.ts owns it)
++		const n = await rollbackJournal(this.ctx.storage, base === "none" ? undefined : Number(base));
++		sql.exec("DELETE FROM meta WHERE k = 'runbase'");
++		await this.ctx.storage.sync();
++		console.log(`[run] rolled back ${n} blocks of a run that did not finish`);
++		return n;
++	}
+ 	async jobStatus(id?: string): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.status(id); }
+ 	async jobCancel(id: string): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.cancel(id); }
+ 
+ 	/** CI golden disks (golden.ts, ci.ts): copy this object's data disk to R2, or replace it with one from R2. */
+-	async diskExport(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name)); }
++	async diskExport(name: string, replace = false): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name, replace)); }
+ 	async diskImport(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => importGolden(this.ctx.storage, b, name)); }
+ 	async #golden(f: (b: R2Bucket) => Promise<object>): Promise<Record<string, unknown>> {
+ 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+@@ -210,37 +252,51 @@
+ 			if (Date.now() > this.#runningUntil + 120000) this.ctx.abort("recycle stale run");
+ 			return { failed: "busy: another run is still in progress on this vm" };
+ 		}
++		// Also reached over RPC (ci.ts), where the HTTP route's clamps do not apply.
++		memoryMiB = Number.isFinite(memoryMiB) ? Math.min(128, Math.max(48, memoryMiB)) : MEMORY_MIB;
++		timeoutSec = Number.isFinite(timeoutSec) ? Math.min(3600, Math.max(1, timeoutSec)) : 600;
++		probeMiB = Math.max(0, Math.min(Number(probeMiB) || 0, 256));
+ 		this.#running = true;
+ 		this.#runningUntil = Date.now() + timeoutSec * 1000;
+ 		try { return await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB); } finally { this.#running = false; }
+ 	}
+ 
+ 	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number): Promise<Record<string, unknown>> {
+-		// One run per isolate. A stopped kernel stays parked in its idle wait (kernel.ts stop()), so
+-		// its guest memory is never freed, and the next run in the same isolate hit the memory limit
+-		// on its first disk writes. ctx.abort() keeps the isolate, so exhaust memory on purpose:
+-		// the runtime resets the isolate and the Worker retries the run on a fresh one.
+-		if (isolateRuns > 0) {
+-			const hog: Uint8Array[] = [];
+-			for (;;) hog.push(new Uint8Array(16 << 20).fill(1));
+-		}
++		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
++		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
++		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
++		// purpose, which reset every other object in it: "Durable Object reset because its code was
++		// updated" on neighbours.)
+ 		const t0 = Date.now();
+-		const out: Record<string, unknown> = { at: new Date(t0).toISOString(), memoryMiB, isolateRun: ++isolateRuns, results: [] as unknown[] };
++		const out: Record<string, unknown> = { at: new Date(t0).toISOString(), memoryMiB, isolateRun: ++isolateRuns, kernelsFreed: kernelsFreed.n, results: [] as unknown[] };
+ 		const logs: string[] = [];
+ 		out.logs = logs;
+ 		// The guest console (kernel messages: OOM kills, hung tasks), last 4 KiB, for the reply.
+ 		let con = "";
+ 		const dec = new TextDecoder();
++		let vmRef: KernelInstance | undefined;
++		let unpulse: (() => void) | undefined;
+ 		try {
+ 			const r = await fetch(`${RELEASE}/alpine.erofs`);
+ 			const disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), "selftest"));
+-			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); });
++			out.rolledBackBlocks = await this.#settleRun();
++			{
++				const sql = this.ctx.storage.sql, g = storedGen(sql);
++				sql.exec("DELETE FROM blk_undo");
++				sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('runbase', ?)", g === undefined ? "none" : String(g));
++				await this.ctx.storage.sync();
++			}
++			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true });
+ 			const vm = await createKernelOn(platform, {
+-				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => logs.push(m)),
++				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+ 				disks: [data],
+ 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
+ 				log: (m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); },
+ 			}) as KernelInstance;
++			vmRef = vm;
++			trackFree(vm);
++			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
++			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
+ 			out.bootMs = Date.now() - t0;
+ 			for (const cmd of cmds) {
+ 				const t = Date.now();
+@@ -249,9 +305,9 @@
+ 				// A guest that waits on nothing (a socket that never answers) uses no CPU, so no limit
+ 				// ends it: give up on the command after timeoutSec of wall time.
+ 				const left = deadline - Date.now();
+-				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd]), left) : undefined;
++				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX }), left) : undefined;
+ 				if (!res) {
+-					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"]), 20000);
++					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
+ 					let k: unknown;
+ 					try { const st = vm.stats() as unknown as Record<string, unknown>; const kk = (vm as unknown as { kernel?: { block?: { inflight: number; done: unknown[] }; idleWake?: unknown; result?: unknown; resumers?: Map<unknown, unknown>; input?: unknown[] } }).kernel;
+ 						k = { switches: st.switches, idles: st.idles, yields: st.yields, uptimeMs: st.uptimeMs, blockInflight: kk?.block?.inflight, blockDone: kk?.block?.done.length, idleWaiting: !!kk?.idleWake, block: st.block, immediates: { ...immediates, now: Date.now() }, result: kk?.result ? String(JSON.stringify(kk.result)).slice(0, 300) : null, resumers: kk?.resumers?.size, hostIrqs: (() => { try { const kx = (vm as unknown as { kernel: { irqAddr?: number; dv(): DataView } }).kernel; return kx.irqAddr === undefined ? null : kx.dv().getUint32(kx.irqAddr, true); } catch (e) { return String(e); } })() }; } catch (e) { k = String(e); }
+@@ -265,16 +321,32 @@
+ 			await within(vm.exec("/bin/sync"), 60000);
+ 			out.synced = await vm.sync();
+ 			out.disk = { ...data.stats, memBytes: data.memBytes, store: this.#diskStore?.stats, ...this.#diskStats };
++			// The commands ran but their disk writes are not all durable (a save failed, or the sync
++			// timed out): the run is NOT done. Its reply used to say done with synced:false, and a
++			// caller that did not look lost the writes silently (the golden scripts had to check).
++			if (out.synced !== true || data.stats.saveErrors > 0) {
++				out.notSynced = true;
++				// The journal stays: the next run (or job) on this disk rolls these writes back first.
++				throw new Error(`disk not synced: synced=${out.synced}, saveErrors=${data.stats.saveErrors}; the run's writes to /data may be lost`);
++			}
++			// Every write is durable: this run's result stands, drop its journal.
++			this.ctx.storage.transactionSync(() => {
++				this.ctx.storage.sql.exec("DELETE FROM blk_undo");
++				this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'runbase'");
++			});
++			await this.ctx.storage.sync();
+ 			// Headroom probe (job.probeMiB): with the guest still resident, allocate and touch that much more.
+ 			if (probeMiB > 0) {
+ 				const held: Uint8Array[] = [];
+ 				for (let i = 0; i < probeMiB; i += 4) held.push(new Uint8Array(4 << 20).fill(1));
+ 				out.probeOkMiB = held.length * 4;
+ 			}
+-			vm.stop();
+ 			out.done = true;
+ 		} catch (e) {
+ 			out.error = String((e as Error).stack ?? e).slice(0, 600);
++		} finally {
++			unpulse?.();
++			vmRef?.dispose({ reason: "run finished" });
+ 		}
+ 		out.console = con.slice(-4096);
+ 		out.elapsedMs = Date.now() - t0;
+@@ -333,7 +405,7 @@
+ 		this.#scroll = [];
+ 		this.#scrollBytes = 0;
+ 		this.#bootedAt = 0;
+-		try { await (await vm).stop({ code: 0, reason: "idle" }); } catch { /* boot had failed; nothing to stop */ }
++		try { await (await vm).dispose({ code: 0, reason: "idle" }); } catch { /* boot had failed; nothing to stop */ }
+ 		console.log("[worker] idle: kernel stopped");
+ 	}
+ }
+@@ -404,6 +476,12 @@
+ 				try { spec = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 				if (!Array.isArray(spec?.cmds) || !spec.cmds.length || !spec.cmds.every((c) => typeof c === "string")) return new Response("cmds: non-empty string[]\n", { status: 400 });
+ 				r = await stub.jobStart(jm[1]!, spec);
++			} else if (req.method === "PATCH" && !jm[2]) {
++				// {"drain": true|false}: checkpoint the running job and hold it (before a deploy), or let it go on.
++				let b: { drain?: unknown };
++				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
++				if (typeof b.drain !== "boolean") return new Response("drain: boolean\n", { status: 400 });
++				r = await stub.jobDrain(b.drain);
+ 			} else if (req.method === "GET") r = await stub.jobStatus(jm[2]);
+ 			else if (req.method === "DELETE" && jm[2]) r = await stub.jobCancel(jm[2]);
+ 			else return new Response("method not allowed\n", { status: 405 });
+@@ -415,7 +493,8 @@
+ 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
+ 		}
+ 		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
+-		if (!m) return new Response("not found\n", { status: 404 });
++		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a terminal's.
++		if (!m || m[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
+ 		// The terminal is a shell on the VM: only with ?t=<VM_TOKEN>, and never when the secret is unset.
+ 		if (!env.VM_TOKEN || !sameToken(url.searchParams.get("t") ?? "", env.VM_TOKEN)) return new Response("unauthorized\n", { status: 401 });
+ 		return ns.get(ns.idFromName(m[1]!)).fetch(req);
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/src/job.ts reliab/cf-worker/src/job.ts
+--- base-d9a5fa5a/cf-worker/src/job.ts	2026-11-28 23:15:57
++++ reliab/cf-worker/src/job.ts	2026-11-29 04:07:38
+@@ -16,15 +16,28 @@
+ import type { BaseDisk, CowDisk } from "../../js/core/block.ts";
+ import { createKernelOn, type KernelInstance, type Platform } from "../../js/core/instance.ts";
+ import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../../js/core/snapshot.ts";
+-import { vclock, yieldGate } from "../../js/core/wasi.ts";
+-import { journalRows, rollbackJournal, storedGen } from "./store.ts";
+-import { socketsBackend } from "./net.ts";
++import { starve, vclock, yieldGate } from "../../js/core/wasi.ts";
++import { ioPulse, journalRows, rollbackJournal, storedGen } from "./store.ts";
++import { socketsBackend, type EgressPolicy } from "./net.ts";
+ 
+ /** Snapshot rows: under the 2 MB SQLite row limit. */
+ const ROW = 1 << 20;
+ /** Snapshot rows per storage transaction (then storage.sync()). */
+ const ROWS_PER_TX = 8;
+ const MAX_RETRIES = 3;
++/**
++ * Hops that died for a reason that is not the job's (a deploy of this Worker: its version changed
++ * under the hop; or the platform's reset of a fresh object or isolate, "Durable Object reset because
++ * its code was updated", which comes in the first seconds) are replayed without counting toward
++ * MAX_RETRIES, up to this many per job.
++ */
++const MAX_FREE_RESETS = 12;
++/** A hop that died within this much wall time of its start (boot or restore, and the first seconds) is a platform reset (MAX_FREE_RESETS). */
++const EARLY_DEATH_MS = 20000;
++/** An object is settled under a version this long after its first hop under it (no fresh-object reset to come). */
++const SETTLE_MS = 6 * 60 * 1000;
++/** While the CI drains (jobDrain), a job between hops waits this long before it looks again. */
++const DRAIN_WAIT_MS = 30000;
+ /** After a hop died, the next one checkpoints this early (then the full budget again): progress is saved sooner where hops keep dying. */
+ const RETRY_BUDGET_MS = 60000;
+ /** A hop also checkpoints after this much wall time (an alarm invocation may run 15 min). */
+@@ -49,8 +62,15 @@
+ 	/** Kernels started in this isolate so far, and count one more. */
+ 	kernels(): number;
+ 	addKernel(): void;
++	/** A kernel was booted or restored (index.ts trackFree), and how many of this isolate's kernels have been freed. */
++	onKernel?(vm: KernelInstance): void;
++	kernelsFreed?(): number;
++	/** This Worker's version id (version metadata binding), so a hop that died across a deploy is told apart. */
++	version?(): string | undefined;
+ 	/** A /run/ is in progress in this instance. */
+ 	runBusy(): boolean;
++	/** What the guest may reach (net.ts). */
++	egress(): EgressPolicy;
+ }
+ 
+ export interface JobSpec {
+@@ -59,7 +79,7 @@
+ 	crashAtMs?: number; crashHop?: number;
+ }
+ 
+-interface Hop { n: number; kind: string; phase: string; startedAt: number }
++interface Hop { n: number; kind: string; phase: string; startedAt: number; version?: string }
+ interface Job {
+ 	id: string; vm: string; cmds: string[]; memoryMiB: number; budgetMs: number; timeoutSec: number; maxHops: number;
+ 	state: "running" | "done" | "failed" | "lost" | "timeout" | "cancelled";
+@@ -78,6 +98,8 @@
+ 	outTail: string;
+ 	cpuEstMs: number;
+ 	cancel?: boolean;
++	/** Hops that died of a deploy or a platform reset (not counted in retries; MAX_FREE_RESETS). */
++	freeResets?: number;
+ 	crash?: { atMs: number; hop: number; done?: boolean };
+ }
+ 
+@@ -112,6 +134,8 @@
+ 		sql.exec("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, d TEXT NOT NULL, at INTEGER NOT NULL)");
+ 		sql.exec("CREATE TABLE IF NOT EXISTS jobhops (job TEXT NOT NULL, n INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (job, n))");
+ 		sql.exec("CREATE TABLE IF NOT EXISTS jobsnap (slot INTEGER NOT NULL, i INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (slot, i))");
++		// Drain (CI before a deploy): a row of its own, so the hop's writes of the job row never undo it.
++		sql.exec("CREATE TABLE IF NOT EXISTS jobctl (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+ 		return sql;
+ 	}
+ 
+@@ -134,6 +158,21 @@
+ 		this.#sql.exec("INSERT OR REPLACE INTO jobhops (job, n, d) VALUES (?, ?, ?)", j.id, Number(h.n), JSON.stringify(h));
+ 	}
+ 
++	/**
++	 * The platform resets a fresh object, and every object after a deploy, with "Durable Object reset
++	 * because its code was updated", once or twice in its first minutes, mostly during its first long
++	 * event (stress run r-mx1lfscn-tvlh: all 17 hop deaths were this, 30 s to 5 min after the object
++	 * started under the version). jobctl 'seen' = "<version> <ms>": when a hop first ran here under it.
++	 */
++	#settledAt(ver: string, now: number): boolean {
++		const v = this.#sql.exec("SELECT v FROM jobctl WHERE k = 'seen'").toArray()[0]?.v as string | undefined;
++		const [sv, at] = (v ?? "").split(" ");
++		return sv === ver && now - Number(at) >= SETTLE_MS;
++	}
++
++	/** Draining: the running hop checkpoints now and no new hop starts until it is lifted. */
++	#draining(): boolean { return this.#sql.exec("SELECT v FROM jobctl WHERE k = 'drain'").toArray().length > 0; }
++
+ 	/** The running job, if any (a durable state: no kernel need be up between hops). */
+ 	running(): Job | undefined {
+ 		const j = this.#get();
+@@ -151,6 +190,7 @@
+ 		sql.exec("DELETE FROM jobhops WHERE job NOT IN (SELECT id FROM jobs ORDER BY at DESC LIMIT 19)");
+ 		sql.exec("DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY at DESC LIMIT 19)");
+ 		sql.exec("DELETE FROM jobsnap");
++		sql.exec("DELETE FROM jobctl WHERE k = 'drain'"); // a drain left over from before (the CI starts no job while it drains)
+ 		const j: Job = {
+ 			id, vm, cmds: spec.cmds, memoryMiB: clamp(spec.memoryMiB, 48, 128, 96), budgetMs: clamp(spec.budgetMs, 5000, 270000, 240000),
+ 			timeoutSec: clamp(spec.timeoutSec, 60, 86400, 7200), maxHops: clamp(spec.maxHops, 1, 500, 50),
+@@ -175,7 +215,7 @@
+ 		const { cancel: _c, hop, slot: _s, baseGen: _b, ...rest } = j;
+ 		return { status: 200, body: {
+ 			...rest, startedAt: new Date(j.startedAt).toISOString(), finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+-			hopLog, hop: hop ? { ...hop, live: !!a, phase: a?.phase ?? hop.phase, cpuEstMs: a ? this.#cpuEst(a) : undefined, wallMs: Date.now() - hop.startedAt } : null,
++			hopLog, draining: this.#draining(), hop: hop ? { ...hop, live: !!a, phase: a?.phase ?? hop.phase, cpuEstMs: a ? this.#cpuEst(a) : undefined, wallMs: Date.now() - hop.startedAt } : null,
+ 		} };
+ 	}
+ 
+@@ -192,6 +232,21 @@
+ 		return { status: 200, body: { id, state: j.state } };
+ 	}
+ 
++	/**
++	 * Drain (the CI, before a deploy): with `on`, the running hop checkpoints at its next poll (within
++	 * about 5 s, then the snapshot) and no new hop starts; off, the job goes on. `live` says whether a
++	 * hop is still running in this instance (a deploy now would cut it short).
++	 */
++	async drain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }> {
++		if (on) this.#sql.exec("INSERT OR REPLACE INTO jobctl (k, v) VALUES ('drain', '1')");
++		else this.#sql.exec("DELETE FROM jobctl WHERE k = 'drain'");
++		const j = this.running();
++		if (!j) { await this.#d.ctx.storage.sync(); return { status: 200, body: { job: null, drain: on, live: false } }; }
++		if (!on && this.#active?.id !== j.id) await this.#d.ctx.storage.setAlarm(Date.now() + 100);
++		await this.#d.ctx.storage.sync();
++		return { status: 200, body: { job: j.id, drain: on, live: this.#active?.id === j.id, phase: this.#active?.phase ?? null, checkpoints: j.checkpoints } };
++	}
++
+ 	#cpuEst(a: { started: number; idle0: number }): number {
+ 		return Math.max(0, Date.now() - a.started - (vclock.idleNow() - a.idle0));
+ 	}
+@@ -230,9 +285,21 @@
+ 			if (j.hop.phase === "recycle") {
+ 				this.#hopLog(j, { n: j.hop.n, kind: j.hop.kind, end: "recycled", at: j.hop.startedAt, wallMs: now - j.hop.startedAt });
+ 			} else {
+-				j.retries++;
+-				this.#hopLog(j, { n: j.hop.n, kind: j.hop.kind, end: "died", phase: j.hop.phase, at: j.hop.startedAt, wallMs: now - j.hop.startedAt,
+-					note: "the invocation ended before this hop's checkpoint (CPU/memory reset or a deploy); the disk is rolled back to the last checkpoint" });
++				const ver = this.#d.version?.(), wall = now - j.hop.startedAt;
++				const deploy = !!(j.hop.version && ver && j.hop.version !== ver);
++				// The platform resets a fresh object (and every object after a deploy) once, during its
++				// first long event ("Durable Object reset because its code was updated"): a death before
++				// any hop of this object survived SETTLE_MS under this version is that, not the job.
++				const unsettled = !!ver && !this.#settledAt(ver, now);
++				const early = wall < EARLY_DEATH_MS || unsettled;
++				const free = (deploy || early) && (j.freeResets ?? 0) < MAX_FREE_RESETS;
++				if (free) j.freeResets = (j.freeResets ?? 0) + 1;
++				else j.retries++;
++				this.#hopLog(j, { n: j.hop.n, kind: j.hop.kind, end: deploy ? "died-deploy" : early ? "died-early" : "died", phase: j.hop.phase, at: j.hop.startedAt, wallMs: wall, unsettled,
++					versionThen: j.hop.version, versionNow: ver, counted: !free,
++					note: deploy ? "this Worker was deployed while the hop ran; replayed from the last checkpoint, not counted as a failure"
++						: early ? "the invocation was reset in its first seconds, or before this object had survived a long event under this version (the platform's one reset of a fresh object); replayed, not counted"
++						: "the invocation ended before this hop's checkpoint (CPU/memory reset); the disk is rolled back to the last checkpoint" });
+ 			}
+ 			j.hop = null;
+ 			this.#put(j);
+@@ -242,18 +309,17 @@
+ 			}
+ 		}
+ 		if (now > j.startedAt + j.timeoutSec * 1000) { await this.#end(j, "timeout", `wall time limit of ${j.timeoutSec} s`); return true; }
++		if (this.#draining()) {
++			// Draining for a deploy: the job is at a checkpoint (or not started); look again later.
++			await this.#d.ctx.storage.setAlarm(Date.now() + DRAIN_WAIT_MS);
++			return true;
++		}
+ 		if (j.hops >= j.maxHops) { await this.#end(j, "failed", `maxHops (${j.maxHops}) reached`); return true; }
+ 		const n = j.hops;
+ 		const kind = n === 0 ? "start" : j.retries ? "retry" : "resume";
+-		if (this.#d.kernels() > 0) {
+-			// A stopped kernel's memory is never freed (kernel.ts stop()), so a kernel needs a fresh
+-			// isolate: exhaust memory on purpose; the runtime resets the isolate and retries the alarm.
+-			j.hop = { n, kind, phase: "recycle", startedAt: now };
+-			this.#put(j);
+-			await this.#d.ctx.storage.sync();
+-			const hog: Uint8Array[] = [];
+-			for (;;) hog.push(new Uint8Array(16 << 20).fill(1));
+-		}
++		// The isolate may have run kernels before: each was disposed (Kernel.dispose), so its memory
++		// is free. (Hops used to recycle a used isolate by exhausting its memory on purpose, which
++		// reset every other object in it.)
+ 		await this.#hop(j, n, kind);
+ 		return true;
+ 	}
+@@ -266,13 +332,33 @@
+ 		this.#log = [];
+ 		const log = (m: string) => { if (this.#log.length < 60) this.#log.push(m.slice(0, 200)); };
+ 		const budget = j.retries > 0 ? Math.min(j.budgetMs, RETRY_BUDGET_MS) : j.budgetMs;
+-		const hop: Record<string, unknown> = { n, kind, at: t0, budgetMs: budget, isolateKernelsBefore: this.#d.kernels() };
++		const hop: Record<string, unknown> = { n, kind, at: t0, budgetMs: budget, isolateKernelsBefore: this.#d.kernels(), isolateKernelsFreed: this.#d.kernelsFreed?.() };
+ 		j.hops = n + 1;
+-		j.hop = { n, kind, phase: "booting", startedAt: t0 };
++		j.hop = { n, kind, phase: "booting", startedAt: t0, version: this.#d.version?.() };
++		{
++			const ver = j.hop.version, seen = sql.exec("SELECT v FROM jobctl WHERE k = 'seen'").toArray()[0]?.v as string | undefined;
++			if (ver && seen?.split(" ")[0] !== ver) sql.exec("INSERT OR REPLACE INTO jobctl (k, v) VALUES ('seen', ?)", `${ver} ${t0}`);
++		}
+ 		this.#put(j);
+ 		await ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+ 		await ctx.storage.sync();
+ 		let vm: KernelInstance | undefined;
++		// Starvation diagnostics (wasi.ts starve): a host timer every 100 ms counts host turns; the
++		// guest's suspension points report when thousands of them pass without one.
++		const stage = (what: string) => console.log(`[hop] ${j.vm} ${j.id} hop ${n} ${what} t=${Date.now() - t0} turns=${starve.turns}`);
++		starve.onStarve = (x) => {
++			let st: Record<string, unknown> = {};
++			try { st = vm ? vm.stats() as unknown as Record<string, unknown> : {}; } catch {}
++			console.log(`[starve] ${j.vm} ${j.id} hop ${n} phase=${a.phase} t=${Date.now() - t0} since=${x.since} kinds=${JSON.stringify(x.kinds)} gate=${!!yieldGate.pending} yields=${st.yields} idles=${st.idles} block=${JSON.stringify(st.block)?.slice(0, 160)}`);
++		};
++		starve.onReads = (reads, real) => {
++			if (reads % 50000 !== 0) return;
++			let st: Record<string, unknown> = {};
++			try { st = vm ? vm.stats() as unknown as Record<string, unknown> : {}; } catch {}
++			console.log(`[reads] ${j.vm} ${j.id} hop ${n} phase=${a.phase} reads=${reads} turns=${starve.turns} perf=${Math.round(real - performance.timeOrigin % 1)} date=${Date.now() - t0} guest=${Math.round(vclock.last)} kinds=${JSON.stringify(starve.kinds)} gate=${!!yieldGate.pending} yields=${st.yields} idles=${st.idles} switches=${st.switches} block=${JSON.stringify(st.block)?.slice(0, 120)}`);
++		};
++		// Keep workerd's clock moving under a CPU-bound guest (store.ts ioPulse).
++		const unpulse = ioPulse(ctx.storage, { onPulse: (p) => { hop.ioPulses = p; } });
+ 		try {
+ 			// The disk must be the checkpoint's: put back what a hop that died had written.
+ 			const want = j.checkpoints ? j.snapGen : j.baseGen;
+@@ -282,14 +368,16 @@
+ 				hop.genBefore = gen ?? null;
+ 			}
+ 			this.#d.addKernel();
++			stage(`rolled back ${hop.rolledBackBlocks ?? 0}`);
+ 			const tb = Date.now();
+ 			if (!j.checkpoints) {
+ 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear" });
+ 				vm = await createKernelOn(this.#d.platform, {
+-					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log),
++					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
+ 					disks: [data], onOutput: () => {}, log,
+ 				}) as KernelInstance;
+ 				hop.bootMs = Date.now() - tb;
++				stage("booted");
+ 				hop.spawn = await this.#spawn(vm, j);
+ 			} else {
+ 				const slot = j.slot!;
+@@ -298,19 +386,21 @@
+ 				})());
+ 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse" });
+ 				vm = await createKernelOn(this.#d.platform, {
+-					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log),
++					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
+ 					disks: [data], onOutput: () => {}, log,
+ 				}) as KernelInstance;
+ 				hop.restoreMs = Date.now() - tb;
++				stage("restored");
+ 			}
+ 			a.vm = vm;
++			this.#d.onKernel?.(vm);
+ 			a.phase = "running";
+ 			j.hop!.phase = "running";
+ 			this.#put(j);
+ 			const exited = vm.exited.then((r) => r);
+ 			let ended: unknown = null;
+ 			void exited.then((r) => { ended = r; });
+-			let why: "done" | "budget" | "wall" | "timeout" | "cancel" | "exited" = "budget";
++			let why: "done" | "budget" | "wall" | "timeout" | "cancel" | "exited" | "drain" = "budget";
+ 			let lastPoll = 0, lastArm = Date.now(), lastSample = 0, lastTick = Date.now(), lastLog = 0;
+ 			// The clock probe: what Date.now(), performance.now() and the guest's clock reads did.
+ 			const p0 = performance.now(), samples: number[][] = [];
+@@ -339,7 +429,7 @@
+ 				}
+ 				if (Date.now() - lastPoll >= 5000) {
+ 					lastPoll = Date.now();
+-					const r = await within(vm.exec("/bin/sh", ["-c", `cat /data/job/${j.id}/rc 2>/dev/null; echo; tail -c ${TAIL} /data/job/${j.id}/out 2>/dev/null`]), 30000);
++					const r = await within(vm.exec("/bin/sh", ["-c", `cat /data/job/${j.id}/rc 2>/dev/null; echo; tail -c ${TAIL} /data/job/${j.id}/out 2>/dev/null`], { maxBuffer: 1 << 20 }), 30000);
+ 					if (r) {
+ 						const nl = r.stdout.indexOf("\n");
+ 						const rc = r.stdout.slice(0, nl).trim();
+@@ -352,6 +442,7 @@
+ 					}
+ 				}
+ 				if (j.cancel) { why = "cancel"; break; }
++				if (this.#draining()) { why = "drain"; break; }
+ 				if (j.crash && !j.crash.done && j.crash.hop === n && this.#cpuEst(a) >= j.crash.atMs) {
+ 					j.crash.done = true;
+ 					this.#put(j);
+@@ -374,9 +465,9 @@
+ 				a.phase = "finishing";
+ 				await within(vm.exec("/bin/sync"), 60000);
+ 				await vm.sync();
+-				const r = await within(vm.exec("/bin/sh", ["-c", `tail -c ${TAIL} /data/job/${j.id}/out`]), 30000);
++				const r = await within(vm.exec("/bin/sh", ["-c", `tail -c ${TAIL} /data/job/${j.id}/out`], { maxBuffer: 1 << 20 }), 30000);
+ 				if (r) j.outTail = r.stdout;
+-				vm.stop({ code: 0, reason: "job done" });
++				vm.dispose({ code: 0, reason: "job done" });
+ 				Object.assign(hop, { end: "done", rc: j.rc, totalWallS: Math.round((Date.now() - j.startedAt) / 1000) });
+ 				this.#hopLog(j, hop);
+ 				// The disk now holds the job's final state: no rollback.
+@@ -385,7 +476,7 @@
+ 				return;
+ 			}
+ 			if (why === "exited" || why === "cancel" || why === "timeout") {
+-				try { vm.stop({ code: 1, reason: why }); } catch {}
++				try { vm.dispose({ code: 1, reason: why }); } catch {}
+ 				Object.assign(hop, { end: why, exit: ended });
+ 				this.#hopLog(j, hop);
+ 				await this.#end(j, why === "exited" ? "failed" : why === "cancel" ? "cancelled" : "timeout",
+@@ -406,7 +497,7 @@
+ 			hop.end = "error";
+ 			hop.error = String((e as Error).stack ?? e).slice(0, 1200);
+ 			hop.logs = this.#log.slice(-20);
+-			try { vm?.stop({ code: 1, reason: "hop error" }); } catch {}
++			try { vm?.dispose({ code: 1, reason: "hop error" }); } catch {}
+ 			j.retries++;
+ 			j.hop = null;
+ 			this.#put(j);
+@@ -414,6 +505,11 @@
+ 			if (j.retries > MAX_RETRIES) await this.#end(j, "failed", `hop ${n}: ${hop.error}`);
+ 			else { await ctx.storage.setAlarm(Date.now() + 2000); await ctx.storage.sync(); }
+ 		} finally {
++			unpulse();
++			starve.onStarve = null;
++			starve.onReads = null;
++			// Every way out (checkpoint, done, error): free the kernel (its memory) for the next hop in this isolate.
++			try { vm?.dispose({ code: 0, reason: "hop ended" }); } catch {}
+ 			this.#active = null;
+ 		}
+ 	}
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/src/net.ts reliab/cf-worker/src/net.ts
+--- base-d9a5fa5a/cf-worker/src/net.ts	2026-11-28 16:20:21
++++ reliab/cf-worker/src/net.ts	2026-11-29 02:10:45
+@@ -14,20 +14,63 @@
+  */
+ export const GATEWAY = "192.0.2.80";
+ const GATEWAY_HEAD_MAX = 64 * 1024;
+-const GATEWAY_BODY_MAX = 64 << 20;
++/** Request body held in memory (it used to be 64 MiB, and chunked bodies had no cap: 32 MiB took the host to +2.3 GB). */
++const GATEWAY_BODY_MAX = 8 << 20;
++/** TCP connections (gateway included) and DNS lookups in flight per VM. */
++const MAX_CONNS = 64, MAX_LOOKUPS = 16, LOG_MAX = 200;
+ 
+-export function gatewayAllows(host: string): boolean {
+-	return host === "registry.npmjs.org" || host === "api.cloudflare.com" || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/.test(host);
++/**
++ * What the guest may reach. `open` is the old behaviour (any address connect() takes; the gateway's
++ * npm, api.cloudflare.com and *.workers.dev), for trusted operator VMs only. Otherwise `hosts` is the
++ * allowlist for DNS, for raw TCP (only to addresses a lookup of an allowed name returned, on `ports`)
++ * and for the gateway. A name ".x.y" allows every subdomain of x.y.
++ */
++export interface EgressPolicy { open: boolean; hosts: string[]; ports: number[] }
++
++/** For CI jobs that run untrusted code: a checkout, npm and Alpine packages, nothing else. */
++export const STRICT_EGRESS: EgressPolicy = {
++	open: false,
++	hosts: ["registry.npmjs.org", "github.com", "codeload.github.com", "objects.githubusercontent.com", "dl-cdn.alpinelinux.org"],
++	ports: [80, 443],
++};
++
++/** EGRESS env var: unset = STRICT_EGRESS, "open" = unrestricted, else "host,host,.suffix[;port,port]". */
++export function egressPolicy(v: string | undefined): EgressPolicy {
++	if (!v) return STRICT_EGRESS;
++	if (v.trim() === "open") return { open: true, hosts: [], ports: [] };
++	const [h = "", p = ""] = v.split(";");
++	const ports = p.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
++	return { open: false, hosts: h.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean), ports: ports.length ? ports : STRICT_EGRESS.ports };
+ }
+ 
++function hostAllowed(host: string, p: EgressPolicy): boolean {
++	host = host.toLowerCase().replace(/\.$/, "");
++	return p.hosts.some((h) => (h.startsWith(".") ? host.endsWith(h) && host.length > h.length : host === h));
++}
++
++export function gatewayAllows(host: string, p: EgressPolicy = STRICT_EGRESS): boolean {
++	if (p.open) return host === "registry.npmjs.org" || host === "api.cloudflare.com" || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/.test(host);
++	return hostAllowed(host, p);
++}
++
++/** Addresses no guest reaches even under an open policy: private, loopback, link-local (metadata), CGNAT, reserved. */
++export function privateAddress(ip: string): boolean {
++	const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
++	if (!m) return true; // names and IPv6 literals: only via a lookup, which returns dotted quads
++	const [a, b] = [Number(m[1]), Number(m[2])];
++	return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254)
++		|| (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
++}
++
+ const HOP = new Set(["host", "connection", "keep-alive", "proxy-connection", "proxy-authorization", "transfer-encoding", "content-length", "te", "trailer", "upgrade", "expect"]);
+ 
+-function gateway(ev: NetConnectionEvents, log: (m: string) => void): NetConnection {
++function gateway(ev: NetConnectionEvents, log: (m: string) => void, policy: EgressPolicy, onEnd: () => void): NetConnection {
+ 	let closed = false, paused = false, done = false;
+ 	let wake: (() => void) | undefined;
+-	let buf = new Uint8Array(0);
++	// The request so far: `buf` grows by doubling (it used to be copied whole on every segment), never past the cap.
++	let buf = new Uint8Array(4096), len = 0, he = -1, scanned = 0;
+ 	const enc = new TextEncoder();
+-	const finish = (err: Error | null) => { if (closed) return; closed = true; wake?.(); ev.onClose(err); };
++	const finish = (err: Error | null) => { if (closed) return; closed = true; buf = new Uint8Array(0); wake?.(); onEnd(); ev.onClose(err); };
+ 	const send = async (bytes: Uint8Array) => {
+ 		while (paused && !closed) await new Promise<void>((r) => { wake = r; });
+ 		if (!closed) ev.onData(bytes);
+@@ -38,14 +81,22 @@
+ 	};
+ 	/** The whole request once it has arrived: [head lines, body], or undefined for "need more". */
+ 	const parse = (): [string[], Uint8Array] | undefined => {
+-		let he = -1;
+-		for (let i = 0; i + 3 < buf.length; i++) if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) { he = i; break; }
+-		if (he < 0) { if (buf.length > GATEWAY_HEAD_MAX) throw new Error("431"); return undefined; }
++		const data = buf.subarray(0, len);
++		if (he < 0) {
++			for (let i = Math.max(0, scanned - 3); i + 3 < len; i++) if (data[i] === 13 && data[i + 1] === 10 && data[i + 2] === 13 && data[i + 3] === 10) { he = i; break; }
++			scanned = len;
++			if (he < 0) { if (len > GATEWAY_HEAD_MAX) throw new Error("431"); return undefined; }
++		}
++		const buf_ = buf; buf = data; // the code below reads `buf` as the bytes received
++		try { return parseHead(); } finally { buf = buf_; }
++	};
++	const parseHead = (): [string[], Uint8Array] | undefined => {
+ 		const lines = new TextDecoder().decode(buf.subarray(0, he)).split("\r\n");
+ 		const hv = (n: string) => lines.slice(1).find((l) => l.toLowerCase().startsWith(n + ":"))?.slice(n.length + 1).trim();
+ 		let p = he + 4;
+ 		if (/chunked/i.test(hv("transfer-encoding") ?? "")) {
+ 			const parts: Uint8Array[] = [];
++			let body = 0;
+ 			for (;;) {
+ 				let le = -1;
+ 				for (let i = p; i + 1 < buf.length; i++) if (buf[i] === 13 && buf[i + 1] === 10) { le = i; break; }
+@@ -54,13 +105,14 @@
+ 				if (!(n >= 0)) throw new Error("400");
+ 				if (n === 0) { if (buf.length < le + 4) return undefined; break; }
+ 				if (buf.length < le + 2 + n + 2) return undefined;
++				if ((body += n) > GATEWAY_BODY_MAX) throw new Error("413");
+ 				parts.push(buf.subarray(le + 2, le + 2 + n));
+ 				p = le + 2 + n + 2;
+ 			}
+-			const body = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
++			const out = new Uint8Array(body);
+ 			let o = 0;
+-			for (const x of parts) { body.set(x, o); o += x.length; }
+-			return [lines, body];
++			for (const x of parts) { out.set(x, o); o += x.length; }
++			return [lines, out];
+ 		}
+ 		const n = Number(hv("content-length") ?? 0);
+ 		if (!(n >= 0) || n > GATEWAY_BODY_MAX) throw new Error("413");
+@@ -69,7 +121,9 @@
+ 	const handle = async (lines: string[], body: Uint8Array) => {
+ 		const [method = "", target = ""] = lines[0]!.split(" ");
+ 		const m = /^\/https\/([a-z0-9.-]+)(\/.*)?$/.exec(target);
+-		if (!m || !gatewayAllows(m[1]!)) { log(`[gw] refused ${method} ${target.slice(0, 120)}`); return reply(403, "gateway: host not allowed"); }
++		// Under a strict policy the gateway only reads (npm ci, git over HTTPS): no publish, no POSTing data out.
++		if (!policy.open && method !== "GET" && method !== "HEAD") { log(`[gw] refused ${method} ${target.slice(0, 120).split("?")[0]}`); return reply(405, "gateway: only GET and HEAD"); }
++		if (!m || !gatewayAllows(m[1]!, policy)) { log(`[gw] refused ${method} ${target.slice(0, 120).split("?")[0]}`); return reply(403, "gateway: host not allowed"); }
+ 		const headers = new Headers();
+ 		for (const l of lines.slice(1)) {
+ 			const i = l.indexOf(":");
+@@ -84,7 +138,7 @@
+ 		for (const [k, v] of r.headers) {
+ 			if (HOP.has(k) || k === "content-encoding") continue;
+ 			let val = v;
+-			if (k === "location") { const u = /^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(v); if (u && gatewayAllows(u[1]!.toLowerCase())) val = `http://${GATEWAY}/https/${u[1]!.toLowerCase()}${u[2] ?? "/"}`; }
++			if (k === "location") { const u = /^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(v); if (u && gatewayAllows(u[1]!.toLowerCase(), policy)) val = `http://${GATEWAY}/https/${u[1]!.toLowerCase()}${u[2] ?? "/"}`; }
+ 			head += `${k}: ${val}\r\n`;
+ 		}
+ 		// fetch() has already decoded the body, so its length is unknown: the body ends at the close.
+@@ -104,33 +158,57 @@
+ 	return {
+ 		write(data) {
+ 			if (closed || done) return;
+-			const nb = new Uint8Array(buf.length + data.length);
+-			nb.set(buf); nb.set(data, buf.length); buf = nb;
++			if (len + data.length > GATEWAY_HEAD_MAX + GATEWAY_BODY_MAX + 64 * 1024) { done = true; void reply(413, "gateway: request too large"); return; }
++			if (len + data.length > buf.length) {
++				const nb = new Uint8Array(Math.min(GATEWAY_HEAD_MAX + GATEWAY_BODY_MAX + 64 * 1024, Math.max(buf.length * 2, len + data.length)));
++				nb.set(buf.subarray(0, len)); buf = nb;
++			}
++			buf.set(data, len); len += data.length;
+ 			let req: [string[], Uint8Array] | undefined;
+ 			try { req = parse(); } catch (e) { done = true; void reply(Number((e as Error).message) || 400, "gateway: bad request"); return; }
+ 			if (!req) return;
+ 			done = true;
+-			void handle(...req).catch((e) => { log(`[gw] ${e}`); return reply(502, `gateway: ${String(e).slice(0, 200)}`); });
++				void handle(...req).catch((e) => { log(`[gw] ${e}`); return reply(502, "gateway: upstream request failed"); });
+ 		},
+ 		end() { if (!done) { done = true; void reply(400, "gateway: incomplete request"); } },
+-		destroy() { closed = true; wake?.(); },
++		destroy() { if (!closed) onEnd(); closed = true; buf = new Uint8Array(0); wake?.(); },
+ 		pause() { paused = true; },
+ 		resume() { paused = false; const f = wake; wake = undefined; f?.(); },
++		// 0, not `len`: the whole request is needed before fetch(), so a closing window would deadlock any body over
++		// RCVBUF (seen: a 32 MiB upload hung). Memory is bounded by the cap in write() instead.
+ 		get buffered() { return 0; },
+ 	};
+ }
+ 
+-export function socketsBackend(log: (m: string) => void = () => {}): NetBackend {
++const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
++	queueMicrotask(() => ev.onClose(new Error(why)));
++	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
++};
++
++export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS): NetBackend {
++	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
++	let logged = 0;
++	const log = (m: string) => { if (logged < LOG_MAX) log0(m.slice(0, 300)); else if (logged === LOG_MAX) log0("[net] further log lines dropped"); logged++; };
+ 	const open = new Set<{ close(): Promise<void> }>();
++	/** Addresses that lookups of allowed names returned (a strict policy connects only to these). */
++	const resolved = new Set<string>();
++	let conns = 0, lookups = 0;
+ 	return {
+ 		connect({ host, port }, ev) {
+-			if (host === GATEWAY && port === 80) return gateway(ev, log);
++			if (conns >= MAX_CONNS) { log(`[net] refused ${host}:${port}: ${MAX_CONNS} connections open`); return refused(ev, "too many connections"); }
++			if (host === GATEWAY && port === 80) { conns++; let ended = false; return gateway(ev, log, policy, () => { if (!ended) { ended = true; conns--; } }); }
++			if (privateAddress(host) || (!policy.open && (!resolved.has(host) || !policy.ports.includes(port)))) {
++				log(`[net] egress refused ${host}:${port}`);
++				return refused(ev, "egress not allowed");
++			}
++			conns++;
+ 			let closed = false, paused = false, buffered = 0;
+ 			let wake: (() => void) | undefined;
+ 			let s: ReturnType<typeof connect>;
+ 			const fin = (err: Error | null) => {
+ 				if (closed) return;
+ 				closed = true;
++				conns--;
+ 				open.delete(s);
+ 				wake?.();
+ 				try { void s.close().catch(() => {}); } catch { /* never opened */ }
+@@ -139,7 +217,7 @@
+ 			try {
+ 				s = connect({ hostname: host, port }, { allowHalfOpen: true });
+ 			} catch (e) {
+-				queueMicrotask(() => { if (!closed) { closed = true; ev.onClose(e as Error); } });
++				queueMicrotask(() => { if (!closed) { closed = true; conns--; ev.onClose(e as Error); } });
+ 				return { write() {}, end() {}, destroy() { closed = true; }, pause() {}, resume() {}, buffered: 0 };
+ 			}
+ 			open.add(s);
+@@ -167,18 +245,26 @@
+ 					w.write(data.slice()).then(() => { buffered -= n; if (!closed) ev.onDrain(); }, (e) => fin(e as Error));
+ 				},
+ 				end() { if (!closed) void w.close().catch(() => {}); },
+-				destroy() { closed = true; open.delete(s); wake?.(); void s.close().catch(() => {}); },
++				destroy() { if (!closed) conns--; closed = true; open.delete(s); wake?.(); void s.close().catch(() => {}); },
+ 				pause() { paused = true; },
+ 				resume() { paused = false; const f = wake; wake = undefined; f?.(); },
+ 				get buffered() { return buffered; },
+ 			};
+ 		},
+ 		async lookup(name) {
+-			const r = await fetch(`${DOH}?name=${encodeURIComponent(name)}&type=A`, { headers: { accept: "application/dns-json" } });
+-			const j = await r.json() as { Status: number; Answer?: Array<{ type: number; data: string }> };
+-			const addrs = (j.Answer ?? []).filter((a) => a.type === 1).map((a) => a.data);
+-			if (j.Status === 3 || !addrs.length) throw Object.assign(new Error(`ENOTFOUND ${name}`), { code: "ENOTFOUND" });
+-			return addrs;
++			// A strict policy answers only allowed names: any other lookup went to the public DNS
++			// (a way out for data, as <data>.attacker.example, even with TCP closed).
++			if (!policy.open && !hostAllowed(name, policy)) throw Object.assign(new Error(`ENOTFOUND ${name}`), { code: "ENOTFOUND" });
++			if (lookups >= MAX_LOOKUPS) throw new Error("too many lookups in flight");
++			lookups++;
++			try {
++				const r = await fetch(`${DOH}?name=${encodeURIComponent(name)}&type=A`, { headers: { accept: "application/dns-json" } });
++				const j = await r.json() as { Status: number; Answer?: Array<{ type: number; data: string }> };
++				const addrs = (j.Answer ?? []).filter((a) => a.type === 1).map((a) => a.data).filter((a) => !privateAddress(a));
++				if (j.Status === 3 || !addrs.length) throw Object.assign(new Error(`ENOTFOUND ${name}`), { code: "ENOTFOUND" });
++				for (const a of addrs) resolved.add(a);
++				return addrs;
++			} finally { lookups--; }
+ 		},
+ 		close() {
+ 			for (const s of open) void s.close().catch(() => {});
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/cf-worker/src/store.ts reliab/cf-worker/src/store.ts
+--- base-d9a5fa5a/cf-worker/src/store.ts	2026-11-28 20:18:20
++++ reliab/cf-worker/src/store.ts	2026-11-29 03:43:18
+@@ -10,10 +10,39 @@
+ // back exactly as it was at the last checkpoint after a hop that died before
+ // its next one.
+ import type { OverlayStore, StoreIndex } from "../../js/core/block.ts";
+-import { yieldGate } from "../../js/core/wasi.ts";
++import { starve, yieldGate } from "../../js/core/wasi.ts";
+ 
+ /** Most rows (4 KiB blocks) in one storage transaction. */
+ const SAVE_CHUNK = 256;
++
++/**
++ * Keep workerd's clock and timers moving under a CPU-bound guest. workerd's clock (Date.now,
++ * performance.now, and so every setTimeout) advances only while the isolate waits on real I/O; a
++ * guest that computes and yields only to timers (setTimeout 0/1) froze it for minutes: the host's
++ * 1 s timer never fired, a hop's CPU estimate (Date.now-based) read 24 s at the 300 s CPU limit
++ * (exceededCpu, alarm wall 304-326 s), and storage confirmations starved ("storage operation
++ * exceeded timeout"). Guest clock reads keep happening, so every `reads` of them (about 2 s of guest
++ * CPU at 5000) with no host timer turn since the last pulse, write one small row and hold the
++ * guest at its next yield until it is durable (wasi.ts yieldGate): a real storage round trip, after
++ * which the clock is right again and due timers run. Returns the uninstall function.
++ */
++export function ioPulse(storage: DurableObjectStorage, { reads = 5000, onPulse }: { reads?: number; onPulse?: (n: number) => void } = {}): () => void {
++	let lastTurns = -1, pulses = 0, turnsOn = true;
++	const turn = () => { if (!turnsOn) return; starve.turns++; setTimeout(turn, 100); };
++	setTimeout(turn, 100);
++	starve.readsEvery = reads;
++	const prev = starve.onReads;
++	starve.onReads = (n, real) => {
++		prev?.(n, real);
++		if (starve.turns !== lastTurns) { lastTurns = starve.turns; return; }
++		pulses++;
++		storage.sql.exec("CREATE TABLE IF NOT EXISTS pulse (k INTEGER PRIMARY KEY, n INTEGER NOT NULL)");
++		storage.sql.exec("INSERT OR REPLACE INTO pulse (k, n) VALUES (0, ?)", n);
++		yieldGate.hold(storage.sync());
++		onPulse?.(pulses);
++	};
++	return () => { turnsOn = false; starve.onReads = prev ?? null; starve.readsEvery = 50000; };
++}
+ 
+ export function ensureDiskTables(sql: SqlStorage): void {
+ 	sql.exec("CREATE TABLE IF NOT EXISTS blk (n INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/js/core/block.ts reliab/js/core/block.ts
+--- base-d9a5fa5a/js/core/block.ts	2026-11-28 10:14:24
++++ reliab/js/core/block.ts	2026-11-29 04:09:45
+@@ -51,7 +51,9 @@
+ 
+ const OP_READ = 0, OP_WRITE = 1, OP_FLUSH = 2, OP_DISCARD = 3, OP_WRITE_ZEROES = 4;
+ export const F_RO = 1, F_FLUSH = 2, F_DISCARD = 4, F_WRITE_ZEROES = 8;
+-const EIO = 5, EROFS = 30, ENODEV = 19, EOPNOTSUPP = 95;
++const EIO = 5, EROFS = 30, ENODEV = 19, EOPNOTSUPP = 95, EINVAL = 22;
++/** Most bytes and segments in one guest READ or WRITE (Linux sends at most max_sectors_kb, 1 MiB by default). */
++const MAX_REQ_BYTES = 16 << 20, MAX_SEGS = 4096;
+ const MAX_DEVS = 16;
+ 
+ // struct kwblk_req (packed): dev u32 @0, op u32 @4, sector u64 @8, bytes u64 @16,
+@@ -204,16 +206,26 @@
+ 		const nseg = dv.getUint32(p + 24, true);
+ 		const d = this.disks[dev];
+ 		if (!d) return -ENODEV;
++		// Only fields an op uses are checked: a FLUSH leaves the sector unset (off*512 is not a safe
++		// integer), and DISCARD/WRITE_ZEROES may cover far more than one transfer (bounded by the size check).
++		if (op !== OP_FLUSH && (!Number.isSafeInteger(off) || !Number.isSafeInteger(bytes))) return -EINVAL;
++		if ((op === OP_READ || op === OP_WRITE) && (bytes > MAX_REQ_BYTES || nseg > MAX_SEGS)) return -EINVAL;
+ 		if (op !== OP_FLUSH && off + bytes > d.size) return -EIO;
+ 
+ 		const views: Uint8Array[] = [];
+ 		if (op === OP_READ || op === OP_WRITE) {
+ 			const u8 = this.k.u8();
++			// The transfer is the segments, so they must add up to the `bytes` checked above and lie in
++			// guest memory (a {0, 2^48} segment with bytes 0 copied all of memory past the disk's end).
++			let sum = 0;
+ 			for (let i = 0; i < nseg; i++) {
+ 				const a = Number(dv.getBigUint64(p + REQ_SEGS + 16 * i, true));
+ 				const l = Number(dv.getBigUint64(p + REQ_SEGS + 16 * i + 8, true));
++				if (l > bytes || a + l > u8.length) return -EINVAL;
++				sum += l;
+ 				views.push(u8.subarray(a, a + l));
+ 			}
++			if (sum !== bytes) return -EINVAL;
+ 		}
+ 
+ 		let r: unknown;
+@@ -259,6 +271,7 @@
+ 			return -EIO;
+ 		}).then((status) => {
+ 			this.inflight--;
++			if (this.k.disposed) return; // the kernel and its memory are gone (Kernel.dispose)
+ 			this.k.dv().setInt32(p + REQ_STATUS, status, true);
+ 			this.done.push(BigInt(p));
+ 			this.raise();
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/js/core/instance.ts reliab/js/core/instance.ts
+--- base-d9a5fa5a/js/core/instance.ts	2026-11-28 10:14:24
++++ reliab/js/core/instance.ts	2026-11-29 01:54:53
+@@ -866,6 +866,18 @@
+ 		return this.exited;
+ 	}
+ 
++	/**
++	 * Stop the kernel if it still runs, then free it (Kernel.dispose): its
++	 * suspended stacks unwind and it lets go of the guest's memory, so a host
++	 * that boots one kernel after another in the same process (a Durable
++	 * Object isolate) does not keep every old kernel's RAM. Resolves with the
++	 * exit, as stop() does. Nothing may be asked of the instance afterwards.
++	 */
++	dispose(res: { code?: number; reason?: string } = {}): Promise<ExitResult> {
++		this.kernel.dispose(res);
++		return this.exited;
++	}
++
+ 	stats(): InstanceStats {
+ 		const k = this.kernel;
+ 		return {
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/js/core/kernel.ts reliab/js/core/kernel.ts
+--- base-d9a5fa5a/js/core/kernel.ts	2026-11-28 19:06:06
++++ reliab/js/core/kernel.ts	2026-11-29 02:10:45
+@@ -45,7 +45,7 @@
+ import { VirtioHost } from "./virtio.ts";
+ import { VirtioGpu, type GpuBackend } from "./virtio-gpu.ts";
+ import { VsockDevice } from "./vsock.ts";
+-import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, never, stackDropped } from "./wasi.ts";
++import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, stackDropped } from "./wasi.ts";
+ import { errorText } from "./output.ts";
+ 
+ const IRQ_CONSOLE = 1;
+@@ -484,6 +484,8 @@
+ 
+ 	/** Queue an Ethernet frame for the guest's kwnet device. */
+ 	receiveFrame(frame: Uint8Array): void {
++		// A guest that never drains its rx queue grew it without bound: drop (TCP retransmits).
++		if (this.netRx.length >= 4096) return;
+ 		this.netRx.push(frame);
+ 		this.setIrqBits(1 << IRQ_NET);
+ 		this.wake();
+@@ -714,6 +716,7 @@
+ 			},
+ 			wasm_driver_net_send(buf: bigint, len: bigint): bigint {
+ 				const p = Number(buf);
++				if (len > 65550n) return -22n; // one Ethernet frame (with GSO off); a guest len copied all of memory
+ 				k.opts.net?.send(k.u8().slice(p, p + Number(len)));
+ 				return len;
+ 			},
+@@ -760,6 +763,64 @@
+ 		this.wake(); // an idle wait sees the exit and stays parked
+ 	}
+ 
++	/** Rejects of the promises that park suspended stacks of an ended kernel (park()), for dispose(). */
++	#parked = new Set<(e: unknown) => void>();
++	/** dispose() was called: the kernel's stacks are unwound and its memory let go. */
++	disposed = false;
++
++	/**
++	 * Park a JSPI-suspended stack of an ended kernel for good: a promise that
++	 * never settles, unless dispose() unwinds it (then it rejects with
++	 * STACK_DROPPED, which runs no kernel code). After dispose(), a stack that
++	 * reaches a suspension point unwinds at once.
++	 */
++	park(): Promise<never> {
++		if (this.disposed) return stackDropped();
++		return new Promise<never>((_, reject) => { this.#parked.add(reject); });
++	}
++
++	/** park() for a suspension whose promise is already made: its reject. */
++	parkWith(reject: (e: unknown) => void): void {
++		if (this.disposed) reject(STACK_DROPPED);
++		else this.#parked.add(reject);
++	}
++
++	/**
++	 * Stop the kernel (if it runs) and free it: every suspended stack (the
++	 * running task's, each parked task's, a held snapshot point's) unwinds
++	 * with STACK_DROPPED, no kernel code runs again, and the kernel lets go of
++	 * its memory, instance and disks, so a host that drops its references gets
++	 * the guest's RAM back at the next garbage collection instead of keeping
++	 * it for the life of the isolate (a stopped kernel used to stay parked,
++	 * with its memory, for good). Safe to call more than once. Nothing may be
++	 * asked of the kernel afterwards (exited still settles as before).
++	 */
++	dispose(res: Partial<ExitResult> = {}): void {
++		if (!this.result) this.stop({ reason: "disposed", ...res });
++		if (this.disposed) return;
++		this.disposed = true;
++		// An idle wait in progress sees the exit and parks itself (parkWith), unwound below.
++		this.wake();
++		for (const reject of this.#parked) reject(STACK_DROPPED);
++		this.#parked.clear();
++		for (const task of [...this.resumers.keys()]) dropStack(this.resumers, task);
++		this.input = [];
++		this.netRx = [];
++		for (const c of this.secondaries) c.terminate();
++		this.secondaries = [];
++		// The guest's RAM: anything still reachable (a late timer, a host's
++		// reference) sees an empty memory from here on, not the old one.
++		const pages = 0;
++		this.memory = this.memory64
++			? new WebAssembly.Memory({ initial: BigInt(pages), maximum: BigInt(pages), address: "i64" } as unknown as WebAssembly.MemoryDescriptor)
++			: new WebAssembly.Memory({ initial: pages, maximum: pages });
++		this.exports = undefined;
++		this.jit.attach({}); // its table and exported functions hold the instance, and so the memory
++		this.retFromFork = (() => Promise.reject(STACK_DROPPED)) as Kernel["retFromFork"];
++		if (this.wasi) { this.wasi.buf = null; this.wasi.dvCache = null; this.wasi.u8Cache = null; this.wasi.fds.clear(); }
++		this.block.done = [];
++	}
++
+ 	/** Feed console input (bytes or string). */
+ 	sendInput(data: Uint8Array | string): void {
+ 		const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+@@ -1037,7 +1098,7 @@
+ 		this.heldDurable = null;
+ 		this.stop({ reason: "stopped after a snapshot" });
+ 		w.resolve(snap);
+-		return never();
++		return this.park();
+ 	}
+ 
+ 	/**
+@@ -1091,7 +1152,7 @@
+ 			// (JSPI) Park prev, run next. Resolves with the task that later
+ 			// switches back to prev.
+ 			wasm_switch_to: new WebAssembly.Suspending((prev: bigint, next: bigint, isNew: unknown, prevDead: unknown) => {
+-				if (k.result) return never(); // exited or stopped: park for good
++				if (k.result) return k.park(); // exited or stopped: park for good
+ 				k.stats.switches++;
+ 				const parked = prevDead
+ 					? stackDropped()
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/js/core/net.ts reliab/js/core/net.ts
+--- base-d9a5fa5a/js/core/net.ts	2026-11-28 10:14:24
++++ reliab/js/core/net.ts	2026-11-29 02:10:45
+@@ -306,6 +306,7 @@
+ 			const room = seqDiff(this.sndWl, this.sndNxt);
+ 			if (unsent <= 0 || room <= 0) break;
+ 			const n = Math.min(unsent, room, this.mss);
++			if (n <= 0) break;
+ 			this.send(ACK | PSH, this.sndNxt, n);
+ 			this.sndNxt = seqAdd(this.sndNxt, n);
+ 			sent = true;
+@@ -613,7 +614,8 @@
+ 		const proto = f[23];
+ 		const src = dv.getUint32(26), dst = dv.getUint32(30);
+ 		const l4 = 14 + ihl;
+-		const end = Math.min(f.length, total ? 14 + total : f.length);
++		if (total < ihl || ihl < 20) return; // a total length of 0 used to mean "the whole frame"
++		const end = Math.min(f.length, 14 + total);
+ 		if (end < l4) return;
+ 		this.guestMac = f.slice(6, 12);
+ 		if (proto === PROTO_TCP) this.tcpInput(f, dv, src, dst, l4, end);
+@@ -886,7 +888,8 @@
+ 				const kind = f[i];
+ 				if (kind === 0) break;
+ 				if (kind === 1) { i++; continue; }
+-				if (kind === 2) seg.mss = dv.getUint16(i + 2);
++				// A guest MSS of 0 made flush() send empty segments forever (host CPU and memory): clamp it.
++				if (kind === 2 && i + 4 <= l4 + hl) seg.mss = Math.max(64, Math.min(dv.getUint16(i + 2), 65495));
+ 				if (kind === 3) seg.wscale = Math.min(f[i + 2]!, 14);
+ 				i += Math.max(2, f[i + 1]!);
+ 			}
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/js/core/vsock.ts reliab/js/core/vsock.ts
+--- base-d9a5fa5a/js/core/vsock.ts	2026-11-28 10:14:24
++++ reliab/js/core/vsock.ts	2026-11-29 04:09:45
+@@ -260,6 +260,8 @@
+ 				}
+ 				const n = len >>> 0;
+ 				const u8 = new Uint8Array(this.#memory().buffer);
++				// A guest length of 2^32-1 allocated 4 GiB on the host.
++				if (n > (64 << 10) + 4096 || (n && Number(data) + n > u8.length) || Number(hdr) + VSOCK_HEADER_SIZE > u8.length) return -22;
+ 				const pkt = new Uint8Array(VSOCK_HEADER_SIZE + n);
+ 				pkt.set(u8.subarray(Number(hdr), Number(hdr) + VSOCK_HEADER_SIZE));
+ 				if (n) pkt.set(u8.subarray(Number(data), Number(data) + n), VSOCK_HEADER_SIZE);
+diff --color -ruN -x node_modules -x *.wasm base-d9a5fa5a/js/core/wasi.ts reliab/js/core/wasi.ts
+--- base-d9a5fa5a/js/core/wasi.ts	2026-11-28 23:15:57
++++ reliab/js/core/wasi.ts	2026-11-29 03:43:18
+@@ -145,6 +145,7 @@
+ 	const v = vclock;
+ 	const real = performance.now();
+ 	v.reads++;
++	if (starve.onReads && v.reads % starve.readsEvery === 0) starve.onReads(v.reads, real);
+ 	if (real !== v.lastReal) {
+ 		v.realMoves++;
+ 		v.lastReal = real;
+@@ -225,6 +226,34 @@
+ 	},
+ };
+ 
++/**
++ * Diagnostics for a host that suspects the guest starves its event loop: `turns` is bumped by the
++ * host's own timer; each guest suspension point counts by kind, and after `every` of them with no
++ * new host turn, onStarve() is called with the counts (once per `every`).
++ */
++type StarveKind = "yield" | "yieldGated" | "pollReady" | "pollPoller" | "idleTimer" | "idleWake";
++export const starve: {
++	turns: number; seen: number; since: number; every: number; kinds: Record<StarveKind, number>;
++	onStarve: null | ((s: { since: number; kinds: Record<string, number> }) => void); note(kind: StarveKind): void;
++	/**
++	 * Every `readsEvery` guest clock reads (guestNowMs), with performance.now(): the one thing that
++	 * keeps happening while workerd's clock stands still (it moves only while the isolate waits on I/O,
++	 * so a CPU-bound guest that yields only to timers freezes it: Date.now, performance.now, and with
++	 * them every host timer). A host uses it to start real I/O (store.ts ioPulse).
++	 */
++	onReads?: null | ((reads: number, real: number) => void);
++	readsEvery: number;
++} = {
++	turns: 0, seen: 0, since: 0, every: 20000, readsEvery: 50000,
++	kinds: { yield: 0, yieldGated: 0, pollReady: 0, pollPoller: 0, idleTimer: 0, idleWake: 0 },
++	onStarve: null,
++	note(kind: StarveKind): void {
++		this.kinds[kind]++;
++		if (this.turns !== this.seen) { this.seen = this.turns; this.since = 0; return; }
++		if (++this.since % this.every === 0) this.onStarve?.({ since: this.since, kinds: { ...this.kinds } });
++	},
++};
++
+ export function yieldToEventLoop(): Promise<void> {
+ 	const g = yieldGate.pending;
+ 	if (g) {
+@@ -353,6 +382,7 @@
+ 	iovecs(iovs: number, n: number): Array<[number, number]> {
+ 		const dv = this.dv();
+ 		const out: Array<[number, number]> = [];
++		if (n > 1024) throw new RangeError(`iovec count ${n}`); // IOV_MAX; a guest 2^31 grew a host array to 1 GiB
+ 		for (let i = 0; i < n; i++) out.push([dv.getUint32(iovs + 8 * i, true), dv.getUint32(iovs + 8 * i + 4, true)]);
+ 		return out;
+ 	}
+@@ -387,6 +417,7 @@
+ 	subscriptions(inp: number, n: number): Subscription[] {
+ 		const dv = this.dv();
+ 		const subs: Subscription[] = [];
++		if (n > 4096) throw new RangeError(`poll_oneoff: ${n} subscriptions`);
+ 		for (let i = 0; i < n; i++) {
+ 			const b = inp + 48 * i;
+ 			const sub: Subscription = { userdata: dv.getBigUint64(b, true), tag: dv.getUint8(b + 8) };
+@@ -515,7 +546,7 @@
+ 				for (const [p, len] of w.iovecs(iovs, n)) {
+ 					if (!len) continue;
+ 					if (f.type === "stdout") k.consoleWrite(u8, p, len);
+-					else w.stderr = (w.stderr + decoder.decode(u8.slice(p, p + len))).slice(-4096);
++					else w.stderr = (w.stderr + decoder.decode(u8.subarray(Math.max(p, p + len - 4096), p + len))).slice(-4096);
+ 					total += len;
+ 				}
+ 				w.dv().setUint32(nwritten, total, true);
+@@ -583,6 +614,7 @@
+ 				if (!d) return ERRNO.BADF;
+ 				if (d.type !== "dir") return ERRNO.NOTDIR;
+ 				if (oflags & (OFLAGS_CREAT | OFLAGS_TRUNC)) return ERRNO.ROFS;
++				if (pathLen > 4096) return ERRNO.INVAL;
+ 				const name = decoder.decode(w.u8().slice(path, path + pathLen)).replace(/^(\.?\/)+/, "");
+ 				const data = d.files.get(name);
+ 				if (!data) return ERRNO.NOENT;
+@@ -598,16 +630,18 @@
+ 			// (console input, a network frame, a block completion: Kernel.wake)
+ 			// ends the wait early, possibly with no event at all.
+ 			poll_oneoff: new WebAssembly.Suspending((inp: number, out: number, nsubs: number, nevents: number) => {
+-				if (k.result) return never();
++				if (k.result) return k.park();
+ 				if (!nsubs) return ERRNO.INVAL;
+ 				const subs = w.subscriptions(inp, nsubs);
+ 				const now = w.ready(subs);
+ 				if (now.length) {
++					starve.note("pollReady");
+ 					w.writeEvents(out, nevents, now);
+ 					return ERRNO.SUCCESS;
+ 				}
+ 				// Events that arrived through a poller: handled, so do not wait (maybe no event at all, as after a wake).
+ 				if (k.poller?.idle()) {
++					starve.note("pollPoller");
+ 					w.writeEvents(out, nevents, w.ready(subs));
+ 					return ERRNO.SUCCESS;
+ 				}
+@@ -615,23 +649,24 @@
+ 				let wait = Infinity;
+ 				for (const s of subs)
+ 					if (s.tag === EVENTTYPE_CLOCK) wait = Math.min(wait, Number(s.deadline! - w.clockNs(s.clock!)) / 1e6);
+-				return new Promise<number>((resolve) => {
++				return new Promise<number>((resolve, reject) => {
+ 					let timer: ReturnType<typeof setTimeout> | null = null;
+ 					let settled = false;
+-					const done = () => {
++					const done = (byTimer?: unknown) => {
+ 						if (settled) return;
+ 						settled = true;
++						starve.note(byTimer === true ? "idleTimer" : "idleWake");
+ 						if (timer !== null) clearTimeout(timer);
+ 						k.idleWake = null;
+ 						vclock.leaveIdle();
+ 						k.poller?.awake();
+-						if (k.result) return; // stopped while idle: stay parked
++						if (k.result) return k.parkWith(reject); // stopped while idle: stay parked (dispose() unwinds it)
+ 						w.writeEvents(out, nevents, w.ready(subs));
+ 						resolve(ERRNO.SUCCESS);
+ 					};
+ 					k.idleWake = done;
+ 					vclock.enterIdle();
+-					if (wait !== Infinity) timer = setTimeout(done, Math.max(0, wait));
++					if (wait !== Infinity) timer = setTimeout(() => done(true), Math.max(0, wait));
+ 					if (wait >= 1 && wait < SHORT_WAIT_MS) shortWait(done, wait);
+ 					// SMP: an IPI from another CPU (a change of wasm_host_irqs).
+ 					k.watchIrqWord(done, wait === Infinity ? 60000 : Math.max(0, wait));
+@@ -639,14 +674,15 @@
+ 			}),
+ 			// (JSPI) Let the event loop run while user code is busy.
+ 			sched_yield: new WebAssembly.Suspending(() => {
+-				if (k.result) return never();
++				if (k.result) return k.park();
+ 				k.stats.yields++;
+-				return yieldToEventLoop().then(() => (k.result ? never() : ERRNO.SUCCESS));
++				starve.note(yieldGate.pending ? "yieldGated" : "yield");
++				return yieldToEventLoop().then(() => (k.result ? k.park() : ERRNO.SUCCESS));
+ 			}),
+ 			// (JSPI) Parks the kernel forever: nothing may run after it.
+ 			proc_exit: new WebAssembly.Suspending((code: number) => {
+ 				w.exit(code);
+-				return never();
++				return k.park();
+ 			}),
+ 		};
+ 	}

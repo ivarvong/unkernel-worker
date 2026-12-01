@@ -1,0 +1,18 @@
+dev server on 127.0.0.1:52896 after 3 s (state in $S/unkernel-e2e.IOc9Xy, removed at exit)
+PASS  auth              0.1s  page 200, 4x401, health {"ok":true}
+PASS  run+sync          1.4s  uname ok, synced:true saves 8, boot 876 ms
+PASS  net               3.5s  apk add jq ok (2659 ms); example.com http rc=1 https rc=1
+PASS  node             19.0s  apk nodejs: 2 (18108 ms)
+PASS  reset             4.6s  simulated reset on save 2 -> replays 1, rc 0, synced:true, saves 27
+PASS  clock            55.0s  96 MiB: guest 15.4 s / wall 15.4 s = 1.00; 64 MiB: guest 16.5 s / wall 16.5 s = 1.00; 64 MiB swap: guest 17.7 s / wall 17.7 s = 1.00
+PASS  swap/run         26.6s  swapfile on, HOG_OK 128MB pswpout 66528 zswpout 11050 (24520 ms); 64 MiB, isolate bd788f43 ["run:5a2e2dcc:96","run:abfb745a:64"]
+PASS  job              32.5s  rc 0, counted 120000, 6 hops, 5 restores
+PASS  swap/job         37.5s  swapfile on, HOG_OK 128MB pswpout 70642 zswpout 12785, 4 restores, one swap entry after
+PASS  http              3.7s  401 without token, GET 200 (first, with boot: 689 ms), POST echo 200 (17 ms), prefix stripped + X-Forwarded-* ok, no token in the guest, view-key cookie 200
+PASS  isolate          12.7s  isolate bd788f43: 1 kernel(s), 96 MiB after admission; evicted ["web:deafb864:96","web:45905535:96"]; run got 96 MiB; cross-object pulses 5
+PASS  terminal          0.9s  echo hi -> hi; swapfile on
+PASS  ci                0.0s  p-mx2d8s08-62bj pass {"pass":3} in 171 s from its start; 3 logs; page 200 with key, 401 without
+PASS  prof              1.1s  158 samples, svg + folded (139 lines), 4x401, view-key cookie 200, other vm 401, not running 404
+PASS  total           198.8s  0 failed
+e2e: PASS in 201 s
+rc=0

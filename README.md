@@ -234,6 +234,9 @@ These are dated experiments with their scripts and raw output. They are records,
   the `REDIS_*` vars, the `connect` handler for its TCP trigger, the one-time terminal sign-in link at
   `/terminal/code`).
 - **git repack in the guest**: [docs/repack/README.md](docs/repack/README.md).
+- **2026-11-28/29 workstreams** (wasm-native processes, guest Node on the host, kprof, kotel, kfault, kwaf, chunks,
+  memtier, PHP as wasm and the reviews): diffs, patches and results in [experiments/](experiments/README.md), with
+  which of them have since landed on `main`.
 
 ### Local hillclimb (CI-shaped benches)
 

@@ -1,0 +1,39 @@
+  0        6ms        704119 | env | grep -i node; echo PATH=$PATH
+      PATH=/run/kw/bin:/home/user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/kw/bin
+  0      794ms     127289719 | /usr/bin/node -e 0
+      
+  0      694ms     126963667 | /usr/bin/node -e 0
+      
+  0      694ms     127628673 | /usr/bin/node -e 0
+      
+  0      699ms     127251063 | /usr/bin/node -e 0
+      
+  0      677ms     123548129 | /usr/bin/node -e 0
+      
+  0     7356ms    1399378457 | cd /data/nb && /usr/bin/node micro.mjs 1
+      {"json":1084.95,"json_chk":1325380,"regex":1557.9,"regex_chk":3460805,"loop":776,"loop_chk":-584273876,"string":726.85,"string_chk":2177800,"objmap":1730,"objmap_chk":266669332,"total":5875.7}
+  0     7801ms    1423311356 | cd /data/nb && /usr/bin/node micro.mjs 1
+      {"json":1071.65,"json_chk":1325380,"regex":1676.1,"regex_chk":3460805,"loop":734,"loop_chk":-584273876,"string":796.05,"string_chk":2177800,"objmap":2110.95,"objmap_chk":266669332,"total":6388.75}
+  0     8052ms    1503361371 | cd /data/nb && /usr/bin/node micro.mjs 1
+      {"json":1052.95,"json_chk":1325380,"regex":1521.9,"regex_chk":3460805,"loop":1186.05,"loop_chk":-584273876,"string":752,"string_chk":2177800,"objmap":2077,"objmap_chk":266669332,"total":6589.9}
+  0    11202ms    1346973588 | cd /data/nb && /usr/bin/node httpbench.mjs http 200 18181
+      {"mode":"http","n":200,"startMs":3722.1,"totalMs":3897.6,"rps":51.3,"p50":12.05,"p90":33.45,"p99":115.95,"first":526.55,"bytes":155490}
+  0    11339ms    1357239529 | cd /data/nb && /usr/bin/node httpbench.mjs http 200 18181
+      {"mode":"http","n":200,"startMs":3751.9,"totalMs":3880.7,"rps":51.5,"p50":11.95,"p90":31.95,"p99":97.95,"first":522.6,"bytes":155490}
+  0    14821ms    1690380227 | cd /data/nb/ex && EXPRESS_PATH=/data/nb/ex/node_modules/express/index.js /usr/bin/node /da
+      {"mode":"express","n":200,"startMs":6389,"totalMs":4781.3,"rps":41.8,"p50":15.95,"p90":35.95,"p99":130.95,"first":602.25,"bytes":155490}
+  0    14648ms    1679714904 | cd /data/nb/ex && EXPRESS_PATH=/data/nb/ex/node_modules/express/index.js /usr/bin/node /da
+      {"mode":"express","n":200,"startMs":6281,"totalMs":4767.4,"rps":42,"p50":15.95,"p90":37.95,"p99":120.95,"first":611.4,"bytes":155490}
+  0    55847ms    5786548241 | cd /data/nb/ex && rm -rf node_modules package-lock.json /data/nb/npmc && /usr/bin/node /us
+      65
+  0    35130ms    3663405604 | cd /data/nb/ex && rm -rf node_modules package-lock.json && /usr/bin/node /usr/lib/node_mod
+      65
+  0    47087ms    5830161517 | cd /data/nb/tsproj && rm -rf dist && /usr/bin/node node_modules/typescript/bin/tsc -p . &&
+      14
+  0    43204ms    5332921091 | cd /data/nb/tsproj && rm -rf dist && /usr/bin/node node_modules/typescript/bin/tsc -p . &&
+      14
+  0    24667ms    3711411841 | cd /data/nb/mpl && /usr/bin/node test/rc-svg.test.ts | tail -1
+      rc-svg: svg.fonttype none writes one <text> per string, as matplotlib does
+  0    24513ms    3744101528 | cd /data/nb/mpl && /usr/bin/node test/rc-svg.test.ts | tail -1
+      rc-svg: svg.fonttype none writes one <text> per string, as matplotlib does
+total 311832 ms boot 1257

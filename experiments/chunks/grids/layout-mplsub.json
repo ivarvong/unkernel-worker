@@ -1,0 +1,47 @@
+{
+ "name": "layout-mplsub",
+ "workload": "mpl",
+ "golden": "mpl-8befb5c-v3s",
+ "instances": [
+  1,
+  2,
+  3,
+  4
+ ],
+ "jobs": "issue14|check:typecheck|png-mem|test:examples|glyphcache|png-palette|test:annotate|test:conic|compare\\[0:|check:lint|test:title",
+ "points": [
+  {
+   "id": "log",
+   "disk": {
+    "layout": "log"
+   }
+  },
+  {
+   "id": "c64",
+   "disk": {
+    "layout": "c64"
+   }
+  },
+  {
+   "id": "c256",
+   "disk": {
+    "layout": "c256"
+   }
+  },
+  {
+   "id": "c1024",
+   "disk": {
+    "layout": "c1024"
+   }
+  },
+  {
+   "id": "log4",
+   "disk": {
+    "layout": "log4"
+   }
+  }
+ ],
+ "passes": [
+  "cold"
+ ]
+}

@@ -1,0 +1,253 @@
+--- a/cf-worker/src/index.ts	2026-11-29 15:33:20
++++ b/cf-worker/src/index.ts	2026-11-29 15:47:15
+@@ -17,7 +17,7 @@
+ import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./golden.ts";
+ import { enableSwap, swapMiB } from "./swap.ts";
+ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+-import { profQuery, profResponse, profRun } from "./kprof.ts";
++import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+ import type { TelDecoder } from "../../js/core/kwtel-report.ts";
+ 
+ const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+@@ -411,7 +411,10 @@
+ 		if (!bucket) return { ...t.stats, error: "no GOLDEN bucket" };
+ 		const base = `kprof/${key.replace(/[^A-Za-z0-9_.-]/g, "_")}`;
+ 		const name = `${base}.kwtel.gz`;
+-		const gz = await new Response(new Blob(t.log as BlobPart[]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
++		// A stream of the chunks (a Blob is capped at 128 MiB).
++		let ci = 0;
++		const raw = new ReadableStream<Uint8Array>({ pull(c) { if (ci < t.log.length) c.enqueue(t.log[ci++]!); else c.close(); } });
++		const gz = await new Response(raw.pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+ 		await bucket.put(name, gz);
+ 		const out: Record<string, unknown> = { ...t.stats, object: name, gzBytes: gz.byteLength };
+ 		const d = (vm as unknown as { kernel?: { telemetry?: { decoder: TelDecoder } | null } }).kernel?.telemetry?.decoder;
+@@ -420,6 +423,7 @@
+ 				const p = await profRun(vm, d, key);
+ 				await bucket.put(`${base}.svg`, p.svg);
+ 				await bucket.put(`${base}.folded`, p.folded);
++				await bucket.put(`${base}.syms.json`, symsJson(d));
+ 				out.flame = { ...p.meta, svg: `${base}.svg`, folded: `${base}.folded` };
+ 			} catch (e) { out.flameError = String((e as Error).stack ?? e).slice(0, 400); }
+ 		}
+--- a/cf-worker/src/kprof.ts	2026-11-29 15:06:28
++++ b/cf-worker/src/kprof.ts	2026-11-29 15:47:09
+@@ -92,6 +92,16 @@
+ 	return new Response(flameSvg(f.lines, title, sub), { headers: { "content-type": "image/svg+xml" } });
+ }
+ 
++/** The symbol tables read so far for the decoder's files, as JSON (offline tools: tools-kp/spans.ts). */
++export function symsJson(d: TelDecoder): string {
++	const out: Record<string, unknown> = {};
++	for (const p of d.files) {
++		const e = elfCache.get(p) as (ElfSyms & { starts?: Float64Array }) | null | undefined;
++		if (e) out[p] = { loads: e.loads, addrs: e.addrs, names: e.names, sizes: e.sizes, starts: e.starts ? Array.from(e.starts) : undefined };
++	}
++	return JSON.stringify(out);
++}
++
+ /** /run/ with telemetry: folded stacks and SVG of the whole run, while its kernel is still up. */
+ export async function profRun(vm: KernelInstance, d: TelDecoder, title: string): Promise<{ folded: string; svg: string; meta: Record<string, unknown> }> {
+ 	const f = await profFold(vm, d, {});
+--- a/js/core/cpu.ts	2026-11-28 10:14:24
++++ b/js/core/cpu.ts	2026-11-29 16:03:06
+@@ -274,6 +274,8 @@
+ 		wasm_init_flag: (): bigint => BigInt(init.initFlag),
+ 		wasm_cpu_count: (): number => init.cpus,
+ 		wasm_cpu_start: (): number => -38, // ENOSYS: only CPU 0 starts CPUs
++		// Forced telemetry's record times (kwtel.c): this CPU's monotonic clock, as clock_time_get.
++		wasm_tel_clock: (): bigint => BigInt(Math.round((performance.timeOrigin + performance.now() - (clock ? clock[0]! : init.epochMs)) * 1e6)),
+ 		...jit.imports(),
+ 		// A task started on a fresh stack on another CPU: its old one here never runs again.
+ 		wasm_stack_drop(task: bigint): void {
+--- a/js/core/kernel.ts	2026-11-29 15:06:28
++++ b/js/core/kernel.ts	2026-11-29 16:02:52
+@@ -46,7 +46,7 @@
+ import { VirtioHost } from "./virtio.ts";
+ import { VirtioGpu, type GpuBackend } from "./virtio-gpu.ts";
+ import { VsockDevice } from "./vsock.ts";
+-import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, stackDropped } from "./wasi.ts";
++import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, guestPeekMs, stackDropped } from "./wasi.ts";
+ import { errorText } from "./output.ts";
+ 
+ const IRQ_CONSOLE = 1;
+@@ -1140,6 +1140,8 @@
+ 				k.u8()[Number(buf) + n] = 0;
+ 			},
+ 			wasm_driver_console_size: (): number => k.consoleSize,
++			// Forced telemetry's record times (kwtel.c, telemetry.ts): the guest clock, not moved by the read.
++			wasm_tel_clock: (): bigint => BigInt(Math.round((guestPeekMs() + k.wasi.monoOffset) * 1e6)),
+ 			// SMP (CONFIG_SMP kernels import these).
+ 			wasm_init_flag(): bigint {
+ 				const flag = k.exports?.__wasm_init_memory_flag;
+--- a/js/core/wasi.ts	2026-11-29 04:38:07
++++ b/js/core/wasi.ts	2026-11-29 16:02:46
+@@ -156,6 +156,17 @@
+ 	return (v.last = t);
+ }
+ 
++/**
++ * The guest's monotonic clock as it stands (ms, before monoOffset), for the
++ * kernel's telemetry (telemetry.ts): not a read, so it neither counts as
++ * one nor moves the clock (minStepMs) as guestNowMs() does.
++ */
++export function guestPeekMs(): number {
++	const v = vclock;
++	const real = performance.now();
++	return v.minStepMs > 0 ? Math.max(v.last, real) : real;
++}
++
+ export function nowNs(): bigint {
+ 	return BigInt(Math.round(performance.now() * 1e6));
+ }
+--- a/src/a64/branch.zig	2026-11-28 10:14:24
++++ b/src/a64/branch.zig	2026-11-29 15:47:09
+@@ -14,6 +14,7 @@
+ //! SB, DSB nXS, and every system register or SYS operation not listed in
+ //! `sysreg` and `sysOp`.
+ 
++const tel = @import("tel.zig");
+ const c = @import("common.zig");
+ const core = @import("../cpu/core.zig");
+ 
+@@ -30,7 +31,10 @@
+ 
+ fn branchImm(s: c.St, inst: u32) c.Exit {
+     const off = c.sextN(@as(u64, c.bits(inst, 25, 0)) << 2, 28);
+-    if (c.bit(inst, 31)) s.r.x[30] = s.r.pc +% 4; // BL
++    if (c.bit(inst, 31)) {
++        s.r.x[30] = s.r.pc +% 4; // BL
++        if (s.m.priv.a64.tel_on != 0) tel.push(s.m, s.r.x[30], s.r.sp);
++    }
+     return c.jump(s, s.r.pc +% off);
+ }
+ 
+@@ -63,6 +67,13 @@
+         2 => {}, // RET
+         else => return c.ill(s, inst),
+     }
++    // Forced telemetry (tel.zig): the reference loop also runs calls and
++    // returns (a single-stepped block tail, a ptrace step).
++    if (s.m.priv.a64.tel_on != 0) switch (c.bits(inst, 24, 21)) {
++        1 => tel.push(s.m, s.r.x[30], s.r.sp),
++        2 => tel.pop(s.m, target, s.r.sp),
++        else => {},
++    };
+     return c.jump(s, target);
+ }
+ 
+--- a/src/a64/run.zig	2026-11-29 15:06:28
++++ b/src/a64/run.zig	2026-11-29 15:47:09
+@@ -167,9 +167,11 @@
+ fn kw_tel_enable(cpu: *Cpu, on: u32) callconv(.c) u32 {
+     return tel.enable(cpu, on != 0);
+ }
+-/// The shadow call stack (struct kw_tel_cs) of the task the next kw_run runs, or 0.
++/// The shadow call stack (struct kw_tel_cs) of the task the next kw_run runs, or 0;
++/// bit 0 set: that run's budget ends at a sample (tel_soft).
+ fn kw_tel_stack(cpu: *Cpu, cs: u64) callconv(.c) void {
+-    cpu.priv.a64.tel_cs = cs;
++    cpu.priv.a64.tel_cs = cs & ~@as(u64, 1);
++    cpu.priv.a64.tel_soft = @intCast(cs & 1);
+ }
+ /// Word by word through volatile pointers (a struct copy would call memmove).
+ fn kw_debug_stats(cpu: *Cpu, out: *kwemu.Stats) callconv(.c) void {
+--- a/src/a64/state.zig	2026-11-29 15:06:28
++++ b/src/a64/state.zig	2026-11-29 15:47:09
+@@ -67,5 +67,7 @@
+     /// and whether the decoder marks call and return ops.
+     tel_cs: u64 = 0,
+     tel_on: u32 = 0,
+-    _tel_pad: u32 = 0,
++    /// This kw_run's budget ends at a telemetry sample: stop at the start
++    /// of the block it ends in (tier.run) instead of single-stepping into it.
++    tel_soft: u32 = 0,
+ };
+--- a/src/a64/tel.zig	2026-11-29 15:06:28
++++ b/src/a64/tel.zig	2026-11-29 15:47:09
+@@ -40,6 +40,7 @@
+     cap: u32,
+     /// Address of u64[2 * cap]: return address, sp.
+     ents: u64,
++    /// Unused (0).
+     pushes: u64,
+     pops: u64,
+ };
+@@ -65,25 +66,46 @@
+     return d;
+ }
+ 
+-/// BL, BLR (and a followed BL): `ret` is the new x30.
+-pub noinline fn push(cpu: *Cpu, ret: u64, sp: u64) void {
++/// BL, BLR (and a followed BL): `ret` is the new x30. Inline fast path:
++/// the top entry is live (the usual case), so nothing to prune.
++pub inline fn push(cpu: *Cpu, ret: u64, sp: u64) void {
+     const s = cs(cpu) orelse return;
+-    var d = prune(s, sp);
++    const d = s.depth;
++    if (d > 0 and d <= s.cap and ent(s, d - 1)[1] < sp) return pushSlow(s, ret, sp);
+     if (d < s.cap) {
+         const e = ent(s, d);
+         e[0] = ret;
+         e[1] = sp;
+     }
+-    d += 1;
+-    s.depth = d;
+-    s.pushes +%= 1;
++    s.depth = d + 1;
+ }
+ 
+-/// RET to `target`.
+-pub noinline fn pop(cpu: *Cpu, target: u64, sp: u64) void {
++noinline fn pushSlow(s: *Cs, ret: u64, sp: u64) void {
++    const d = prune(s, sp);
++    if (d < s.cap) {
++        const e = ent(s, d);
++        e[0] = ret;
++        e[1] = sp;
++    }
++    s.depth = d + 1;
++}
++
++/// RET to `target`. Inline fast path: the top entry is the one returned to.
++pub inline fn pop(cpu: *Cpu, target: u64, sp: u64) void {
+     const s = cs(cpu) orelse return;
++    const d = s.depth;
++    if (d > 0 and d <= s.cap) {
++        const e = ent(s, d - 1);
++        if (e[0] == target and e[1] >= sp) {
++            s.depth = d - 1;
++            return;
++        }
++    }
++    popSlow(s, target, sp);
++}
++
++noinline fn popSlow(s: *Cs, target: u64, sp: u64) void {
+     var d = prune(s, sp);
+-    s.pops +%= 1;
+     if (d > s.cap) {
+         d -= 1; // an unkept frame: taken on trust
+     } else if (d > 0) {
+--- a/src/a64/tier.zig	2026-11-29 15:06:28
++++ b/src/a64/tier.zig	2026-11-29 15:47:09
+@@ -309,6 +309,10 @@
+             // up again (jitcore.zig, windowClose).
+             if (jit.C.noteExit(cpu, xs, b)) continue;
+         }
++        // Forced telemetry's sample stops (the kernel set tel_soft for
++        // this kw_run): at the start of the block the budget ends in,
++        // not inside it, so the next run enters a block it knows.
++        if (b.ninsn > left and cpu.priv.a64.tel_soft != 0) return stopEvent(cpu, .budget, .budget, 0);
+         if (b.ninsn > left) {
+             // Single-step: the budget ends inside this block.
+             kwemu.count(cpu, "single_steps", 1);
+--- a/test/wasi-node.ts	2026-11-28 10:14:24
++++ b/test/wasi-node.ts	2026-11-29 16:03:06
+@@ -79,6 +79,7 @@
+ 		wasm_dump_stacktrace: () => {},
+ 		wasm_snapshot_point: () => -95, // EOPNOTSUPP; called only after IRQ 8, which this host never raises
+ 		wasm_driver_console_size: () => 0,
++		wasm_tel_clock: () => 0n,
+ 		wasm_driver_block_info: () => -ENODEV,
+ 		wasm_driver_block_submit: () => -ENODEV,
+ 		wasm_driver_block_reap: () => 0n,

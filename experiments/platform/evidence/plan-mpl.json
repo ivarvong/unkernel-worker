@@ -1,0 +1,1256 @@
+{
+ "source": "built-in (mpl)",
+ "cacheKey": "a46d19ee1644",
+ "keyFiles": {
+  "package-lock.json": 40859
+ },
+ "jobs": 123,
+ "viaJobApi": 13,
+ "list": [
+  {
+   "name": "test:issue14",
+   "cmd": "node test/issue14.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 128,
+   "swap": "2048M",
+   "env": {
+    "NODE_OPTIONS": "--max-old-space-size=1100"
+   },
+   "weight": 700,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:libm-equiv",
+   "cmd": "node test/libm-equiv.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:lean-core",
+   "cmd": "node test/lean-core.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:png-mem",
+   "cmd": "node --expose-gc --test test/png-mem.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:png-palette",
+   "cmd": "node test/png-palette.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:glyphcache",
+   "cmd": "node test/glyphcache.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:conic",
+   "cmd": "node test/conic.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:hidpi",
+   "cmd": "node test/hidpi.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:examples",
+   "cmd": "node test/examples.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:annotate",
+   "cmd": "node test/annotate.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 600,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[236:237]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=236 E=237 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 541,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[238:239]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=238 E=239 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 532,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[260:261]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=260 E=261 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 290,
+   "mode": "job",
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[235:236]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=235 E=236 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 261,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[237:238]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=237 E=238 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 253,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[255:256]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=255 E=256 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 217,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[259:260]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=259 E=260 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 207,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[230:231]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=230 E=231 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 203,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[278:287]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=278 E=287 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 201,
+   "timeoutSec": 420
+  },
+  {
+   "name": "check:typecheck",
+   "cmd": "tsc -p .",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 200,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[46:72]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=46 E=72 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 200,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[142:164]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=142 E=164 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 200,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[240:241]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=240 E=241 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 200,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[250:251]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=250 E=251 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 200,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[164:187]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=164 E=187 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 199,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[322:330]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=322 E=330 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 199,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[407:416]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=407 E=416 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 199,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[72:95]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=72 E=95 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 198,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[212:226]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=212 E=226 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 198,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[269:278]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=269 E=278 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 198,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[456:463]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=456 E=463 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 198,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[0:22]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=0 E=22 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 197,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[187:212]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=187 E=212 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 197,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[95:117]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=95 E=117 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 196,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[117:142]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=117 E=142 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 196,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[22:46]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=22 E=46 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 195,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[232:233]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=232 E=233 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 195,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[234:235]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=234 E=235 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 195,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[245:246]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=245 E=246 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 195,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[226:227]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=226 E=227 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 194,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[228:229]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=228 E=229 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 194,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[367:375]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=367 E=375 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 194,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[383:391]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=383 E=391 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 193,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[258:259]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=258 E=259 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 192,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[261:269]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=261 E=269 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 192,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[295:299]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=295 E=299 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 192,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[315:322]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=315 E=322 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 191,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[344:351]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=344 E=351 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 191,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[330:336]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=330 E=336 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 190,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[399:407]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=399 E=407 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 188,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[424:432]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=424 E=432 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 187,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[416:424]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=416 E=424 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 186,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[375:383]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=375 E=383 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 185,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[351:359]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=351 E=359 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 184,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[359:367]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=359 E=367 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 184,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[463:471]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=463 E=471 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 184,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[336:344]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=336 E=344 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 183,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[299:307]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=299 E=307 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 182,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[307:315]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=307 E=315 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 182,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[391:399]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=391 E=399 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 181,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[450:456]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=450 E=456 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 176,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[432:440]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=432 E=440 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 174,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[440:445]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=440 E=445 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 163,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[251:253]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=251 E=253 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 162,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[445:450]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=445 E=450 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 162,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[254:255]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=254 E=255 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 161,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[241:243]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=241 E=243 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 153,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[246:248]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=246 E=248 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 150,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[253:254]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=253 E=254 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 150,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[249:250]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=249 E=250 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 149,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[471:477]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=471 E=477 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 148,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[244:245]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=244 E=245 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 146,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[287:295]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=287 E=295 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 146,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[257:258]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=257 E=258 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 144,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[248:249]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=248 E=249 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 140,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[243:244]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=243 E=244 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 138,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[229:230]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=229 E=230 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 110,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[239:240]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=239 E=240 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 109,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[227:228]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=227 E=228 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 104,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[231:232]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=231 E=232 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 104,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[233:234]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=233 E=234 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 104,
+   "timeoutSec": 420
+  },
+  {
+   "name": "compare[256:257]",
+   "cmd": "mkdir -p test/scratch && sed -e \"s#'\\.\\./#'../../#g\" -e \"s#from '\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts && S=256 E=257 node test/scratch/compare_slice.ts",
+   "source": "slices fixtures/ref/_index.json",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 95,
+   "timeoutSec": 420
+  },
+  {
+   "name": "check:strict",
+   "cmd": "node scripts/check_strict.ts",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "check:lint",
+   "cmd": "oxlint src test tools scripts bench examples --ignore-pattern 'tools/live/lib/**'",
+   "source": "explicit",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:libm",
+   "cmd": "node test/libm.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:fonts",
+   "cmd": "node test/fonts.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:fontcodec",
+   "cmd": "node test/fontcodec.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:png",
+   "cmd": "node test/png.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:view",
+   "cmd": "node test/view.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:fuzz-ticker",
+   "cmd": "node test/fuzz-ticker.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:fuzz-dates",
+   "cmd": "node test/fuzz-dates.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:fuzz-rrule-dates",
+   "cmd": "node test/fuzz-rrule-dates.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:dates-api",
+   "cmd": "node test/dates-api.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:rgba-out",
+   "cmd": "node test/rgba-out.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:trace",
+   "cmd": "node test/trace.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:rc-svg",
+   "cmd": "node test/rc-svg.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:layout-cache",
+   "cmd": "node test/layout-cache.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:tight-measure",
+   "cmd": "node test/tight-measure.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:issue7",
+   "cmd": "node test/issue7.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:grid",
+   "cmd": "node test/grid.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:histogram",
+   "cmd": "node test/histogram.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:boxplot",
+   "cmd": "node test/boxplot.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:pie",
+   "cmd": "node test/pie.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:colorbar",
+   "cmd": "node test/colorbar.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:colorbar-axes",
+   "cmd": "node test/colorbar-axes.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:title",
+   "cmd": "node test/title.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:api-errors",
+   "cmd": "node test/api-errors.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:arrowstyle",
+   "cmd": "node test/arrowstyle.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:linestyle",
+   "cmd": "node test/linestyle.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:plots",
+   "cmd": "node test/plots.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:colormap",
+   "cmd": "node test/colormap.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:pro-styles",
+   "cmd": "node test/pro-styles.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:style",
+   "cmd": "node test/style.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:colormap-rgba",
+   "cmd": "node test/colormap-rgba.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:api-docs",
+   "cmd": "node test/api-docs.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:svg-xml",
+   "cmd": "node test/svg-xml.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:nan-svg",
+   "cmd": "node test/nan-svg.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:decimate",
+   "cmd": "node test/decimate.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:svg-precision",
+   "cmd": "node test/svg-precision.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:svg-geometry",
+   "cmd": "node test/svg-geometry.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:svg-collection",
+   "cmd": "node test/svg-collection.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:invert",
+   "cmd": "node test/invert.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  },
+  {
+   "name": "test:replay-dates",
+   "cmd": "node test/replay-dates.test.ts",
+   "source": "script test:oracle",
+   "memoryMiB": 96,
+   "swap": "512M",
+   "env": {},
+   "weight": 60,
+   "timeoutSec": 420
+  }
+ ]
+}

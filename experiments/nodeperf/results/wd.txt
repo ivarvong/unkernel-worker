@@ -1,0 +1,7 @@
+{"p":"/noop","first":116.5,"median":34.9,"body":"ok"}
+{"p":"/micro?scale=1","first":201.5,"median":156.1,"body":"{\"json\":13,\"json_chk\":1325380,\"regex\":8,\"regex_chk\":3460805,\"loop\":21,\"loop_chk\":-584273876,\"string\":5,\"string_chk\":2177800,\"objmap\":12,\"objmap_chk\":266669332,\""}
+{"p":"/loader/micro?scale=1&id=a","first":184.7,"median":71.2,"body":"<!DOCTYPE html>\n    <html lang=\"en\">\n      <head>\n        <meta charset=\"UTF-8\" />\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\""}
+micro scale 3 233.8
+{"http":0,"rps":20.2,"p50":30.62,"p99":172.83}
+{"http":1,"rps":26.8,"p50":23,"p99":149.07}
+{"http":2,"rps":235.6,"p50":3.64,"p99":19.35}

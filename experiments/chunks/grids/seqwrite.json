@@ -1,0 +1,53 @@
+{
+ "workload": "seqwrite",
+ "golden": "mpl-8befb5c-v3s",
+ "instances": [
+  1,
+  2,
+  3,
+  5
+ ],
+ "params": {
+  "mib": 3000
+ },
+ "seed": 1,
+ "points": [
+  {
+   "id": "c64",
+   "disk": {
+    "layout": "c64"
+   }
+  },
+  {
+   "id": "c256",
+   "disk": {
+    "layout": "c256"
+   }
+  },
+  {
+   "id": "c1024",
+   "disk": {
+    "layout": "c1024"
+   }
+  },
+  {
+   "id": "c4096",
+   "disk": {
+    "layout": "c4096"
+   }
+  },
+  {
+   "id": "log",
+   "disk": {
+    "layout": "log"
+   }
+  },
+  {
+   "id": "log4",
+   "disk": {
+    "layout": "log4"
+   }
+  }
+ ],
+ "name": "seqwrite"
+}

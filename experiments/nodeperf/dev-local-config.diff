@@ -1,0 +1,23 @@
+--- cf-worker/dev-local/cloudflare.config.ts	2026-11-29 14:03:31
++++ m1/w/cloudflare.config.ts	2026-11-29 17:13:16
+@@ -5,10 +5,10 @@
+ 
+ export default {
+ 	worker: {
+-		name: "unkernel-dev",
++		name: "unkernel-np1",
+ 		compatibilityDate: "2026-11-23",
+ 		compatibilityFlags: ["nodejs_compat"],
+-		entrypoint: "../src/dev-entry.ts",
++		entrypoint: "m1/cf-worker/src/dev-entry.ts",
+ 		assets: {},
+ 		limits: { cpuMs: 300000 },
+ 		exports: {
+@@ -18,6 +18,7 @@
+ 		},
+ 		triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
+ 		env: {
++			LOADER: bindings.workerLoader(),
+ 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
+ 			VERSION: bindings.versionMetadata(),
+ 			VM_PREFIX: bindings.text("dev"),

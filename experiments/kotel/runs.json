@@ -1,0 +1,239 @@
+{
+ "kp96a": {
+  "rps": 0.362,
+  "latencyMs": {
+   "mean": 2762.7,
+   "p50": 2702.5,
+   "p95": 5901.3,
+   "p99": 6981.5,
+   "max": 7487.1
+  },
+  "errors": 0,
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2762.8,
+   "php": 2487.6,
+   "mariadb": 231.2,
+   "nginx": 8.5,
+   "client": 11.8,
+   "other": 10.1,
+   "iowait": 33.8,
+   "idle": 2
+  },
+  "mips": 110.5,
+  "telemetry": {
+   "records": 21008132,
+   "bytes": 57985440,
+   "dropped": 0,
+   "maxRingFill": 58496,
+   "samples": 410271
+  },
+  "mode": "kprof-only"
+ },
+ "ot96a": {
+  "kotel": {
+   "requests": 120,
+   "sampled": 120,
+   "keptSlow": 0,
+   "keptError": 0,
+   "unsampled": 0,
+   "spans": 6388,
+   "exportedSpans": 6388,
+   "exportRequests": 99,
+   "exportFailures": 0,
+   "droppedQueueSpans": 0,
+   "droppedRequests": 0,
+   "droppedSpans": 0,
+   "sockets": 0,
+   "openRequests": 0,
+   "queries": 4042
+  },
+  "rps": 0.433,
+  "latencyMs": {
+   "mean": 2309.3,
+   "p50": 2439.4,
+   "p95": 3138.8,
+   "p99": 3547,
+   "max": 3832.8
+  },
+  "errors": 0,
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2309.4,
+   "php": 2092.2,
+   "mariadb": 191.3,
+   "nginx": 6.7,
+   "client": 10.7,
+   "other": 5.6,
+   "iowait": 15.8,
+   "idle": 0.8
+  },
+  "mips": 123.6,
+  "telemetry": {
+   "records": 21093578,
+   "bytes": 73721848,
+   "dropped": 0,
+   "maxRingFill": 68136,
+   "samples": 439770
+  },
+  "mode": "kotel"
+ },
+ "ot96b": {
+  "kotel": {
+   "requests": 120,
+   "sampled": 120,
+   "keptSlow": 0,
+   "keptError": 0,
+   "unsampled": 0,
+   "spans": 6002,
+   "exportedSpans": 6002,
+   "exportRequests": 99,
+   "exportFailures": 0,
+   "droppedQueueSpans": 0,
+   "droppedRequests": 0,
+   "droppedSpans": 0,
+   "sockets": 0,
+   "openRequests": 0,
+   "queries": 4042
+  },
+  "rps": 0.405,
+  "latencyMs": {
+   "mean": 2469,
+   "p50": 2426.8,
+   "p95": 5365.6,
+   "p99": 7143.2,
+   "max": 7826.9
+  },
+  "errors": 0,
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2469.2,
+   "php": 2240.8,
+   "mariadb": 198.7,
+   "nginx": 6.9,
+   "client": 10.2,
+   "other": 6.1,
+   "iowait": 17.9,
+   "idle": 0.7
+  },
+  "mips": 128.8,
+  "telemetry": {
+   "records": 1043426,
+   "bytes": 68447992,
+   "dropped": 0,
+   "maxRingFill": 69112,
+   "samples": 423193
+  },
+  "mode": "kotel"
+ },
+ "kp96b": {
+  "rps": 0.449,
+  "latencyMs": {
+   "mean": 2224.8,
+   "p50": 2421.7,
+   "p95": 3083.5,
+   "p99": 3205.9,
+   "max": 3282
+  },
+  "errors": 0,
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2224.9,
+   "php": 2011.8,
+   "mariadb": 184.8,
+   "nginx": 7.2,
+   "client": 8.7,
+   "other": 6.3,
+   "iowait": 16.3,
+   "idle": 0.7
+  },
+  "mips": 130.7,
+  "telemetry": {
+   "records": 911897,
+   "bytes": 49615128,
+   "dropped": 0,
+   "maxRingFill": 66008,
+   "samples": 371117
+  },
+  "mode": "kprof-only"
+ },
+ "kp96c": {
+  "rps": 0.475,
+  "latencyMs": {
+   "mean": 2103.1,
+   "p50": 2289.4,
+   "p95": 2904.7,
+   "p99": 3017.2,
+   "max": 3144.5
+  },
+  "errors": 0,
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2103.2,
+   "php": 1904.2,
+   "mariadb": 172.4,
+   "nginx": 6.6,
+   "client": 8.6,
+   "other": 6,
+   "iowait": 12.8,
+   "idle": 0.6
+  },
+  "mips": 134.7,
+  "telemetry": {
+   "records": 20913299,
+   "bytes": 52582904,
+   "dropped": 0,
+   "maxRingFill": 75680,
+   "samples": 381733
+  },
+  "mode": "kprof-only"
+ },
+ "ot96c": {
+  "kotel": {
+   "requests": 120,
+   "sampled": 120,
+   "keptSlow": 0,
+   "keptError": 0,
+   "unsampled": 0,
+   "spans": 5770,
+   "exportedSpans": 3545,
+   "exportRequests": 54,
+   "exportFailures": 0,
+   "droppedQueueSpans": 0,
+   "droppedRequests": 0,
+   "droppedSpans": 0,
+   "sockets": 0,
+   "openRequests": 0,
+   "queries": 4042
+  },
+  "rps": 0.452,
+  "latencyMs": {
+   "mean": 2211.1,
+   "p50": 2405.6,
+   "p95": 3086.8,
+   "p99": 3128.9,
+   "max": 3169.1
+  },
+  "errors": 0,
+  "perRequestMs": {
+   "note": "CPU time by process group per measured request (utime+stime), and wall",
+   "wall": 2211.1,
+   "php": 2006,
+   "mariadb": 180.5,
+   "nginx": 6.7,
+   "client": 8.9,
+   "other": 4.9,
+   "iowait": 10.6,
+   "idle": 0.5
+  },
+  "mips": 135.8,
+  "telemetry": {
+   "records": 21018984,
+   "bytes": 69317672,
+   "dropped": 0,
+   "maxRingFill": 87096,
+   "samples": 420843
+  },
+  "mode": "kotel"
+ }
+}

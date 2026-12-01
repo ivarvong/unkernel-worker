@@ -1,0 +1,41 @@
+From c25acdb66452eb38de6442c17d224bd9e2d10c55 Mon Sep 17 00:00:00 2001
+From: Ivar Vong <kernel-wasm@localhost>
+Date: Sun, 29 Nov 2026 02:25:45 +0000
+Subject: [PATCH] wasm: enable swap, zswap and zram in kw_defconfig
+
+A host with little memory for the guest (a Cloudflare Durable Object
+isolate holds about 128 MB in all) can give it less RAM and swap to a
+file on its persistent data disk, with zswap as a compressed cache in
+front, or swap to zram alone. The arch already defines the swap entry
+format (the riscv layout) and keeps accessed and dirty bits in software,
+which reclaim needs.
+
+Compressors are lz4 (zswap through the crypto API, zram through its own
+backend). No new host imports; the lowered kernel grows by 143,643
+bytes (52,281 gzip -9).
+---
+ arch/wasm/configs/kw_defconfig | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+index 89b3be4f2..1aa59c927 100644
+--- a/arch/wasm/configs/kw_defconfig
++++ b/arch/wasm/configs/kw_defconfig
+@@ -39,7 +39,13 @@ CONFIG_USERFAULTFD=y
+ # CONFIG_BPF_SYSCALL is not set
+ # ELF core dumps, their notes from the ptrace regsets (gdb prog core)
+ CONFIG_COREDUMP=y
+-# CONFIG_SWAP is not set
++CONFIG_SWAP=y
++CONFIG_ZSWAP=y
++CONFIG_ZSWAP_COMPRESSOR_DEFAULT_LZ4=y
++CONFIG_CRYPTO_LZ4=y
++CONFIG_ZRAM=y
++CONFIG_ZRAM_BACKEND_LZ4=y
++CONFIG_ZRAM_DEF_COMP_LZ4=y
+ # CONFIG_COMPAT_BRK is not set
+ # CONFIG_MODULES is not set
+ CONFIG_SECCOMP=y
+-- 
+2.43.0
+

@@ -1,0 +1,63 @@
+--- a/js/core/kernel.ts
++++ b/js/core/kernel.ts
+@@ -419,6 +419,8 @@
+ 	profiler: Profiler | null = null;
+ 	/** Forced telemetry (KernelConfig.telemetry), once attached. */
+ 	telemetry: Telemetry | null = null;
++	/** wasm_tel_clock calls (telemetry: a drain every 2048). */
++	telClockCalls = 0;
+ 
+ 	constructor(opts: KernelConfig) {
+ 		this.opts = opts;
+@@ -1141,7 +1143,12 @@
+ 			},
+ 			wasm_driver_console_size: (): number => k.consoleSize,
+ 			// Forced telemetry's record times (kwtel.c, telemetry.ts): the guest clock, not moved by the read.
+-			wasm_tel_clock: (): bigint => BigInt(Math.round((guestPeekMs() + k.wasi.monoOffset) * 1e6)),
++			// Every 2048 records it also drains the ring: the host's 20 ms timer alone can fall behind (a
++			// guest that rarely yields), and the ring then drops records.
++			wasm_tel_clock: (): bigint => {
++				if ((++k.telClockCalls & 2047) === 0) k.telemetry?.drain();
++				return BigInt(Math.round((guestPeekMs() + k.wasi.monoOffset) * 1e6));
++			},
+ 			// SMP (CONFIG_SMP kernels import these).
+ 			wasm_init_flag(): bigint {
+ 				const flag = k.exports?.__wasm_init_memory_flag;
+--- a/js/core/telemetry.ts
++++ b/js/core/telemetry.ts
+@@ -50,6 +50,8 @@
+ 	cut: number;
+ 	drains: number;
+ 	maxRingFill: number;
++	/** SYS records of clock and yield calls left out of the log (LOG_SKIP_SYS). */
++	skippedSys: number;
+ }
+ 
+ // struct kw_tel (asm/kwtel.h)
+@@ -65,6 +67,8 @@
+ const HDR = 16;
+ import { TelDecoder } from "./kwtel-report.ts";
+ const DRAIN_MS = 20;
++/** arm64 syscalls kept out of the log: clock_gettime, gettimeofday, times, sched_yield. */
++const LOG_SKIP_SYS = new Set([113, 169, 153, 124]);
+ 
+ /** The kernel's struct kw_tel, if it has one. */
+ function telAddr(k: TelemetryKernel): number | undefined {
+@@ -96,7 +100,7 @@
+ 		if (this.period && this.period < 1000) this.period = 1000;
+ 		this.maxBytes = Math.max(1 << 20, Number(opts.maxBytes ?? 256 * 1048576));
+ 		this.cur = new Uint8Array(1 << 20);
+-		this.st = { period: this.period, armed: false, records: 0, samples: 0, stacks: 0, bytes: 0, dropped: 0, cut: 0, drains: 0, maxRingFill: 0 };
++		this.st = { period: this.period, armed: false, records: 0, samples: 0, stacks: 0, bytes: 0, dropped: 0, cut: 0, drains: 0, maxRingFill: 0, skippedSys: 0 };
+ 	}
+ 
+ 	/** Before _start: ask the kernel to arm it. False if this kernel has no kwtel. */
+@@ -188,6 +192,8 @@
+ 			this.decoder.feed(dv, p);
+ 			if (type === TEL.SAMPLE) this.st.samples++;
+ 			if (!this.keepLog) { /* decoder only */ }
++			// Clock and yield calls stay out of the log (a guest spinning on clock_gettime makes millions); counted.
++			else if (type === TEL.SYS && LOG_SKIP_SYS.has(dv.getUint32(p + HDR, true))) this.st.skippedSys++;
+ 			else if (type === TEL.SAMPLE) this.#sample(dv, u8, p, len);
+ 			else this.#copy(u8.subarray(p, p + len));
+ 			tail = (tail + len) >>> 0;

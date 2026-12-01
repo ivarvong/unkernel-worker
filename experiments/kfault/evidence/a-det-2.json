@@ -1,0 +1,61 @@
+{
+ "results": [
+  {
+   "cmd": "cd /data/proj && npm install --offline --no-audit --no-fund 2>&1; echo rc=$?",
+   "code": 0,
+   "insns": 2811530525,
+   "ms": 24467,
+   "out": "npm warn tar TAR_ENTRY_ERROR ENOSPC: no space left on device, write\n\nadded 5 packages in 23s\nrc=0\n"
+  }
+ ],
+ "faults": {
+  "events": [
+   {
+    "t": 27129.42125,
+    "icount": 2699015214,
+    "taskInsns": 1111806,
+    "tid": 109,
+    "tgid": 101,
+    "comm": "libuv-worker",
+    "rule": 0,
+    "hit": 150,
+    "kind": "syscall",
+    "action": "errno",
+    "arg": 28,
+    "args": [
+     22,
+     281472716427392,
+     6089,
+     0
+    ],
+    "ret": -28,
+    "name": "enospc-150th-write",
+    "syscall": "write",
+    "path": "/data/proj/node_modules/echo/lib/m28.js",
+    "retName": "-ENOSPC"
+   }
+  ],
+  "stats": {
+   "armed": true,
+   "rules": 1,
+   "injected": 1,
+   "dropped": 0,
+   "perRule": [
+    {
+     "name": "enospc-150th-write",
+     "hits": 286,
+     "fired": 1
+    }
+   ]
+  },
+  "lost": 0
+ },
+ "icount": 2811530525,
+ "wallMs": 24516,
+ "det": {
+  "warps": 2,
+  "quiesces": 1342,
+  "reads": 143917
+ },
+ "console": "[    0.000000] Linux version 7.3.4+ (unkernel@unkernel) (Ubuntu clang version 22.1.8 (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80), LLD 22.1.8 (https://github.com/llvm/llvm-project.git 27a68dc0e685e214a57e12adb589548a4fbdb30e)) #39ee04e5cae1 Sun Nov 29 19:47:33 UTC 2026\r\n[    0.000000] random: crng init done\r\n[    0.000000] Zone ranges:\r\n[    0.000000]   Normal   [mem 0x0000000000010000-0x000000001fffffff]\r\n[    0.000000] Movable zone start for each node\r\n[    0.000000] Early memory node ranges\r\n[    0.000000]   node   0: [mem 0x0000000000010000-0x000000001fffffff]\r\n[    0.000000] Initmem setup node 0 [mem 0x0000000000010000-0x000000001fffffff]\r\n[    0.000000] On node 0, zone Normal: 16 pages in unavailable ranges\r\n[    0.000000] Kernel command line: console=hvc0 rdinit=/init\r\n[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes\r\n[    0.000000] Dentry cache hash table entries: 65536 (order: 7, 524288 bytes, linear)\r\n[    0.000000] Inode-cache hash table entries: 32768 (order: 6, 262144 bytes, linear)\r\n[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 131056\r\n[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off\r\n[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1\r\n[    0.000000] NR_IRQS: 32\r\n[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns\r\n[    0.000001] sched_clock: 64 bits at 1000MHz, resolution 1ns, wraps every 4398046511103ns\r\n[    0.000002] clocksource: wasm_clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns\r\n[    0.000004] printk: legacy console [hvc0] enabled\r\n[    0.000006] pid_max: default: 32768 minimum: 301\r\n[    0.000007] Mount-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)\r\n[    0.000008] Mountpoint-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)\r\n[    0.000009] VFS: Finished mounting rootfs on nullfs\r\n[    0.000144] kwemu: features fp asimd aes pmull sha1 sha2 crc32 atomics cpuid sha3 sha512 (kwemu implements 0xff, enabled 0xff)\r\n[    0.000179] Memory: 503272K/524224K available (0K kernel code, 661K rwdata, 608K rodata, 24K init, 9580K bss, 20376K reserved, 0K cma-reserved)\r\n[    0.000223] devtmpfs: initialized\r\n[    0.000240] posixtimers hash table entries: 512 (order: 0, 4096 bytes, linear)\r\n[    0.000241] futex hash table entries: 256 (6144 bytes on 1 NUMA nodes, total 6 KiB, linear).\r\n[    0.000242] NET: Registered PF_NETLINK/PF_ROUTE protocol family\r\n[    0.000335] Advanced Linux Sound Architecture Driver Initialized.\r\n[    0.000337] clocksource: Switched to clocksource wasm_clock\r\n[    0.000444] NET: Registered PF_INET protocol family\r\n[    0.000447] IP idents hash table entries: 8192 (order: 4, 65536 bytes, linear)\r\n[    0.000448] tcp_listen_portaddr_hash hash table entries: 512 (order: 0, 4096 bytes, linear)\r\n[    0.000449] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)\r\n[    0.000450] TCP established hash table entries: 4096 (order: 3, 32768 bytes, linear)\r\n[    0.000451] TCP bind hash table entries: 4096 (order: 4, 65536 bytes, linear)\r\n[    0.000452] TCP: Hash tables configured (established 4096 bind 4096)\r\n[    0.000453] UDP hash table entries: 256 (order: 2, 16384 bytes, linear)\r\n[    0.000455] NET: Registered PF_UNIX/PF_LOCAL protocol family\r\n[    0.000499] Unpacking initramfs...\r\n[    0.000506] Freeing initrd memory: 1524K\r\n[    0.000563] workingset: timestamp_bits=62 (anon: 57) max_order=17 bucket_order=0 (anon: 0)\r\n[    0.000596] fuse: init (API version 7.46)\r\n[    0.000607] 9p: Installing v9fs 9p2000 file system support\r\n[    0.000636] io scheduler mq-deadline registered\r\n[    0.000638] io scheduler kyber registered\r\n[    0.000640] kwfb: no host display\r\n[    0.000786] kwblk: wda: 3 MiB, ro\r\n[    0.000804] kwblk: wdb: 4096 MiB, flush, discard\r\n[    0.000817] loop: module loaded\r\n[    0.000827] zram: Added device: zram0\r\n[    0.000829] kwshm: no host shm\r\n[    0.000842] kwnet: no host network\r\n[    0.000845] tun: Universal TUN/TAP device driver, 1.6\r\n[    0.000860] kwinput: no host input\r\n[    0.000864] kwsnd: no host audio\r\n[    0.000874] NET: Registered PF_PACKET protocol family\r\n[    0.000877] 9pnet: Installing 9P2000 support\r\n[    0.000890] NET: Registered PF_VSOCK protocol family\r\n[    0.000893] kwvsock: host vsock, guest CID 3\r\n[    0.000910] registered taskstats version 1\r\n[    0.000943] ALSA device list:\r\n[    0.000944]   No soundcards found.\r\n[    0.000950] Freeing unused kernel image (initmem) memory: 24K\r\n[    0.000951] This architecture does not have kernel memory protection.\r\n[    0.000952] Run /init as init process\r\n[    0.014181] EXT4-fs (wdb): recovery complete\r\n[    0.014198] EXT4-fs (wdb): mounted filesystem 6b776461-7461-4000-8000-000000000001 r/w with ordered data mode. Quota mode: disabled.\r\n[    0.019352] erofs (device wda): mounted with root inode @ nid 128.\r\nWelcome to Alpine Linux v3.24 on unkernel (aarch64)\r\n\u001b[36m~ \u001b[35m⇒\u001b[0m \u001b[6n"
+}
