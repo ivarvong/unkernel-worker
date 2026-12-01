@@ -268,13 +268,11 @@ export class VM extends DurableObject {
 			})();
 		};
 		const flush = disk.flush.bind(disk);
-		const flushNow = () => disk.flush === flush ? flush() : (disk.flush as (now?: boolean) => ReturnType<typeof flush>)(true);
-		(disk as { flush: (now?: boolean) => ReturnType<typeof flush> }).flush = (now = false) => {
+		const flushNow = () => disk.flush();
+		disk.flush = () => {
 			this.#diskStats.flushes++;
 			const t = Date.now();
-			// A guest flush during a guest HTTP request starts after the responses (#afterResponses); not a forced one.
-			const wait = now ? undefined : this.#afterResponses();
-			const r = wait ? wait.then(() => flush()) : flush();
+			const r = flush();
 			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
 			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
 			done();
@@ -819,65 +817,14 @@ export class VM extends DurableObject {
 	#webInflight = 0;
 	/** Guest HTTP requests that reached #webFetch (origin / DO hits, for collapse A/B). */
 	httpOrigin = 0;
-	/**
-	 * Guest HTTP requests in flight (not Redis pumps), those that asked for no deferral (x-uk-defer: 0, for A/B), and
-	 * how many finished. While one is in flight, a guest disk flush waits to start its SQLite save until none is (or
-	 * 2 more have finished, or DEFER_MAX_MS): a storage write before the response is sent holds the response at the
-	 * DO's output gate, and the save's sync holds the guest at its next yield (yieldGate). The flush still completes
-	 * only once durable, so fsync/fdatasync keep their meaning; only the flushing guest task waits longer.
-	 * Per VM (POST /vm/<id>/web/defer {"on":true}, kept in the DO's meta table; on for the fastapi VM), or for every
-	 * VM with DISK_DEFER=1; a request's x-uk-defer: 1 / 0 forces it on / off (A/B). It widens Postgres's
-	 * synchronous_commit=off loss window by up to DEFER_MAX_MS (docs/fastapi/README.md "Durability").
-	 */
+	/** Guest HTTP requests in flight (not Redis pumps); #idleWaiters run when one ends (public trace batching waits on it). */
 	#httpInflight = 0;
-	#httpNoDefer = 0;
-	#httpForceDefer = 0;
-	#deferVm: boolean | undefined;
-	#deferOn(): boolean {
-		if (this.#deferVm === undefined) { this.#ensureRedisSnap(); this.#deferVm = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'diskdefer'").toArray().length > 0; }
-		return this.#deferVm || this.#httpForceDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER === "1";
-	}
-	/** This VM's deferred disk save on or off (see #httpInflight); takes effect at the next flush. */
-	async webDefer(on: boolean): Promise<Record<string, unknown>> {
-		this.#ensureRedisSnap();
-		const sql = this.ctx.storage.sql;
-		if (on) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('diskdefer', '1')");
-		else sql.exec("DELETE FROM meta WHERE k = 'diskdefer'");
-		this.#deferVm = on;
-		return { ok: true, defer: on };
-	}
-	#httpDone = 0;
 	#idleWaiters: Array<() => void> = [];
-	deferStats = { deferred: 0, waitMsTotal: 0, waitMsMax: 0, byIdle: 0, byCount: 0, byTimer: 0 };
 	#kickIdle(): void {
 		if (!this.#idleWaiters.length) return;
 		const ws = this.#idleWaiters;
 		this.#idleWaiters = [];
 		for (const w of ws) w();
-	}
-	/** Resolves when no guest HTTP request is in flight, after 2 more finish, or after DEFER_MAX_MS (default 100). */
-	#afterResponses(): Promise<void> | undefined {
-		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || !this.#deferOn()) return undefined;
-		const t0 = Date.now(), done0 = this.#httpDone, max = Number((this.env as { DEFER_MAX_MS?: string }).DEFER_MAX_MS) || 100;
-		this.deferStats.deferred++;
-		return new Promise<void>((resolve) => {
-			let fin = false;
-			const finish = (why: "byIdle" | "byCount" | "byTimer") => {
-				if (fin) return;
-				fin = true; clearTimeout(timer);
-				const ms = Date.now() - t0;
-				this.deferStats[why]++; this.deferStats.waitMsTotal += ms; this.deferStats.waitMsMax = Math.max(this.deferStats.waitMsMax, ms);
-				resolve();
-			};
-			const timer = setTimeout(() => finish("byTimer"), max);
-			const check = () => {
-				if (fin) return;
-				if (this.#httpInflight === 0) finish("byIdle");
-				else if (this.#httpDone - done0 >= 2) finish("byCount");
-				else this.#idleWaiters.push(check);
-			};
-			this.#idleWaiters.push(check);
-		});
 	}
 	#webLast = 0;
 	#webUnpulse: (() => void) | undefined;
@@ -1436,7 +1383,7 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { on: this.#deferOn(), ...this.deferStats }, bridgeKeep: { on: this.#bridgeKeepOn, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, bridgeKeep: { on: this.#bridgeKeepOn, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	#webTelOn(): boolean {
 		this.#ensureRedisSnap();
@@ -1919,18 +1866,12 @@ export class VM extends DurableObject {
 		this.#armBridgeKeep();
 		this.#webInflight++;
 		this.httpOrigin++;
-		const dh = req.headers.get("x-uk-defer"), noDefer = dh === "0", forceDefer = dh === "1";
 		this.#httpInflight++;
-		if (noDefer) this.#httpNoDefer++;
-		if (forceDefer) this.#httpForceDefer++;
 		let ended = false;
 		const end = (err?: unknown) => {
 			if (ended) return;
 			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); this.#armBridgeKeep();
 			this.#httpInflight--;
-			if (noDefer) this.#httpNoDefer--;
-			if (forceDefer) this.#httpForceDefer--;
-			this.#httpDone++;
 			this.#kickIdle();
 			if (tr) {
 				if (err) tr.error = String((err as Error)?.message ?? err).slice(0, 200);
@@ -2506,7 +2447,7 @@ async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: st
 async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
 	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
 	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
-	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^(x-bench-arm|x-uk-defer)$/i.test(k) && typeof v === "string"));
+	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^x-bench-arm$/i.test(k) && typeof v === "string"));
 	const one = async (i: number): Promise<[number, number]> => {
 		const u = `https://bench/vm/${vm}/http/${kind === "health" ? "health" : kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "items"}`;
 		const init: RequestInit = kind === "post" ? { method: "POST", headers: { ...extra, "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : { headers: extra };
@@ -3044,7 +2985,7 @@ export default {
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
@@ -3074,7 +3015,6 @@ export default {
 				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
 			}
 			if (wb[2] === "bridge-keep" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webBridgeKeep(b.on !== false)); }
-			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
 			if (wb[2] === "snapshot") {
