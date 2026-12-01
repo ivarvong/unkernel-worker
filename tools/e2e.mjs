@@ -113,7 +113,68 @@ async function ciStart() {
 	return { s, v, ms: Date.now() - t0 };
 }
 
+/** POST /ci/<path> with the run token; the JSON reply. */
+async function ciPost(path, body) {
+	const r = await fetch(`${BASE}/ci/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+	const t = await r.text();
+	try { return JSON.parse(t); } catch { throw new Error(`/ci/${path} ${r.status}: ${t.slice(0, 200)}`); }
+}
+async function ciGet(path) { return (await fetch(`${BASE}/ci/${path}`, { headers: auth })).json(); }
+
 const stages = [
+	// Layered images (src/layers.ts): identity, no rebuild, parent + own blocks, merged map over 3 layers, a corrupt
+	// chunk refused, reset to the layer's digest, and an old golden still loads.
+	["layers", async () => {
+		const v = (s) => `${tag}-ly${s}`, sh = (s) => `sudo sh -c ${JSON.stringify(s)}`;
+		const exp = async (vm, parent, base, step) => { const m = await ciPost("layer/export", { vm, parent, base, step, inputs: { tag, step } }); must(!m.failed && /^[0-9a-f]{64}$/.test(m.id ?? ""), `export ${step}: ${JSON.stringify(m).slice(0, 300)}`, m); return m; };
+		const prep = async (vm, id) => { const p = await ciPost(`vm/${vm}/prepare`, { golden: `L-${id.slice(0, 40)}` }); must(!p.failed, `prepare ${vm}: ${p.failed}`, p); return p; };
+		await run(v("a"), [sh("mkdir -p /data/ly && echo one > /data/ly/1 && sync")], { timeoutSec: 120 });
+		const l1 = await exp(v("a"), null, null, "one");
+		const again = await exp(v("a"), null, null, "one");
+		must(again.existed === true && again.id === l1.id, `same inputs: existed ${again.existed}, ${again.id} vs ${l1.id}`);
+		await prep(v("b"), l1.id);
+		const jb = await run(v("b"), [sh("cat /data/ly/1 && echo two > /data/ly/2 && sync")], { timeoutSec: 120 });
+		must(res(jb, 0).out === "one", `child sees parent: ${res(jb, 0).out}`, brief(jb));
+		const l2 = await exp(v("b"), l1.id, l1.id, "two");
+		must(l2.dirtyOnly === true && l2.depth === 2 && l2.diffChunks > 0 && l2.diffChunks < l2.mapEntries, `l2: dirtyOnly ${l2.dirtyOnly} depth ${l2.depth} diff ${l2.diffChunks}/${l2.mapEntries}`, l2);
+		await prep(v("c"), l2.id);
+		await run(v("c"), [sh("echo uno > /data/ly/1 && echo three > /data/ly/3 && sync")], { timeoutSec: 120 });
+		const l3 = await exp(v("c"), l2.id, l2.id, "three");
+		// The merged map is right: the layer's digest from its own chunk objects equals a disk prepared on it (before
+		// it boots: a boot writes to the disk).
+		await prep(v("d"), l3.id);
+		const want = await ciPost(`golden/L-${l3.id.slice(0, 40)}/digest`, { vm: v("d") });
+		const d0 = await ciGet(`vm/${v("d")}/digest`);
+		must(want.sha256 && want.sha256 === d0.sha256, `digest: layer ${want.sha256} disk ${d0.sha256}`, { want, d0 });
+		const jd = await run(v("d"), [sh("cat /data/ly/1 /data/ly/2 /data/ly/3 | tr '\\n' ' '"), sh("echo dirt > /data/ly/1 && sync")], { timeoutSec: 120 });
+		must(res(jd, 0).out.trim() === "uno two three", `3 layers: ${res(jd, 0).out}`, brief(jd));
+		const reset = await prep(v("d"), l3.id);
+		const d1 = await ciGet(`vm/${v("d")}/digest`);
+		must(reset.reused === true && d1.sha256 === want.sha256, `reset: reused ${reset.reused} ${d1.sha256} vs ${want.sha256}`, { reset, d1 });
+		// A chunk object only this layer has, corrupted: a VM on the layer must refuse it, never read it.
+		await prep(v("e"), l3.id);
+		await run(v("e"), [sh("head -c 3145728 /dev/urandom > /data/ly/r && md5sum /data/ly/r && sync")], { timeoutSec: 120 });
+		const l4 = await exp(v("e"), l3.id, l3.id, "rand");
+		const bad = await ciPost(`layer/${l4.id}/corrupt`, { vm: v("e") });
+		must(bad.sha, `corrupt: ${JSON.stringify(bad)}`);
+		const pf = await ciPost(`vm/${v("f")}/prepare`, { golden: `L-${l4.id.slice(0, 40)}` });
+		let refused = !!pf.failed, why = pf.failed;
+		if (!refused) {
+			const dg = await ciGet(`vm/${v("f")}/digest`);
+			refused = !!dg.failed; why = dg.failed;
+		}
+		must(refused && /does not match its sha256/.test(String(why)), `corrupt chunk not refused: ${why}`, { pf });
+		// A golden of the old kind (c<i> objects) still loads.
+		const old = await ciPost(`golden/${tag}-old`, { vm: v("a") });
+		must(!old.failed, `old export: ${old.failed}`, old);
+		const pg = await ciPost(`vm/${v("g")}/prepare`, { golden: `${tag}-old` });
+		must(!pg.failed, `old prepare: ${pg.failed}`, pg);
+		const jg = await run(v("g"), ["cat /data/ly/1"], { timeoutSec: 120 });
+		must(res(jg, 0).out === "one", `old golden: ${res(jg, 0).out}`, brief(jg));
+		const gc = await ciPost("layer/gc", { vm: v("a"), roots: [l3.id] });
+		must(gc.drop?.includes(l4.id) && !gc.drop.includes(l1.id) && gc.applied === false, `gc: ${JSON.stringify(gc).slice(0, 300)}`, gc);
+		return `ids ${l1.id.slice(0, 8)}>${l2.id.slice(0, 8)}>${l3.id.slice(0, 8)}; rebuild skipped; l2 diff ${l2.diffChunks}/${l2.mapEntries} chunks, ${l2.newBytes} new bytes; digest ${want.sha256.slice(0, 12)} == disk, == after reset; corrupt refused; old golden ok; gc drop ${gc.drop.length} (dry)`;
+	}],
 	["auth", async () => {
 		const page = await fetch(`${BASE}/`);
 		must(page.status === 200, `GET / ${page.status}`);

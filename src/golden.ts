@@ -19,7 +19,8 @@ const IMPORT_TX = 512;
 /** Chunk objects written at once. */
 const PUT_PAR = 16;
 
-import { BLOCK, CHUNK_KIBS, DiskHasher, chunkKey, diskBlocks, startPool, stopPool, type ChunkIndex, type GoldenSource } from "./store.ts";
+import { aliasLayer, eachLayerBlock } from "./layers.ts";
+import { BLOCK, CHUNK_KIBS, DiskHasher, chunkKey, diskBlocks, startPool, stopPool, isLayerPrefix, r2GoldenSource, type ChunkIndex, type GoldenSource } from "./store.ts";
 
 /**
  * What a pooled disk is pooled on: the golden's name and the export it came from (its chunk
@@ -45,6 +46,8 @@ export interface GoldenManifest { name: string; identity: string; gen: string | 
 /** Where golden `name`'s objects are: its export prefix. */
 export function goldenPrefix(m: GoldenManifest): string {
 	const pre = `golden/${m.name}/`;
+	// An alias of a layer (layers.ts) names the layer's own prefix.
+	if (aliasLayer(m) && typeof m.prefix === "string" && isLayerPrefix(m.prefix)) return m.prefix;
 	return typeof m.prefix === "string" && m.prefix.startsWith(pre) ? m.prefix : pre;
 }
 
@@ -188,6 +191,13 @@ export async function rechunkGolden(bucket: R2Bucket, name: string, kib: number)
 	const m = await goldenManifest(bucket, name);
 	if (!m) throw new Error(`no golden ${name}`);
 	const pre = goldenPrefix(m);
+	// A layer (layers.ts) has one chunk layout, its own; its index is its merged map.
+	const layer = aliasLayer(m);
+	if (layer) {
+		const ix = await r2GoldenSource(bucket).index(pre, kib);
+		if (!ix) throw new Error(`layer ${layer.slice(0, 12)} has no ${kib} KiB chunk layout (layers are ${m.layouts?.join(", ")} KiB)`);
+		return { ...ix, made: false, ms: Date.now() - t0 };
+	}
 	const have = await bucket.get(`${pre}k${kib}/index.json`);
 	if (have) return { ...(await have.json<ChunkIndex>()), made: false, ms: Date.now() - t0 };
 	const w = new ChunkWriter(bucket, pre, kib), r = new Rechunker(w), hash = new DiskHasher();
@@ -202,8 +212,8 @@ export async function goldenDigest(bucket: R2Bucket, name: string): Promise<{ sh
 	const t0 = Date.now();
 	const m = await goldenManifest(bucket, name);
 	if (!m) throw new Error(`no golden ${name}`);
-	const hash = new DiskHasher();
-	const rows = await eachLegacyBlock(bucket, m, (n, d) => hash.add(n, d));
+	const hash = new DiskHasher(), layer = aliasLayer(m);
+	const rows = layer ? await eachLayerBlock(bucket, layer, (n, d) => hash.add(n, d)) : await eachLegacyBlock(bucket, m, (n, d) => hash.add(n, d));
 	return { sha256: await hash.hex(), blocks: hash.blocks, rows, ms: Date.now() - t0 };
 }
 

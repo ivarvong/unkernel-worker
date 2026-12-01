@@ -60,13 +60,15 @@ trap 'exit 130' INT TERM
 # The dev-local config, with its paths made absolute, in the temporary directory: cf dev keeps its state
 # (.cloudflare/, .wrangler/) next to the config, so every run starts from an empty disk, registry and R2.
 for f in cloudflare.config.ts wrangler.config.ts package.json; do sed "s#\"\.\./#\"$CF/#g" "$CF/dev-local/$f" > "$W/$f"; done
+# E2E_REDIS_PORTS="a,b": the dev server's two TCP ports (default 16379, 16380), so two runs can share a machine.
+if [ -n "$E2E_REDIS_PORTS" ]; then sed -i.bak -e "s/16379/${E2E_REDIS_PORTS%,*}/g" -e "s/16380/${E2E_REDIS_PORTS#*,}/g" "$W/cloudflare.config.ts" && rm -f "$W/cloudflare.config.ts.bak"; fi
 ln -s "$CF/node_modules" "$W/node_modules"
 export WRANGLER_REGISTRY_PATH="$W/registry"
 mkdir -p "$WRANGLER_REGISTRY_PATH"
 RUN_TOKEN=$(openssl rand -hex 24) VM_TOKEN=$(openssl rand -hex 24)
 ( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars" )
 free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
-PORT=$(free_port) IPORT=$(free_port)
+PORT=${E2E_PORT:-$(free_port)} IPORT=${E2E_IPORT:-$(free_port)}
 
 set -m # the dev server gets its own process group, so cleanup stops workerd too
 ( cd "$W" && exec "$CF/node_modules/.bin/cf" dev --port "$PORT" --ip 127.0.0.1 --inspector-port "$IPORT" > "$W/dev.log" 2>&1 ) &
