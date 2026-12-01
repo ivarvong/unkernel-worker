@@ -27,8 +27,8 @@ export default {
 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
 			VERSION: bindings.versionMetadata(),
 			// Workers AI (LLM_UPSTREAM=binding) is not bound here on purpose: an AI binding makes every `cf dev` open a
-			// remote session (a login, and Access on workers.dev), and e2e.sh must start unattended. e2e.sh --llmgw-ai uses
-			// the recorded fake (llm-fake.ts); for the real model add `AI: bindings.ai()` to a copy of this file.
+			// remote session, which needs an interactive login, so an unattended e2e.sh would break. e2e.sh --llmgw-ai uses
+			// a fake binding: the recorded fake (llm-fake.ts); for the real model add `AI: bindings.ai()` to a copy of this file.
 			VM_PREFIX: bindings.text("dev"),
 			POOL_PREFIX: bindings.text("pl"),
 			MAX_CONCURRENT_RUNS: bindings.text("2"),
