@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only (mirrors definitions from git's git-compat-util.h) */
 /* Minimal stand-in for git's git-compat-util.h, enough to build diff-delta.c and sha1dc/ to wasm
  * (host.c). Mirrors the definitions those files use; git's die() overflow paths are not needed. */
 #ifndef GIT_COMPAT_UTIL_H

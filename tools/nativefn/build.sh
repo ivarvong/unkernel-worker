@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Build the native-functions pieces (nothing here is committed; see README.md):
 #   src/nativefn.wasm      host module: git v2.54.1 diff-delta.c + sha1dc, zlib 1.3.2 (wasm32, zig)
 #   build/nativefn/git     guest git v2.54.1 + git.diff, static aarch64-linux-musl (zig)

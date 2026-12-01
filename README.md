@@ -200,9 +200,21 @@ Measured limits, experiments and repro commands for a CI-shaped workload (compil
 
 A kernel-trace capture of every SQL query for one WordPress post render (34 queries, matched MariaDB's own log 34/34) is documented in [README-kotel.md](README-kotel.md). Results and images live in [docs/kotel/](docs/kotel/). Local miniflare only; the `/kotel` route is gated by `KOTEL_LOCAL=1`.
 
+## Native functions for git (optional)
+
+A guest git (v2.54.1 plus [`tools/nativefn/git.diff`](tools/nativefn/git.diff)) can run its hot buffer functions on
+the host: the delta window search, deflate and inflate of pack entries, SHA-1 (sha1dc, collision detection on) and
+crc32. They go over AF_VSOCK to `src/nativefn.ts`, which runs the same C as wasm. The git process stays a normal
+guest process. Off unless the `NATIVE_FN` var is `1` and `src/nativefn.wasm` is built. On commander.js, a forced
+`git repack -f` took 3.7-4.3 s instead of 29.6-32.0 s with the same patched git computing locally (same pack bytes;
+local `cf dev`, n=3 each).
+Build, enable, measurements and limits: [`tools/nativefn/README.md`](tools/nativefn/README.md).
+
 ## License
 
 This repository is MIT ([LICENSE](LICENSE)). The `unkernel/` submodule is the fork of pithings/unkernel under its
 own licenses: GPL-2.0 for the Linux kernel and the kernel patches, GPL-2.0-or-later for kwemu, and MIT for the
 JavaScript SDK. `src/unkernel.wasm`, which this Worker imports and a deploy bundles, is a GPL-2.0 kernel binary.
 Its source is the fork's `kernel/patches/linux` applied to Linux v7.3.4, plus the fork's `src/` for kwemu.
+`tools/nativefn/` holds GPL-2.0 files (a patch to git and host C built with git's code; see its README), and the
+optional `src/nativefn.wasm` it builds is GPL-2.0; neither build output is in git.

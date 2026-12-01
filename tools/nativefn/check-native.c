@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Native reference for check.mjs: the same calls as the wasm module, natively compiled.
  * stdin: `git cat-file --batch-all-objects --batch` output. stdout: one line per object,

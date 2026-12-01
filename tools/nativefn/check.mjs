@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Host check of src/nativefn.wasm against the same C built natively (build/nativefn/check),
 // against git's own object ids, and against node:zlib's crc32.
 // Usage: node tools/nativefn/check.mjs <git repo> [extra files to SHA-1, e.g. git's t/t0013/shattered-1.pdf]

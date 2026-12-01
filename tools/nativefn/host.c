@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only (built with git's diff-delta.c; kw_window mirrors git's try_delta) */
 /*
  * Host side of the guest git's native functions (see README.md in this directory).
  * Built to wasm32 by build-host.sh together with git v2.54.1's diff-delta.c and sha1dc/,

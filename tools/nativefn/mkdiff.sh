@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Regenerate git.diff from an edited copy of pristine git v2.54.1: tools/nativefn/mkdiff.sh <pristine dir> <edited dir>
 set -euo pipefail
 out=$(cd "$(dirname "$0")" && pwd)/git.diff
