@@ -1711,6 +1711,24 @@ export class VM extends DurableObject {
 
 	/** A trivial call, for the Worker's round trip to this object. */
 	async webPing(): Promise<{ t: number }> { return { t: Date.now() }; }
+	#doPlace: { colo: string; loc: string; fl?: string } | undefined;
+	/**
+	 * This object's colo (a fetch of /cdn-cgi/trace from inside the DO) and a timestamp the Worker
+	 * can subtract to measure the Worker <-> DO round trip.
+	 */
+	async webWhere(): Promise<{ t: number; colo: string; loc: string; fl?: string }> {
+		if (!this.#doPlace) {
+			try {
+				const text = await (await fetch("https://www.cloudflare.com/cdn-cgi/trace")).text();
+				const get = (k: string) => text.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1]?.trim() || "?";
+				this.#doPlace = { colo: get("colo"), loc: get("loc"), fl: get("fl") };
+			} catch (e) {
+				this.#doPlace = { colo: "?", loc: "?" };
+				console.log(`[web] where failed: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+			}
+		}
+		return { t: Date.now(), ...this.#doPlace };
+	}
 	/** The Worker's own times for a traced request (it reports them once the response body is through). */
 	webTraceWorker(traceId: string, w: { start: number; head: number; end: number; pingMs?: number; colo?: string }): void {
 		const t = this.#webOpen.get(traceId) ?? this.#webTraces.findLast((x) => x.traceId === traceId);
@@ -2005,7 +2023,7 @@ async function viewKey(token: string, what: string): Promise<string> {
  * clock (it advances at each response): p50/p90 to the end of the body, and req/s over the whole run (docs/fastapi/
  * README.md "Speed"). Admin only (the /web routes need the bearer).
  */
-async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string> }): Promise<Record<string, unknown>> {
+async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
 	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
 	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
 	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^(x-bench-arm|x-uk-defer)$/i.test(k) && typeof v === "string"));
@@ -2027,7 +2045,10 @@ async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: str
 	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
 	const codes: Record<string, number> = {};
 	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
-	return { case: kind, c, n, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1) };
+	const tPing = Date.now();
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	const pingMs = Date.now() - tPing;
+	return { case: kind, c, n, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc, pingMs };
 }
 
 async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext, o: { ping?: boolean; publicBase?: string; report?: boolean } = {}): Promise<Response> {
@@ -2108,6 +2129,16 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 	return (env.REDIS_VM && /^[A-Za-z0-9_-]{1,64}$/.test(env.REDIS_VM)) ? env.REDIS_VM : "redis96";
 }
 
+
+/** Placement for VMs that should not inherit the first caller's colo (docs/fastapi/README.md "Nearby DO").
+ * A hint is only honoured on the first get() of that object; later gets may omit it, but we always pass it. */
+const VM_HINTS: Readonly<Record<string, DurableObjectLocationHint>> = { "fastapi-enam": "enam" };
+function vmOf(ns: DurableObjectNamespace<VM>, id: string | undefined): DurableObjectStub<VM> {
+	if (!id) throw new Error("no vm id");
+	const hint = VM_HINTS[id];
+	return ns.get(ns.idFromName(`run-${id}`), hint ? { locationHint: hint } : undefined);
+}
+
 /**
  * Public (no bearer, no cookie) routes of /vm/<id>/http/, per VM id: an explicit allowlist, not an auth bypass.
  * Everything else (other VMs, other paths and methods, /vm/<id>/web, /run, /job, Redis) still needs RUN_TOKEN.
@@ -2115,16 +2146,20 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 interface PublicRoute { method: "GET" | "HEAD" | "POST"; path: RegExp }
 interface PublicHttpPolicy { routes: readonly PublicRoute[]; bodyMax: number }
 const GET_HEAD = (path: RegExp): PublicRoute[] => [{ method: "GET", path }, { method: "HEAD", path }];
-const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
+const FASTAPI_PUBLIC: PublicHttpPolicy = {
 	// The FastAPI demo (guest/fastapi/app.py): index, health, items, Swagger UI and its OpenAPI document. Not /_sys.
-	fastapi: {
-		bodyMax: 4096,
-		routes: [
-			...GET_HEAD(/^\/$/), ...GET_HEAD(/^\/health$/), ...GET_HEAD(/^\/items$/), ...GET_HEAD(/^\/items\/[0-9]{1,18}$/),
-			...GET_HEAD(/^\/docs$/), ...GET_HEAD(/^\/redoc$/), ...GET_HEAD(/^\/openapi\.json$/),
-			{ method: "POST", path: /^\/items$/ },
-		],
-	},
+	bodyMax: 4096,
+	routes: [
+		...GET_HEAD(/^\/$/), ...GET_HEAD(/^\/health$/), ...GET_HEAD(/^\/items$/), ...GET_HEAD(/^\/items\/[0-9]{1,18}$/),
+		...GET_HEAD(/^\/docs$/), ...GET_HEAD(/^\/redoc$/), ...GET_HEAD(/^\/openapi\.json$/),
+		{ method: "POST", path: /^\/items$/ },
+	],
+};
+/** Public VMs: fastapi is the original (its DO lives near IAD); fastapi-enam is a point-in-time copy
+ * of that disk, first created with locationHint "enam". They do not share or replicate Postgres. */
+const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
+	fastapi: FASTAPI_PUBLIC,
+	"fastapi-enam": FASTAPI_PUBLIC,
 };
 
 /**
@@ -2212,7 +2247,7 @@ export default {
 			if (!bytes.length || bytes.length > UPLOAD_MAX) return new Response(`body: 1..${UPLOAD_MAX} B\n`, { status: 413 });
 			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
 			const cmd = `mkdir -p '${dir}' && cat > '${path}.part' && chmod 755 '${path}.part' && mv '${path}.part' '${path}' && sha256sum '${path}'`;
-			const stub = ns.get(ns.idFromName(`run-${up[1]}`));
+			const stub = vmOf(ns, up[1]);
 			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
@@ -2231,7 +2266,7 @@ export default {
 				const t0call = Date.now();
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
-					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
+					const stub = vmOf(ns, run[1]);
 					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
@@ -2268,7 +2303,7 @@ export default {
 				const ct = km[1]!.endsWith(".svg") ? "image/svg+xml" : km[1]!.endsWith(".gz") ? "application/gzip" : "text/plain; charset=utf-8";
 				return o ? new Response(o.body, { headers: { "content-type": ct } }) : new Response("no such log\n", { status: 404 });
 			}
-			const stub = ns.get(ns.idFromName(`run-${dm![1]}`)) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object> };
+			const stub = vmOf(ns, dm![1]) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object> };
 			const r = !dm![2] ? await stub.diskInfo() : dm![2] === "wipe" ? await stub.diskWipe() : await stub.diskImport(dm![3]!);
 			return Response.json(r);
 		}
@@ -2277,7 +2312,7 @@ export default {
 		if (jm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = ns.get(ns.idFromName(`run-${jm[1]}`));
+			const stub = vmOf(ns, jm[1]);
 			let r: { status: number; body: Record<string, unknown> };
 			if (req.method === "POST" && !jm[2]) {
 				let spec: JobSpec;
@@ -2301,14 +2336,32 @@ export default {
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
+			const stub = vmOf(ns, wb[1]);
 			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
 			if (wb[2] === "traces") return Response.json(await stub.webTraces());
-			if (wb[2] === "bench" && req.method === "POST") return Response.json(await webBench(stub, wb[1]!, await req.json().catch(() => ({})) as Parameters<typeof webBench>[2]));
+			if (wb[2] === "where" && req.method === "GET") {
+				const t0 = Date.now();
+				const here = await stub.webWhere();
+				return Response.json({ workerColo: String((req as { cf?: { colo?: string } }).cf?.colo ?? "?"), pingMs: Date.now() - t0, do: here });
+			}
+			if (wb[2] === "export" && req.method === "POST") {
+				const b = await req.json().catch(() => ({})) as { name?: string; replace?: boolean };
+				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
+				return Response.json(await stub.diskExport(b.name, b.replace === true));
+			}
+			if (wb[2] === "import" && req.method === "POST") {
+				const b = await req.json().catch(() => ({})) as { name?: string };
+				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
+				return Response.json(await stub.diskPrepare(b.name, false, { disk: { overlay: false } }));
+			}
+			if (wb[2] === "bench" && req.method === "POST") {
+				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2];
+				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: String((req as { cf?: { colo?: string } }).cf?.colo ?? "?") }));
+			}
 			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
@@ -2324,7 +2377,7 @@ export default {
 		if (rds) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
+			const stub = vmOf(ns, rds[1]);
 			if (!rds[2] && req.method === "GET") return Response.json(await stub.redisStatus());
 			if (rds[2] === "snapshot" && req.method === "POST") {
 				let hold: "stop" | "continue" = "continue";
@@ -2364,7 +2417,7 @@ export default {
 				try { const b = await req.json() as { n?: number; pipeline?: number }; if (typeof b.n === "number") n = b.n; if (typeof b.pipeline === "number") pipeline = b.pipeline; } catch { /* defaults */ }
 				n = Math.max(1, Math.min(2000, Math.floor(n)));
 				pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
-				const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
+				const stub = vmOf(ns, rds[1]);
 				await stub.tcpHopReset();
 				const toDo = new IdentityTransformStream();
 				const fromDo = new IdentityTransformStream();
@@ -2498,7 +2551,7 @@ export default {
 		if (tm && Object.hasOwn(PUBLIC_HTTP, tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
 			const ip = req.headers.get("cf-connecting-ip") ?? "local";
 			if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${tm[1]}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
-			const p = await ns.get(ns.idFromName(`run-${tm[1]}`)).webTracePage(tm[2] ?? null, `/vm/${tm[1]}/traces`, url.searchParams.get("live") === "1", tm[1]!);
+			const p = await vmOf(ns, tm[1]).webTracePage(tm[2] ?? null, `/vm/${tm[1]}/traces`, url.searchParams.get("live") === "1", tm[1]!);
 			return new Response(req.method === "HEAD" ? null : p.html, { status: p.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" } });
 		}
 		const hm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(?:\/.*)?$/.exec(url.pathname);
@@ -2519,11 +2572,11 @@ export default {
 				// Public requests are traced (no ping RPC) into the public trace ring (/vm/<id>/traces): a share
 				// PUBLIC_TRACE_SAMPLE of them (default 1), the rest go straight through.
 				const rate = Number((env as { PUBLIC_TRACE_SAMPLE?: string }).PUBLIC_TRACE_SAMPLE ?? "1");
-				if (!(Math.random() < rate)) return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(pub);
-				return tracedWeb(pub, ns.get(ns.idFromName(`run-${hm[1]}`)), ctx, { ping: false, publicBase: `${url.origin}/vm/${hm[1]}/traces`, report: (env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
+				if (!(Math.random() < rate)) return vmOf(ns, hm[1]).fetch(pub);
+				return tracedWeb(pub, vmOf(ns, hm[1]), ctx, { ping: false, publicBase: `${url.origin}/vm/${hm[1]}/traces`, report: (env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
 			}
-			if (!req.headers.has("traceparent")) return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
-			return tracedWeb(req, ns.get(ns.idFromName(`run-${hm[1]}`)), ctx);
+			if (!req.headers.has("traceparent")) return vmOf(ns, hm[1]).fetch(req);
+			return tracedWeb(req, vmOf(ns, hm[1]), ctx);
 		}
 		// /vm/<id>/prof.svg|prof.folded|prof.json: the guest's flame graph (kprof.ts) on the run-<id> object (its web
 		// kernel; else <id>'s terminal). Authorization: Bearer <RUN_TOKEN>, or the read-only view key HMAC(RUN_TOKEN,
@@ -2541,12 +2594,12 @@ export default {
 			}
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukp="))?.slice(4) ?? "";
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
-			const r = await ns.get(ns.idFromName(`run-${pr[1]}`)).fetch(req);
+			const r = await vmOf(ns, pr[1]).fetch(req);
 			if (r.status !== 404) return r;
 			return ns.get(ns.idFromName(pr[1]!)).fetch(req);
 		}
 		const kt = /^\/vm\/([A-Za-z0-9_-]{1,64})\/(kotel(?:-verify)?|guest-exec)$/.exec(url.pathname);
-		if (kt && (env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1" && env.RUN_TOKEN && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return ns.get(ns.idFromName(`run-${kt[1]}`)).fetch(req);
+		if (kt && (env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1" && env.RUN_TOKEN && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return vmOf(ns, kt[1]).fetch(req);
 		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
 		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a generic terminal's.
 		if (!m || m[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
@@ -2577,7 +2630,7 @@ export default {
 		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
 		const listen = Number(/:(\d+)$/.exec(addr.replace(/\]$/, ""))?.[1] ?? 0) || undefined;
 		const vmId = redisVmId(env, listen);
-		const stub = ns.get(ns.idFromName(`run-${vmId}`));
+		const stub = vmOf(ns, vmId);
 		const t0 = Date.now();
 		try {
 			console.log(`[tcp] worker redisPump begin vm=${vmId}`);
