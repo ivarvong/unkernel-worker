@@ -101,12 +101,12 @@ const depthOf = (all, s) => { let d = 0, p = s.parent; while (p) { d++; p = all.
 
 export function svg(all, title, wallMs) {
 	const rows = [];
-	const walk = (parent) => all.filter((s) => s.parent === parent && !(s.point && s.name === "gw.chunk")).sort((a, b) => a.start - b.start).forEach((s) => { rows.push(s); walk(s.id); });
+	const walk = (parent) => all.filter((s) => s.parent === parent && !(s.point && (s.name === "gw.chunk" || s.name === "disk.golden.read"))).sort((a, b) => a.start - b.start).forEach((s) => { rows.push(s); walk(s.id); });
 	walk(null);
 	const W = 1100, L = 330, H = 22, top = 40, x = (ms) => L + (ms / Math.max(1, wallMs)) * (W - L - 20);
 	const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 	const col = { arrival: "#f6821f", guest: "#2c7cb0", worker: "#5a9e47" };
-	let o = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${top + rows.length * H + 40}" font-family="Helvetica,Arial,sans-serif" font-size="11"><rect width="100%" height="100%" fill="#fff"/>`;
+	let o = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${top + (rows.length + 2) * H + 40}" font-family="Helvetica,Arial,sans-serif" font-size="11"><rect width="100%" height="100%" fill="#fff"/>`;
 	o += `<text x="10" y="20" font-size="14" font-weight="bold">${esc(title)}</text>`;
 	for (let t = 0; t <= wallMs; t += wallMs > 20000 ? 5000 : wallMs > 5000 ? 1000 : 250) o += `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 5}" y2="${top + rows.length * H}" stroke="#eee"/><text x="${x(t)}" y="${top - 8}" fill="#888" text-anchor="middle">${t / 1000}s</text>`;
 	rows.forEach((s, i) => {
@@ -118,7 +118,10 @@ export function svg(all, title, wallMs) {
 	// gw.chunk points on one row
 	const ch = all.filter((s) => s.name === "gw.chunk");
 	if (ch.length) { const y = top + rows.length * H; o += `<text x="10" y="${y + 15}">gw.chunk ×${ch.length} (kind)</text>`; for (const c of ch) o += `<circle cx="${x(c.start)}" cy="${y + 11}" r="2.5" fill="${c.attrs.kind === "text" ? "#d62728" : c.attrs.kind === "reasoning" ? "#9467bd" : c.attrs.kind === "tool_call" ? "#17becf" : "#999"}"/>`; }
-	o += `<text x="10" y="${top + rows.length * H + 35}" fill="#666">orange: client arrival of streamed marks; blue: guest clock (placed inside boot.hygiene); chunks: purple reasoning, red text, teal tool call</text></svg>`;
+	// disk.golden.read points (a read that waited on lazy golden chunks from R2) on one row
+	const dr = all.filter((s) => s.name === "disk.golden.read");
+	if (dr.length) { const y = top + (rows.length + 1) * H; o += `<text x="10" y="${y + 15}">disk.golden.read ×${dr.length}, ${dr.reduce((a, s) => a + (s.attrs.fetched ?? 0), 0)} chunks fetched</text>`; for (const c of dr) o += `<circle cx="${x(c.start)}" cy="${y + 11}" r="2" fill="${(c.attrs.ms ?? 0) > 0 ? "#8c564b" : "#ccc"}"/>`; }
+	o += `<text x="10" y="${top + (rows.length + 2) * H + 35}" fill="#666">orange: client arrival of streamed marks; blue: guest clock (placed inside boot.hygiene); chunks: purple reasoning, red text, teal tool call; disk reads: brown waited</text></svg>`;
 	return o;
 }
 

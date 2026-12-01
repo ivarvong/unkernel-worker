@@ -16,7 +16,7 @@ import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
 import { fakeAi } from "./llm-fake.ts";
-import { vclock } from "../unkernel/js/core/wasi.ts";
+import { vclock, starve } from "../unkernel/js/core/wasi.ts";
 import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
 import { GuestHttpPool } from "./guest-http.ts";
@@ -1158,6 +1158,8 @@ export class VM extends DurableObject {
 			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs } : {}),
 			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
 			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
+			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
+			idleWallMs: Math.round(vclock.idleNow()), idleWaits: vclock.idleWaits, sYield: starve.kinds.yield, sYieldGated: starve.kinds.yieldGated, sIdleTimer: starve.kinds.idleTimer, sIdleWake: starve.kinds.idleWake, sPollReady: starve.kinds.pollReady,
 		};
 	}
 	#lastStopMode: string | null = null;
@@ -1267,6 +1269,8 @@ export class VM extends DurableObject {
 		let vmRef: KernelInstance | undefined;
 		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
 		this.#webData = data;
+		// Each read that waits on golden chunks (lazy disk, R2) is a point in the open trace, if any.
+		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
 		mark("dataDiskMs");
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
@@ -1578,7 +1582,8 @@ export class VM extends DurableObject {
 	 * snapshot) and stream its stdout as it comes: one JSON line first (boot path and times), then the bytes, then
 	 * one JSON line with the exit.
 	 */
-	async #webExec(req: Request): Promise<Response> {
+	async #webExec(req0: Request): Promise<Response> {
+		const req = new Request(req0, { headers: new Headers([...req0.headers, ["x-trace-do-in", String(Date.now())]]) });
 		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown };
 		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
@@ -1631,7 +1636,9 @@ export class VM extends DurableObject {
 		const hooks = this.env as { E2E_HOOKS?: string };
 		const inj = typeof inject === "object" && inject !== null ? inject as Record<string, unknown> : {};
 		this.#traceInject = { hygieneSleepS: hooks.E2E_HOOKS === "1" ? Math.min(5, Math.max(0, Number(inj.hygieneSleepS) || 0)) : 0 };
-		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, worker: req.headers.get("x-trace-worker-at") ?? "" });
+		// The Worker stamps its Date.now() when it forwards: Worker -> DO delivery and queueing (two clocks; same machine as a rule).
+		const wAt = Number(req.headers.get("x-trace-worker-at")), doIn = Number(req.headers.get("x-trace-do-in"));
+		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 && doIn > 0 ? doIn - wAt : -1, doInToTraceMs: doIn > 0 ? Date.now() - doIn : -1 });
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
 			try {
@@ -3025,7 +3032,7 @@ export default {
 		if (wx || wm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			if (wx) return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(req);
+			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown };
