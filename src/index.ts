@@ -848,6 +848,8 @@ export class VM extends DurableObject {
 	#webGate: Promise<void> = Promise.resolve();
 	#webFromSnap = false;
 	#hopMarks: HopMark[] = [];
+	#redisSess: { sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array>; hold: Uint8Array } | null = null;
+	#redisSessLock: Promise<void> = Promise.resolve();
 	/** Traced web requests (src/otel.ts), for GET /vm/<id>/web/traces. */
 	#webTraces: WebTrace[] = [];
 	#webOpen = new Map<string, WebTrace>();
@@ -1358,67 +1360,116 @@ export class VM extends DurableObject {
 	}
 
 	/** Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set. */
-	async redisCmd(args: string[], timeoutMs = 30_000): Promise<Record<string, unknown>> {
-		if (!Array.isArray(args) || !args.length || !args.every((a) => typeof a === "string")) {
-			return { ok: false, error: "args: non-empty string[]" };
+	async #redisReadOne(sess: { reader: ReadableStreamDefaultReader<Uint8Array>; hold: Uint8Array }, timeoutMs: number): Promise<unknown> {
+		const deadline = Date.now() + timeoutMs;
+		for (;;) {
+			const parsed = parseResp(sess.hold);
+			if (parsed) { sess.hold = new Uint8Array(parsed[1]); return parsed[0]; }
+			if (Date.now() >= deadline) throw new Error("redis reply timeout");
+			const left = deadline - Date.now();
+			const got = await Promise.race([
+				sess.reader.read(),
+				new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), Math.max(1, left))),
+			]);
+			if (got.done && !got.value) break;
+			if (got.value) {
+				const n = new Uint8Array(sess.hold.length + got.value.length);
+				n.set(sess.hold); n.set(got.value, sess.hold.length); sess.hold = n;
+			}
 		}
-		const t0 = Date.now();
+		throw new Error("redis reply timeout");
+	}
+
+	async #redisOpenSess(timeoutMs: number): Promise<{ sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array>; hold: Uint8Array }> {
 		const vm = await this.#ensureWeb();
 		const sock = await vm.connect(6379, { timeout: timeoutMs });
 		const reader = sock.readable.getReader();
 		const writer = sock.writable.getWriter();
-		const readOne = async (): Promise<unknown> => {
-			let buf = new Uint8Array(0);
-			const deadline = Date.now() + timeoutMs;
-			while (Date.now() < deadline) {
-				const parsed = parseResp(buf);
-				if (parsed) return parsed[0];
-				const left = deadline - Date.now();
-				const got = await Promise.race([
-					reader.read(),
-					new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), Math.max(1, left))),
-				]);
-				if (got.done && !got.value) break;
-				if (got.value) {
-					const n = new Uint8Array(buf.length + got.value.length);
-					n.set(buf); n.set(got.value, buf.length); buf = n;
-				}
+		const sess = { sock, reader, writer, hold: new Uint8Array(0) };
+		const pass = (this.env as Env).REDIS_REQUIREPASS;
+		if (pass) {
+			await writer.write(encodeResp(["AUTH", pass]));
+			const auth = await this.#redisReadOne(sess, timeoutMs);
+			if (auth !== "OK") {
+				await this.#redisCloseSess(sess);
+				throw new Error("AUTH failed");
 			}
-			throw new Error("redis reply timeout");
-		};
-		const tConn = Date.now();
-		try {
-			const pass = (this.env as Env).REDIS_REQUIREPASS;
-			const connectMs = tConn - t0;
-			let authMs = 0;
-			if (pass) {
-				await writer.write(encodeResp(["AUTH", pass]));
-				const auth = await readOne();
-				authMs = Date.now() - tConn;
-				if (auth !== "OK") return { ok: false, error: "AUTH failed", ms: Date.now() - t0, connectMs, authMs };
-			}
-			const tCmd = Date.now();
-			await writer.write(encodeResp(args));
-			const reply = await readOne();
-			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs, cmdMs: Date.now() - tCmd, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
-		} catch (e) {
-			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
-		} finally {
-			try { await writer.close(); } catch { /* ignore */ }
-			try { reader.releaseLock(); } catch { /* ignore */ }
-			try { await sock.close(); } catch { /* ignore */ }
 		}
+		return sess;
+	}
+
+	async #redisCloseSess(s: { sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array> } | null): Promise<void> {
+		if (!s) return;
+		try { await s.writer.close(); } catch { /* ignore */ }
+		try { s.reader.releaseLock(); } catch { /* ignore */ }
+		try { await s.sock.close(); } catch { /* ignore */ }
 	}
 
 	/**
-	 * In-DO keepalive (and optional new-connection) Redis loop. No Spectrum.
-	 * Measures the vm.connect(6379) pump only. Never returns the password.
+	 * Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set.
+	 * reuse (default true): keep the guest socket and AUTH for the next command.
+	 * A failed session is dropped and retried once on a fresh connection.
 	 */
+	async redisCmd(args: string[], timeoutMs = 30_000, reuse = true): Promise<Record<string, unknown>> {
+		if (!Array.isArray(args) || !args.length || !args.every((a) => typeof a === "string")) {
+			return { ok: false, error: "args: non-empty string[]" };
+		}
+		const t0 = Date.now();
+		let unlock!: () => void;
+		const prev = this.#redisSessLock;
+		this.#redisSessLock = new Promise<void>((r) => { unlock = r; });
+		await prev;
+		const run = async (fresh: boolean): Promise<Record<string, unknown>> => {
+			const tConn = Date.now();
+			if (fresh || !this.#redisSess) {
+				await this.#redisCloseSess(this.#redisSess);
+				this.#redisSess = null;
+				this.#redisSess = await this.#redisOpenSess(timeoutMs);
+			}
+			const connectMs = Date.now() - tConn;
+			const sess = this.#redisSess!;
+			const tCmd = Date.now();
+			await sess.writer.write(encodeResp(args));
+			const reply = await this.#redisReadOne(sess, timeoutMs);
+			if (!reuse) {
+				await this.#redisCloseSess(sess);
+				this.#redisSess = null;
+			}
+			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs: 0, cmdMs: Date.now() - tCmd, reused: !fresh, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+		};
+		try {
+			const vm = await this.#ensureWeb();
+			void vm;
+			this.#webLast = Date.now();
+			this.#pulseOn();
+			this.#armKeep();
+			try {
+				return await run(!reuse || !this.#redisSess);
+			} catch (e) {
+				await this.#redisCloseSess(this.#redisSess);
+				this.#redisSess = null;
+				if (!reuse) {
+					return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+				}
+				try {
+					return await run(true);
+				} catch (e2) {
+					await this.#redisCloseSess(this.#redisSess);
+					this.#redisSess = null;
+					return { ok: false, error: String((e2 as Error)?.message ?? e2).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+				}
+			}
+		} finally {
+			unlock();
+		}
+	}
+
+	
 	async redisBench(opts: { n?: number; pipeline?: number; reuse?: boolean; cmd?: string } = {}): Promise<Record<string, unknown>> {
 		const n = Math.max(1, Math.min(20_000, Math.floor(Number(opts.n) || 1000)));
 		const pipeline = Math.max(1, Math.min(64, Math.floor(Number(opts.pipeline) || 1)));
 		const reuse = opts.reuse !== false;
-		const cmd = opts.cmd === "GET" ? "GET" : "SET";
+		const cmd = opts.cmd === "GET" ? "GET" : opts.cmd === "PING" ? "PING" : "SET";
 		const t0 = Date.now();
 		const vm = await this.#ensureWeb();
 		this.#webLast = Date.now();
@@ -1480,7 +1531,7 @@ export class VM extends DurableObject {
 				const { reader, writer } = session!;
 				for (let k = 0; k < batch; k++) {
 					const key = `b:${i + k}`;
-					await writer.write(cmd === "GET" ? encodeResp(["GET", key]) : encodeResp(["SET", key, "1"]));
+					await writer.write(cmd === "PING" ? encodeResp(["PING"]) : cmd === "GET" ? encodeResp(["GET", key]) : encodeResp(["SET", key, "1"]));
 				}
 				for (let k = 0; k < batch; k++) await readOne(reader, 30_000);
 				times.push(performance.now() - t);
@@ -1750,11 +1801,14 @@ export class VM extends DurableObject {
 	 * replaces pipeTo(stub.connect()), which cost ~10 ms Worker↔DO RTT
 	 * per request-reply (hop-bench: in-DO stages 0 ms, worker_rtt p50 10 ms).
 	 */
-	async redisPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
-		return this.#pumpGuest(6379, readable, writable);
+	/** Empty DO method: Worker-clock RTT of a trivial RPC (no guest, no Redis). */
+	async redisTick(): Promise<void> { /* hop floor */ }
+
+	async redisPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>, hop = false): Promise<void> {
+		return this.#pumpGuest(6379, readable, writable, hop);
 	}
 
-	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>, hop = false): Promise<void> {
 		if (this.#running || this.#jobs.running()) {
 			throw new Error("busy: a run or job is using this vm");
 		}
@@ -1770,10 +1824,17 @@ export class VM extends DurableObject {
 			guest = await vm.connect(port, { timeout: 30_000 });
 			console.log(`[tcp] pump guest :${port} opened in ${Date.now() - tConnect}ms inflight=${this.#webInflight} fromSnap=${this.#webFromSnap}`);
 			this.#hopMarks = [];
-			await Promise.all([
-				hopTap(readable, this.#hopMarks, "d_from_w").pipeTo(hopSink(guest.writable, this.#hopMarks, "d_to_g")),
-				hopTap(guest.readable, this.#hopMarks, "g_from_g").pipeTo(hopSink(writable, this.#hopMarks, "d_to_w")),
-			]);
+			if (hop) {
+				await Promise.all([
+					hopTap(readable, this.#hopMarks, "d_from_w").pipeTo(hopSink(guest.writable, this.#hopMarks, "d_to_g")),
+					hopTap(guest.readable, this.#hopMarks, "g_from_g").pipeTo(hopSink(writable, this.#hopMarks, "d_to_w")),
+				]);
+			} else {
+				await Promise.all([
+					readable.pipeTo(guest.writable),
+					guest.readable.pipeTo(writable),
+				]);
+			}
 			console.log(`[tcp] pump pipes done in ${Date.now() - tConnect}ms`);
 		} catch (e) {
 			console.log(`[tcp] pump error after ${Date.now() - tConnect}ms: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
@@ -2275,6 +2336,175 @@ export class PublicFastApi extends WorkerEntrypoint<Env> {
 	}
 }
 
+
+/** Concatenate RESP arrays so one stream write (one RPC chunk) carries a pipeline. */
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+	const n = parts.reduce((a, p) => a + p.length, 0);
+	const out = new Uint8Array(n);
+	let o = 0;
+	for (const p of parts) { out.set(p, o); o += p.length; }
+	return out;
+}
+
+function redisOp(cmd: "PING" | "GET" | "SET", key: string): Uint8Array {
+	if (cmd === "PING") return encodeResp(["PING"]);
+	if (cmd === "GET") return encodeResp(["GET", key]);
+	return encodeResp(["SET", key, "1"]);
+}
+
+/**
+ * Worker-clock Redis bench (LD-3). Times a long-lived redisPump (same path as Spectrum)
+ * for PING/GET/SET, plus a trivial DO RPC ping. Records Worker colo and DO colo.
+ * Stages: Worker→DO stream RTT, DO recv→guest write (bridge), guest write→reply (Redis),
+ * guest reply→DO send (bridge). hop=false skips in-DO marks (production pump path).
+ * coalesce=true writes a pipeline as one chunk. Never returns the password.
+ */
+async function redisWbench(env: Env, stub: DurableObjectStub<VM>, req: Request): Promise<Record<string, unknown>> {
+	const tEnter = performance.now();
+	const workerColo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
+	let n = 50, pipeline = 1, hop = true, coalesce = true, reuse = true, mode: "pump" | "rpc" = "pump";
+	let cmd: "PING" | "GET" | "SET" = "PING";
+	try {
+		const b = await req.json() as { n?: unknown; pipeline?: unknown; cmd?: unknown; hop?: unknown; coalesce?: unknown; reuse?: unknown; mode?: unknown };
+		if (typeof b.n === "number") n = b.n;
+		if (typeof b.pipeline === "number") pipeline = b.pipeline;
+		if (b.cmd === "GET" || b.cmd === "SET" || b.cmd === "PING") cmd = b.cmd;
+		if (b.hop === false) hop = false;
+		if (b.coalesce === false) coalesce = false;
+		if (b.reuse === false) reuse = false;
+		if (b.mode === "rpc") mode = "rpc";
+	} catch { /* defaults */ }
+	n = Math.max(1, Math.min(2000, Math.floor(n)));
+	pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
+
+	const rpcMs: number[] = [];
+	for (let i = 0; i < 8; i++) {
+		const t = performance.now();
+		await stub.redisTick();
+		rpcMs.push(performance.now() - t);
+	}
+
+	if (mode === "rpc") {
+		const args = (i: number) => cmd === "PING" ? ["PING"] : cmd === "GET" ? ["GET", "wbench:k"] : ["SET", `w:${i}`, "1"];
+		if (cmd === "GET") await stub.redisCmd(["SET", "wbench:k", "1"], 30_000, reuse);
+		for (let i = 0; i < 4; i++) await stub.redisCmd(args(i), 30_000, reuse); // warm
+		const rtts: number[] = [];
+		const tLoop = performance.now();
+		for (let i = 0; i < n; i++) {
+			const t = performance.now();
+			const r = await stub.redisCmd(args(1000 + i), 30_000, reuse);
+			if (!(r as { ok?: boolean }).ok) throw new Error(String((r as { error?: string }).error ?? "redisCmd failed"));
+			rtts.push(performance.now() - t);
+		}
+		const loopMs = performance.now() - tLoop;
+		const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+		return {
+			ok: true, n, pipeline: 1, cmd, mode, reuse, hop: false, coalesce: false,
+			loopMs: Math.round(loopMs * 1000) / 1000,
+			handlerMs: Math.round((performance.now() - tEnter) * 1000) / 1000,
+			rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+			worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
+			rpcPing_p50: hopPct(rpcMs, 50), rpcPing_p99: hopPct(rpcMs, 99),
+			workerColo, doColo: here.colo, doLoc: here.loc,
+		};
+	}
+
+	await stub.tcpHopReset();
+	const toDo = new IdentityTransformStream();
+	const fromDo = new IdentityTransformStream();
+	const marks: HopMark[] = [];
+	const tOpen = performance.now();
+	const pumpP = stub.redisPump(toDo.readable, fromDo.writable, hop);
+	const writer = hopSink(toDo.writable, marks, "w_to_do").getWriter();
+	const reader = hopTap(fromDo.readable, marks, "w_from_do").getReader();
+	const openMs = performance.now() - tOpen;
+	let hold = new Uint8Array(0);
+	const readOne = async (): Promise<unknown> => {
+		const deadline = performance.now() + 15_000;
+		for (;;) {
+			const parsed = parseResp(hold);
+			if (parsed) { hold = new Uint8Array(parsed[1]); return parsed[0]; }
+			if (performance.now() >= deadline) throw new Error("wbench reply timeout");
+			const got = await reader.read();
+			if (got.done) throw new Error("wbench closed");
+			if (got.value) {
+				const nb = new Uint8Array(hold.length + got.value.length);
+				nb.set(hold); nb.set(got.value, hold.length); hold = nb;
+			}
+		}
+	};
+	const pass = env.REDIS_REQUIREPASS;
+	if (pass) {
+		await writer.write(encodeResp(["AUTH", pass]));
+		const auth = await readOne();
+		if (auth !== "OK") throw new Error("wbench AUTH failed");
+		marks.length = 0;
+	}
+	if (cmd === "GET") {
+		await writer.write(encodeResp(["SET", "wbench:k", "1"]));
+		await readOne();
+		marks.length = 0;
+		await stub.tcpHopReset();
+	}
+	const rtts: number[] = [];
+	const tLoop = performance.now();
+	let i = 0;
+	while (i < n) {
+		const batch = Math.min(pipeline, n - i);
+		const ops: Uint8Array[] = [];
+		for (let k = 0; k < batch; k++) ops.push(redisOp(cmd, cmd === "GET" ? "wbench:k" : `w:${i + k}`));
+		const t = performance.now();
+		if (coalesce) await writer.write(batch === 1 ? ops[0]! : concatBytes(ops));
+		else for (const op of ops) await writer.write(op);
+		for (let k = 0; k < batch; k++) await readOne();
+		rtts.push(performance.now() - t);
+		i += batch;
+	}
+	const loopMs = performance.now() - tLoop;
+	try { await writer.close(); } catch { /* ignore */ }
+	try { await reader.cancel(); } catch { /* ignore */ }
+	try { await Promise.race([pumpP, new Promise((r) => setTimeout(r, 2000))]); } catch { /* pump ends with the streams */ }
+	const doStats = hop ? await stub.tcpHopStats() : { marks: [] as HopMark[] };
+	const doMarks = doStats.marks ?? [];
+	const dFrom: number[] = [], dToG: number[] = [], gFrom: number[] = [], dToW: number[] = [];
+	for (const m of doMarks) {
+		if (m.loc === "d_from_w") dFrom.push(m.t);
+		else if (m.loc === "d_to_g") dToG.push(m.t);
+		else if (m.loc === "g_from_g") gFrom.push(m.t);
+		else if (m.loc === "d_to_w") dToW.push(m.t);
+	}
+	const pair = (a: number[], b: number[]) => {
+		const n = Math.min(a.length, b.length);
+		const xs: number[] = [];
+		for (let i = 0; i < n; i++) xs.push(b[i]! - a[i]!);
+		return xs;
+	};
+	const wTo: number[] = [], wFrom: number[] = [];
+	for (const m of marks) {
+		if (m.loc === "w_to_do") wTo.push(m.t);
+		else if (m.loc === "w_from_do") wFrom.push(m.t);
+	}
+	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
+	const handlerMs = performance.now() - tEnter;
+	return {
+		ok: true, n, pipeline, cmd, hop, coalesce, sameUrl: true,
+		openMs: Math.round(openMs * 1000) / 1000,
+		loopMs: Math.round(loopMs * 1000) / 1000,
+		handlerMs: Math.round(handlerMs * 1000) / 1000,
+		rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+		worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
+		worker_write_to_read_p50: hopPct(pair(wTo, wFrom), 50),
+		rpcPing_p50: hopPct(rpcMs, 50), rpcPing_p99: hopPct(rpcMs, 99),
+		do_recv_to_guest_write_p50: hop ? hopPct(pair(dFrom, dToG), 50) : null,
+		guest_write_to_reply_p50: hop ? hopPct(pair(dToG, gFrom), 50) : null,
+		guest_reply_to_do_send_p50: hop ? hopPct(pair(gFrom, dToW), 50) : null,
+		do_recv_to_send_p50: hop ? hopPct(pair(dFrom, dToW), 50) : null,
+		bridge_p50: hop ? hopPct([...pair(dFrom, dToG).map((x, i) => x + (pair(gFrom, dToW)[i] ?? 0))], 50) : null,
+		counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
+		workerColo, doColo: here.colo, doLoc: here.loc,
+	};
+}
+
 export default {
 	async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		const url = new URL(req.url);
@@ -2457,7 +2687,7 @@ export default {
 			return Response.json(wb[2] === "restore" ? await stub.redisRestore() : await stub.redisStop());
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
-		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench))?$/.exec(url.pathname);
+		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench|wbench))?$/.exec(url.pathname);
 		if (rds) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
@@ -2473,7 +2703,8 @@ export default {
 				let b: { args?: unknown };
 				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 				if (!Array.isArray(b.args) || !b.args.length || !b.args.every((a) => typeof a === "string")) return new Response("args: non-empty string[]\n", { status: 400 });
-				return Response.json(await stub.redisCmd(b.args as string[]));
+				const reuse = (b as { reuse?: unknown }).reuse !== false;
+				return Response.json(await stub.redisCmd(b.args as string[], 30_000, reuse));
 			}
 			if (rds[2] === "stop" && req.method === "POST") {
 				let drop = false;
@@ -2496,116 +2727,8 @@ export default {
 				if (b.mode !== "always" && b.mode !== "everysec" && b.mode !== "no") return new Response("mode: always|everysec|no\n", { status: 400 });
 				return Response.json(await stub.redisFsync(b.mode));
 			}
-			if (rds[2] === "hop-bench" && req.method === "POST") {
-				let n = 50, pipeline = 1;
-				try { const b = await req.json() as { n?: number; pipeline?: number }; if (typeof b.n === "number") n = b.n; if (typeof b.pipeline === "number") pipeline = b.pipeline; } catch { /* defaults */ }
-				n = Math.max(1, Math.min(2000, Math.floor(n)));
-				pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
-				const stub = vmOf(ns, rds[1]);
-				await stub.tcpHopReset();
-				const toDo = new IdentityTransformStream();
-				const fromDo = new IdentityTransformStream();
-				const marks: HopMark[] = [];
-				const tOpen = performance.now();
-				const pumpP = stub.redisPump(toDo.readable, fromDo.writable);
-				const writer = hopSink(toDo.writable, marks, "w_to_do").getWriter();
-				const reader = hopTap(fromDo.readable, marks, "w_from_do").getReader();
-				const openMs = performance.now() - tOpen;
-				let hold = new Uint8Array(0);
-				const readOne = async (): Promise<unknown> => {
-					const deadline = performance.now() + 15_000;
-					for (;;) {
-						const parsed = parseResp(hold);
-						if (parsed) { hold = new Uint8Array(parsed[1]); return parsed[0]; }
-						if (performance.now() >= deadline) throw new Error("hop-bench reply timeout");
-						const got = await reader.read();
-						if (got.done) throw new Error("hop-bench closed");
-						if (got.value) {
-							const nb = new Uint8Array(hold.length + got.value.length);
-							nb.set(hold); nb.set(got.value, hold.length); hold = nb;
-						}
-					}
-				};
-				const pass = env.REDIS_REQUIREPASS;
-				if (pass) {
-					await writer.write(encodeResp(["AUTH", pass]));
-					const auth = await readOne();
-					if (auth !== "OK") throw new Error("hop-bench AUTH failed");
-					// Keep the same #hopMarks array the connect() pipes close over.
-					// Worker marks are cleared in place; DO marks stay so AUTH is included
-					// and identifiable as the first d_from_w. In-place tcpHopReset is used
-					// only before connect().
-					marks.length = 0;
-				}
-				const rtts: number[] = [];
-				const tLoop = performance.now();
-				let i = 0;
-				while (i < n) {
-					const batch = Math.min(pipeline, n - i);
-					const t = performance.now();
-					for (let k = 0; k < batch; k++) await writer.write(encodeResp(["SET", `h:${i + k}`, "1"]));
-					for (let k = 0; k < batch; k++) await readOne();
-					rtts.push(performance.now() - t);
-					i += batch;
-				}
-				const loopMs = performance.now() - tLoop;
-				try { await writer.close(); } catch { /* ignore */ }
-				try { await reader.cancel(); } catch { /* ignore */ }
-				try { await Promise.race([pumpP, new Promise((r) => setTimeout(r, 2000))]); } catch { /* pump ends with the streams */ }
-				const doStats = await stub.tcpHopStats();
-				const doMarks = doStats.marks ?? [];
-				// Pair d_from_w -> d_to_g -> g_from_g -> d_to_w in order
-				const dFrom: number[] = [], dToG: number[] = [], gFrom: number[] = [], dToW: number[] = [];
-				for (const m of doMarks) {
-					if (m.loc === "d_from_w") dFrom.push(m.t);
-					else if (m.loc === "d_to_g") dToG.push(m.t);
-					else if (m.loc === "g_from_g") gFrom.push(m.t);
-					else if (m.loc === "d_to_w") dToW.push(m.t);
-				}
-				const pair = (a: number[], b: number[]) => {
-					const n = Math.min(a.length, b.length);
-					const xs: number[] = [];
-					for (let i = 0; i < n; i++) xs.push(b[i]! - a[i]!);
-					return xs;
-				};
-				const wTo: number[] = [], wFrom: number[] = [];
-				for (const m of marks) {
-					if (m.loc === "w_to_do") wTo.push(m.t);
-					else if (m.loc === "w_from_do") wFrom.push(m.t);
-				}
-				return Response.json({
-					ok: true, n, pipeline, openMs,
-					loopMs: Math.round(loopMs * 1000) / 1000,
-					rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
-					worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
-					worker_write_to_read_p50: hopPct(pair(wTo, wFrom), 50),
-					do_recv_to_guest_write_p50: hopPct(pair(dFrom, dToG), 50),
-					guest_write_to_reply_p50: hopPct(pair(dToG, gFrom), 50),
-					guest_reply_to_do_send_p50: hopPct(pair(gFrom, dToW), 50),
-					do_recv_to_send_p50: hopPct(pair(dFrom, dToW), 50),
-					counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
-					do_dt_p50: {
-						d_from_w_to_d_to_g: hopPct(pair(dFrom, dToG), 50),
-						d_to_g_to_g_from_g: hopPct(pair(dToG, gFrom), 50),
-						g_from_g_to_d_to_w: hopPct(pair(gFrom, dToW), 50),
-					},
-					chunk_bytes: {
-						wTo: marks.filter((m) => m.loc === "w_to_do").map((m) => m.n),
-						wFrom: marks.filter((m) => m.loc === "w_from_do").map((m) => m.n),
-						dFrom: doMarks.filter((m) => m.loc === "d_from_w").map((m) => m.n),
-						dToG: doMarks.filter((m) => m.loc === "d_to_g").map((m) => m.n),
-						gFrom: doMarks.filter((m) => m.loc === "g_from_g").map((m) => m.n),
-						dToW: doMarks.filter((m) => m.loc === "d_to_w").map((m) => m.n),
-					},
-					do_marks_rel: (() => {
-						const t0 = doMarks[0]?.t ?? 0;
-						return doMarks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
-					})(),
-					worker_marks_rel: (() => {
-						const t0 = marks[0]?.t ?? 0;
-						return marks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
-					})(),
-				});
+			if ((rds[2] === "hop-bench" || rds[2] === "wbench") && req.method === "POST") {
+				return Response.json(await redisWbench(env, stub, req));
 			}
 			if (rds[2] === "bench" && req.method === "POST") {
 				let b: { n?: unknown; pipeline?: unknown; reuse?: unknown; cmd?: unknown } = {};
