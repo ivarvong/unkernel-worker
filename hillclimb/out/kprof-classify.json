@@ -1,0 +1,158 @@
+{
+  "total": 14375,
+  "leafClass": {
+    "anon": {
+      "samples": 9599,
+      "pct": 66.78
+    },
+    "cc1": {
+      "samples": 2179,
+      "pct": 15.16
+    },
+    "other": {
+      "samples": 1478,
+      "pct": 10.28
+    },
+    "libc_or_alloc": {
+      "samples": 836,
+      "pct": 5.82
+    },
+    "shell": {
+      "samples": 243,
+      "pct": 1.69
+    },
+    "linker_or_as": {
+      "samples": 35,
+      "pct": 0.24
+    },
+    "posix_io": {
+      "samples": 4,
+      "pct": 0.03
+    },
+    "syscall_or_kernel": {
+      "samples": 1,
+      "pct": 0.01
+    }
+  },
+  "inclusiveClass": {
+    "cc1": {
+      "samples": 12741,
+      "pct": 88.63
+    },
+    "anon": {
+      "samples": 9599,
+      "pct": 66.78
+    },
+    "libc_or_alloc": {
+      "samples": 4719,
+      "pct": 32.83
+    },
+    "other": {
+      "samples": 4528,
+      "pct": 31.5
+    },
+    "linker_or_as": {
+      "samples": 1307,
+      "pct": 9.09
+    },
+    "shell": {
+      "samples": 466,
+      "pct": 3.24
+    },
+    "syscall_or_kernel": {
+      "samples": 66,
+      "pct": 0.46
+    },
+    "posix_io": {
+      "samples": 6,
+      "pct": 0.04
+    }
+  },
+  "interestingFrames": [
+    {
+      "name": "ld-musl-aarch64.so.1+0x18200",
+      "samples": 6512,
+      "pct": 45.3
+    },
+    {
+      "name": "_Z14c_cpp_builtinsP10cpp_reader",
+      "samples": 84,
+      "pct": 0.58
+    },
+    {
+      "name": "_Z10cpp_defineP10cpp_readerPKc",
+      "samples": 48,
+      "pct": 0.33
+    },
+    {
+      "name": "_Z24aarch64_cpu_cpp_builtinsP10cpp_reader",
+      "samples": 4,
+      "pct": 0.03
+    },
+    {
+      "name": "_Z42define_language_independent_builtin_macrosP10cpp_reader",
+      "samples": 4,
+      "pct": 0.03
+    },
+    {
+      "name": "_Z20cpp_define_formattedP10cpp_readerPKcz",
+      "samples": 4,
+      "pct": 0.03
+    },
+    {
+      "name": "_Z9cpp_undefP10cpp_readerPKc",
+      "samples": 4,
+      "pct": 0.03
+    },
+    {
+      "name": "_Z17cpp_init_builtinsP10cpp_readeri",
+      "samples": 4,
+      "pct": 0.03
+    },
+    {
+      "name": "_Z34thread_prologue_and_epilogue_insnsv",
+      "samples": 3,
+      "pct": 0.02
+    },
+    {
+      "name": "mmap",
+      "samples": 2,
+      "pct": 0.01
+    },
+    {
+      "name": "_Z18rewrite_out_of_ssaP9ssaexpand",
+      "samples": 2,
+      "pct": 0.01
+    },
+    {
+      "name": "_bfd_elf_write_object_contents",
+      "samples": 2,
+      "pct": 0.01
+    },
+    {
+      "name": "bfd_read",
+      "samples": 2,
+      "pct": 0.01
+    },
+    {
+      "name": "_Z29overwrite_decl_assembler_nameP9tree_nodeS0_",
+      "samples": 1,
+      "pct": 0.01
+    },
+    {
+      "name": "_ZN2wi14fits_to_tree_pI8poly_intILj2E16generic_wide_intI20wide_int_ref_storageILb0ELb1EEEEEEbRKT_PK9tree_node",
+      "samples": 1,
+      "pct": 0.01
+    },
+    {
+      "name": "_Z13cpp_get_tokenP10cpp_reader",
+      "samples": 1,
+      "pct": 0.01
+    },
+    {
+      "name": "fread_unlocked",
+      "samples": 1,
+      "pct": 0.01
+    }
+  ]
+}

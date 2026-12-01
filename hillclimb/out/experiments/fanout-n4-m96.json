@@ -1,0 +1,111 @@
+{
+  "label": "local-miniflare",
+  "name": "fanout-n4-m96",
+  "at": "2026-11-30T02:07:27.238Z",
+  "url": "http://127.0.0.1:8792",
+  "n": 4,
+  "memoryMiB": 96,
+  "swap": 0,
+  "cmd": "dd if=/dev/zero bs=1024 count=1024 2>/dev/null | gzip -1 > /tmp/z.gz && wc -c /tmp/z.gz && i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done; echo done-$i",
+  "wallMs": 16701,
+  "ok": 4,
+  "aggregateJobsPerSec": 0.24,
+  "sumElapsedMs": 65040,
+  "maxElapsedMs": 16640,
+  "sumCmdMs": 63242,
+  "maxCmdMs": 16046,
+  "parallelism": 3.89,
+  "note": "local miniflare: all Durable Objects share one isolate and one core of this box. Production places DOs in separate isolates (still one guest core each) so aggregate throughput can scale with the number of isolates, up to account limits. A 110 MiB isolate budget admits only one 96 MiB guest at a time; extra VMs shrink to 64 or wait (IsolateBusy).",
+  "runs": [
+    {
+      "vm": "hcfan0",
+      "ok": true,
+      "cmdMs": 16046,
+      "bootMs": 290,
+      "elapsedMs": 16481,
+      "wallMs": 16563,
+      "code": 0,
+      "state": "done",
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 2,
+        "wasmMiB": 192,
+        "live": [
+          "run:6c1490c1:96",
+          "run:b142710f:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 96,
+      "out": "1051 /tmp/z.gz\ndone-30000"
+    },
+    {
+      "vm": "hcfan1",
+      "ok": true,
+      "cmdMs": 15932,
+      "bootMs": 609,
+      "elapsedMs": 16549,
+      "wallMs": 16596,
+      "code": 0,
+      "state": "done",
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 3,
+        "wasmMiB": 288,
+        "live": [
+          "run:6c1490c1:96",
+          "run:b142710f:96",
+          "run:b7d51525:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 96,
+      "out": "1051 /tmp/z.gz\ndone-30000"
+    },
+    {
+      "vm": "hcfan2",
+      "ok": true,
+      "cmdMs": 15267,
+      "bootMs": 91,
+      "elapsedMs": 15370,
+      "wallMs": 15511,
+      "code": 0,
+      "state": "done",
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "run:6c1490c1:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 96,
+      "out": "1051 /tmp/z.gz\ndone-30000"
+    },
+    {
+      "vm": "hcfan3",
+      "ok": true,
+      "cmdMs": 15997,
+      "bootMs": 636,
+      "elapsedMs": 16640,
+      "wallMs": 16672,
+      "code": 0,
+      "state": "done",
+      "isolate": {
+        "id": "2606c185",
+        "kernels": 4,
+        "wasmMiB": 384,
+        "live": [
+          "run:6c1490c1:96",
+          "run:b142710f:96",
+          "run:b7d51525:96",
+          "run:a06eda75:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "memoryMiB": 96,
+      "out": "1051 /tmp/z.gz\ndone-30000"
+    }
+  ]
+}

@@ -1,35 +1,36 @@
 // SPDX-License-Identifier: MIT
-// unkernel on Cloudflare Workers: the kernel runs in a Durable Object, the terminal is a WebSocket.
-//
-// Set your names here: the Worker name (`unkernel`), the R2 bucket (GOLDEN) and the CI Worker's name (`unkernel-ci`,
-// ci-worker/cloudflare.config.ts). The account is the one `npx cf auth login` uses. Secrets: README.md, Tokens.
-import { bindings, exports, type CloudflareConfig } from "cf/config";
+// Production config for the Redis-as-a-service PoC ONLY.
+// Worker name, DO namespaces, and R2 bucket are all new and distinct from
+// unkernel / unkernel-ci / unkernel-golden / ply / feathers3-fleet / ephem / nd / lantern.
+import { bindings, exports, triggers, type CloudflareConfig } from "cf/config";
 
 export default {
 	worker: {
-		name: "unkernel",
+		name: "unkernel-redis-poc",
 		compatibilityDate: "2026-11-23",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "./src/index.ts",
-		assets: {},
+		assets: {
+			// So GET /?code= is handled by the Worker (sets the session cookie) instead of static index.html.
+			runWorkerFirst: ["/", "/index.html"],
+		},
 		observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
 		limits: { cpuMs: 300000 },
 		exports: {
 			VM: exports.durableObject({ storage: "sqlite" }),
 		},
+		// Public inbound TCP (Spectrum + Worker origin) is attempted separately.
+		// This trigger declares the Worker connect() handler; it does not bind 127.0.0.1.
+		triggers: [
+			triggers.connect({ protocol: "tcp", port: 6379 }),
+		],
 		env: {
-			// CI golden disks (src/golden.ts), created with `cf r2 buckets create --name unkernel-golden`.
-			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
-			// /ci/ is forwarded to the CI orchestrator Worker (ci-worker/cloudflare.config.ts).
-			CI_WORKER: bindings.worker({ worker: "unkernel-ci" }),
-			// A job-API job tells its CI run when it ends (job.ts notify -> CI.jobDone), so the CI need not poll it.
-			// unkernel-ci's CI class: deploy unkernel-ci first.
-			CI_DO: bindings.durableObject({ worker: "unkernel-ci", exportName: "CI" }),
-			// job.ts tells a hop that died across a deploy apart from one that died of its own (env.VERSION.id).
+			ASSETS: bindings.assets(),
+			GOLDEN: bindings.r2({ name: "unkernel-redis-poc-golden" }),
 			VERSION: bindings.versionMetadata(),
-			// Guest egress (net.ts egressPolicy): EGRESS is deliberately not set, which is the strict allowlist
-			// (npm, github, codeload, objects.githubusercontent, dl-cdn; ports 80/443; gateway GET/HEAD only).
-			// "open" is for trusted operator Workers only, never this one.
+			REDIS_VM: bindings.text("redis96"),
+			REDIS_PORTS: bindings.text("6379:redis96"),
+			REDIS_MAXMEMORY: bindings.text("64mb"),
 		},
 	},
 } satisfies CloudflareConfig;

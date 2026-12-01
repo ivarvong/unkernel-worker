@@ -1,0 +1,1213 @@
+{
+  "label": "local-miniflare",
+  "notProduction": true,
+  "atZone": "America/New_York",
+  "measuredAt": "2026-11-30 22:36\u201322:44 America/New_York",
+  "port": "127.0.0.1:8793",
+  "inspector": "127.0.0.1:9241",
+  "goal": ">=2x CPU on interpreter-bound CI suite (hello/multifile gcc, tar+gzip, awk/sed, jq) and micros. JIT=0 size win was not enough.",
+  "conclusion": {
+    "reachable_2x": false,
+    "why": "workerd cannot compile wasm from bytes, so the only measured ~2.5x path (decoded-tier 25\u201330 host cycles/insn vs compiled modules 10\u201312) is unavailable. On the shipped KWEMU_JIT=0 pin, kw_run (runOps + inlined handlers) is 87\u201390% of host samples; execGeneric/decode.exec, translate, and TLB slow paths are each <0.5%. Guest mix is spread across already-specialized integer ALU, loads/stores, branches, and flag ALU; no kind exceeds ~10\u201313%. Official rejected designs already measured threaded dispatch and return_call_indirect as ~2x slower, flag-ALU+B.cond fusion as a 5\u20138% regression, and chaining interpreted blocks as 2\u20134% slower. If every dispatch mispredict vanished, at most ~23% of runOps. Lazy flags, page-keyed decode caches, scalar FP ops, and larger TLBs cannot deliver 2x given these shares. No structural interpreter change was shipped; losers were not re-tried without a new reason.",
+    "changesTriedThisPass": [],
+    "prs": [],
+    "releaseTag": null,
+    "deployedVersionId": null,
+    "productionNumbers": null,
+    "productionNote": "No production deploy. Deploy of unkernel-redis-poc was authorized only after a measured CPU win. None was shipped. No other Workers/buckets/DOs were touched."
+  },
+  "pins": {
+    "workerKernel": "worker-kernel-a039a644",
+    "wasmSha256": "a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54",
+    "sizeBytes": 10588414,
+    "unkernelBuildRev": "e1608495aac4be1b71830f0cc135db298d083fa6",
+    "unkernelMain": "6350e95",
+    "workerMain": "d53a790",
+    "uts": "#21670fe1125a",
+    "kwemuJit": 0
+  },
+  "methodology": {
+    "counts": "Local-only KWEMU_STATS=1 KWEMU_JIT=0 kernel (10,594,898 B, sha256 7c5c97ea82ce46596b5fb639a2c19a7059623f44ed618c6c4b396d24e56fb56b). Counters read from struct kw_cpu.stats at offset 176 via a local /run hook (not committed). Offset validated: uname histSum \u2248 icount. Wall ms on the stats kernel are NOT for A/B timing. blocks counts block entries; block_insns is decoded length charged per entry (overcounts early exits). Executed insns per entry = icount / blocks.",
+    "time": "Shipped JIT=0 pin a039a644 restored to src/unkernel.wasm. workerd inspector 127.0.0.1:9241, Profiler.start/stop, 100 \u00b5s sampling, Origin header required. wasm-function[N] mapped through the bundle name section. runOps, doOp, and execGeneric are inlined into kw_run on this pin, so V8 cannot attribute time per decoded-op kind; leftover helpers (decode.exec, translate, loadSlow/storeSlow, FP/SIMD) remain separate functions. Single-run cmdMs; not suite p50.",
+    "harness": "Same guest hc1, 96 MiB, 127.0.0.1:8793. Identities: multifile -931534592; jq filter 1 MB length 21363."
+  },
+  "counts_statsKernel": {
+    "multifile_gcc": {
+      "ok": true,
+      "wallMs_statsKernel_notForTiming": 9499,
+      "icount": 1426590401,
+      "core": {
+        "lookups_slow": 717651,
+        "revalidated": 100133,
+        "decoded": 613357,
+        "resets": 37,
+        "blocks": 154539375,
+        "block_insns": 2590374628,
+        "single_steps": 106834,
+        "walks_r": 625775,
+        "walks_w": 101203,
+        "walks_x": 47197,
+        "generic_ops": 2278943
+      },
+      "decodeShare": 0.00042994611457504125,
+      "slowLookupShare": 0.000503053293711318,
+      "genericShare": 0.0015974753498989793,
+      "insnsPerBlockDecoded": 16.76190697678181,
+      "insnsPerBlockExec": 9.231242206072077,
+      "classShare": {
+        "load": 0.1855991157759094,
+        "store": 0.0769157152067505,
+        "mem": 0.2625148309826599,
+        "flagAlu": 0.15073274630844793,
+        "branch": 0.2319436747703169,
+        "generic": 0.0015974753498989793
+      },
+      "top": [
+        {
+          "kind": "bcond_x",
+          "n": 141461020,
+          "pct": 9.916
+        },
+        {
+          "kind": "add_i",
+          "n": 132995812,
+          "pct": 9.323
+        },
+        {
+          "kind": "adds_i",
+          "n": 117248716,
+          "pct": 8.219
+        },
+        {
+          "kind": "movi",
+          "n": 106325834,
+          "pct": 7.453
+        },
+        {
+          "kind": "mov",
+          "n": 106027622,
+          "pct": 7.432
+        },
+        {
+          "kind": "ldr64_i",
+          "n": 100677760,
+          "pct": 7.057
+        },
+        {
+          "kind": "add_rr",
+          "n": 47320844,
+          "pct": 3.317
+        },
+        {
+          "kind": "cbz_x",
+          "n": 44282321,
+          "pct": 3.104
+        },
+        {
+          "kind": "br",
+          "n": 40920734,
+          "pct": 2.868
+        },
+        {
+          "kind": "addsub_r",
+          "n": 35420913,
+          "pct": 2.483
+        },
+        {
+          "kind": "adds_rr",
+          "n": 35392760,
+          "pct": 2.481
+        },
+        {
+          "kind": "stp64",
+          "n": 31930042,
+          "pct": 2.238
+        },
+        {
+          "kind": "str64_i",
+          "n": 31730516,
+          "pct": 2.224
+        },
+        {
+          "kind": "ldp64",
+          "n": 30716081,
+          "pct": 2.153
+        },
+        {
+          "kind": "ldr32_i",
+          "n": 28939478,
+          "pct": 2.029
+        },
+        {
+          "kind": "tbz_x",
+          "n": 26972576,
+          "pct": 1.891
+        },
+        {
+          "kind": "ldr8_i",
+          "n": 26881276,
+          "pct": 1.884
+        },
+        {
+          "kind": "logic_i",
+          "n": 24051988,
+          "pct": 1.686
+        },
+        {
+          "kind": "bl",
+          "n": 23812474,
+          "pct": 1.669
+        },
+        {
+          "kind": "ldr8_r",
+          "n": 23342743,
+          "pct": 1.636
+        },
+        {
+          "kind": "csel",
+          "n": 21146053,
+          "pct": 1.482
+        },
+        {
+          "kind": "ubfm",
+          "n": 19361425,
+          "pct": 1.357
+        },
+        {
+          "kind": "b_f",
+          "n": 17818712,
+          "pct": 1.249
+        },
+        {
+          "kind": "str32_i",
+          "n": 17438796,
+          "pct": 1.222
+        },
+        {
+          "kind": "logic_r",
+          "n": 16600811,
+          "pct": 1.164
+        }
+      ]
+    },
+    "jq_ident_1mb": {
+      "ok": true,
+      "wallMs_statsKernel_notForTiming": 3305,
+      "icount": 567551533,
+      "core": {
+        "lookups_slow": 8342,
+        "revalidated": 713,
+        "decoded": 7604,
+        "resets": 0,
+        "blocks": 96549185,
+        "block_insns": 949606557,
+        "single_steps": 28378,
+        "walks_r": 54449,
+        "walks_w": 37320,
+        "walks_x": 268,
+        "generic_ops": 194705
+      },
+      "decodeShare": 1.339790231876618e-05,
+      "slowLookupShare": 1.4698224768956796e-05,
+      "genericShare": 0.0003430613586237992,
+      "insnsPerBlockDecoded": 9.83546942421109,
+      "insnsPerBlockExec": 5.878366896623726,
+      "classShare": {
+        "load": 0.17336906039156094,
+        "store": 0.11245220264430156,
+        "mem": 0.2858212630358625,
+        "flagAlu": 0.08752798840559206,
+        "branch": 0.2708029915584776,
+        "generic": 0.0003430613586237992
+      },
+      "top": [
+        {
+          "kind": "mov",
+          "n": 74208081,
+          "pct": 13.075
+        },
+        {
+          "kind": "add_i",
+          "n": 44984005,
+          "pct": 7.926
+        },
+        {
+          "kind": "bcond_x",
+          "n": 44290550,
+          "pct": 7.804
+        },
+        {
+          "kind": "br",
+          "n": 32792677,
+          "pct": 5.778
+        },
+        {
+          "kind": "movi",
+          "n": 31673502,
+          "pct": 5.581
+        },
+        {
+          "kind": "ldr64_i",
+          "n": 29876035,
+          "pct": 5.264
+        },
+        {
+          "kind": "adds_i",
+          "n": 28148740,
+          "pct": 4.96
+        },
+        {
+          "kind": "cbz_x",
+          "n": 21438803,
+          "pct": 3.777
+        },
+        {
+          "kind": "ldp64",
+          "n": 20799102,
+          "pct": 3.665
+        },
+        {
+          "kind": "stp64",
+          "n": 19266956,
+          "pct": 3.395
+        },
+        {
+          "kind": "ldr32_i",
+          "n": 16899959,
+          "pct": 2.978
+        },
+        {
+          "kind": "adds_rr",
+          "n": 15211819,
+          "pct": 2.68
+        },
+        {
+          "kind": "bl",
+          "n": 15016256,
+          "pct": 2.646
+        },
+        {
+          "kind": "tbz_x",
+          "n": 13870833,
+          "pct": 2.444
+        },
+        {
+          "kind": "logic_i",
+          "n": 13856745,
+          "pct": 2.441
+        },
+        {
+          "kind": "add_rr",
+          "n": 13007998,
+          "pct": 2.292
+        },
+        {
+          "kind": "ldp64_w",
+          "n": 12893919,
+          "pct": 2.272
+        },
+        {
+          "kind": "stp64_w",
+          "n": 12892004,
+          "pct": 2.272
+        },
+        {
+          "kind": "str64_i",
+          "n": 10328958,
+          "pct": 1.82
+        },
+        {
+          "kind": "ldr8_i",
+          "n": 9741490,
+          "pct": 1.716
+        },
+        {
+          "kind": "b_f",
+          "n": 9089116,
+          "pct": 1.601
+        },
+        {
+          "kind": "str8_i",
+          "n": 9003731,
+          "pct": 1.586
+        },
+        {
+          "kind": "bl_f",
+          "n": 8500603,
+          "pct": 1.498
+        },
+        {
+          "kind": "str32_i",
+          "n": 7922834,
+          "pct": 1.396
+        },
+        {
+          "kind": "ubfm",
+          "n": 7146739,
+          "pct": 1.259
+        }
+      ]
+    },
+    "jq_filter_1mb": {
+      "ok": true,
+      "wallMs_statsKernel_notForTiming": 2908,
+      "icount": 428163051,
+      "core": {
+        "lookups_slow": 8627,
+        "revalidated": 780,
+        "decoded": 7822,
+        "resets": 0,
+        "blocks": 76388713,
+        "block_insns": 718929655,
+        "single_steps": 19713,
+        "walks_r": 53244,
+        "walks_w": 42097,
+        "walks_x": 306,
+        "generic_ops": 216827
+      },
+      "decodeShare": 1.8268741269783225e-05,
+      "slowLookupShare": 2.0148866138381473e-05,
+      "genericShare": 0.0005064122172466489,
+      "insnsPerBlockDecoded": 9.411464426688273,
+      "insnsPerBlockExec": 5.605056482624599,
+      "classShare": {
+        "load": 0.19639949734943382,
+        "store": 0.11801343175686592,
+        "mem": 0.31441292910629975,
+        "flagAlu": 0.0933233587220491,
+        "branch": 0.2598273291919344,
+        "generic": 0.0005064122172466489
+      },
+      "top": [
+        {
+          "kind": "mov",
+          "n": 45006691,
+          "pct": 10.512
+        },
+        {
+          "kind": "add_i",
+          "n": 38192744,
+          "pct": 8.92
+        },
+        {
+          "kind": "bcond_x",
+          "n": 32103549,
+          "pct": 7.498
+        },
+        {
+          "kind": "br",
+          "n": 26103751,
+          "pct": 6.097
+        },
+        {
+          "kind": "movi",
+          "n": 24485183,
+          "pct": 5.719
+        },
+        {
+          "kind": "ldr64_i",
+          "n": 24032115,
+          "pct": 5.613
+        },
+        {
+          "kind": "adds_i",
+          "n": 19092035,
+          "pct": 4.459
+        },
+        {
+          "kind": "ldr32_i",
+          "n": 19017581,
+          "pct": 4.442
+        },
+        {
+          "kind": "ldp64",
+          "n": 18341121,
+          "pct": 4.284
+        },
+        {
+          "kind": "stp64",
+          "n": 17172367,
+          "pct": 4.011
+        },
+        {
+          "kind": "cbz_x",
+          "n": 16738417,
+          "pct": 3.909
+        },
+        {
+          "kind": "bl",
+          "n": 13937635,
+          "pct": 3.255
+        },
+        {
+          "kind": "logic_i",
+          "n": 13132707,
+          "pct": 3.067
+        },
+        {
+          "kind": "adds_rr",
+          "n": 12058392,
+          "pct": 2.816
+        },
+        {
+          "kind": "str32_i",
+          "n": 10762534,
+          "pct": 2.514
+        },
+        {
+          "kind": "stp64_w",
+          "n": 9992893,
+          "pct": 2.334
+        },
+        {
+          "kind": "ldp64_w",
+          "n": 9920410,
+          "pct": 2.317
+        },
+        {
+          "kind": "str64_i",
+          "n": 6765434,
+          "pct": 1.58
+        },
+        {
+          "kind": "b_f",
+          "n": 6310861,
+          "pct": 1.474
+        },
+        {
+          "kind": "add_rr",
+          "n": 5996074,
+          "pct": 1.4
+        },
+        {
+          "kind": "addsub_r",
+          "n": 5883132,
+          "pct": 1.374
+        },
+        {
+          "kind": "tbz_x",
+          "n": 5383223,
+          "pct": 1.257
+        },
+        {
+          "kind": "b",
+          "n": 4978340,
+          "pct": 1.163
+        },
+        {
+          "kind": "ldr8_i",
+          "n": 4485019,
+          "pct": 1.048
+        },
+        {
+          "kind": "ubfm",
+          "n": 4307661,
+          "pct": 1.006
+        }
+      ]
+    }
+  },
+  "time_shippedJit0": {
+    "gcc_cc1": {
+      "key": "jit0_gcc_cc1",
+      "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+      "atUtc": "2026-12-01T03:43:03.662Z",
+      "intervalUs": 100,
+      "run": {
+        "ok": true,
+        "cmdMs": 8647,
+        "bootMs": 131,
+        "elapsedMs": 9189,
+        "wallMs": 9221,
+        "code": 0,
+        "out": "-931534592"
+      },
+      "host": {
+        "sampleCount": 56389,
+        "total": 9226932,
+        "durationUs": 9247009,
+        "classes": {
+          "a64": {
+            "samples": 8417140,
+            "pct": 91.22
+          },
+          "emu": {
+            "samples": 40519,
+            "pct": 0.44
+          },
+          "kernel": {
+            "samples": 311414,
+            "pct": 3.38
+          },
+          "js": {
+            "samples": 457859,
+            "pct": 4.96
+          },
+          "other": {
+            "samples": 0,
+            "pct": 0
+          },
+          "generic_fp": {
+            "samples": 1539,
+            "pct": 0.02
+          },
+          "execGeneric": {
+            "samples": 45243,
+            "pct": 0.49
+          },
+          "kw_run": {
+            "samples": 8336479,
+            "pct": 90.35
+          },
+          "translate": {
+            "samples": 21044,
+            "pct": 0.23
+          },
+          "loadstore_slow": {
+            "samples": 15822,
+            "pct": 0.17
+          },
+          "v8_idle": {
+            "samples": 409228,
+            "pct": 4.44
+          }
+        },
+        "selfTop15": [
+          {
+            "name": "kw_run",
+            "samples": 8336479,
+            "pct": 90.35
+          },
+          {
+            "name": "(program)",
+            "samples": 362838,
+            "pct": 3.93
+          },
+          {
+            "name": ".La64.decode.exec",
+            "samples": 45243,
+            "pct": 0.49
+          },
+          {
+            "name": "open",
+            "samples": 31738,
+            "pct": 0.34
+          },
+          {
+            "name": "clearTimeout",
+            "samples": 30588,
+            "pct": 0.33
+          },
+          {
+            "name": "(idle)",
+            "samples": 28950,
+            "pct": 0.31
+          },
+          {
+            "name": ".Lemu.kwemu.Cpu.translate",
+            "samples": 21044,
+            "pct": 0.23
+          },
+          {
+            "name": ".La64.tier.Blocks.validate",
+            "samples": 18459,
+            "pct": 0.2
+          },
+          {
+            "name": "(garbage collector)",
+            "samples": 17440,
+            "pct": 0.19
+          },
+          {
+            "name": "scatter2",
+            "samples": 15536,
+            "pct": 0.17
+          },
+          {
+            "name": "file:///bundle/dev-entry.js",
+            "samples": 15046,
+            "pct": 0.16
+          },
+          {
+            "name": "ZSTD_decompressBlock_internal",
+            "samples": 14168,
+            "pct": 0.15
+          },
+          {
+            "name": "do_pte_missing",
+            "samples": 11839,
+            "pct": 0.13
+          },
+          {
+            "name": "setTimeout",
+            "samples": 10141,
+            "pct": 0.11
+          },
+          {
+            "name": "copyPart",
+            "samples": 7050,
+            "pct": 0.08
+          }
+        ],
+        "inclusiveTop12": [
+          {
+            "name": "(root)",
+            "samples": 9226932,
+            "pct": 100
+          },
+          {
+            "name": "ret_from_fork",
+            "samples": 8653650,
+            "pct": 93.79
+          },
+          {
+            "name": "user_mode_loop",
+            "samples": 8620534,
+            "pct": 93.43
+          },
+          {
+            "name": "kw_run",
+            "samples": 8445988,
+            "pct": 91.54
+          },
+          {
+            "name": "(program)",
+            "samples": 362838,
+            "pct": 3.93
+          },
+          {
+            "name": "file:///bundle/dev-entry.js",
+            "samples": 116496,
+            "pct": 1.26
+          },
+          {
+            "name": "open",
+            "samples": 65467,
+            "pct": 0.71
+          },
+          {
+            "name": "do_user_page_fault",
+            "samples": 64129,
+            "pct": 0.7
+          },
+          {
+            "name": "kw_handle_fault",
+            "samples": 63918,
+            "pct": 0.69
+          },
+          {
+            "name": "handle_mm_fault",
+            "samples": 62735,
+            "pct": 0.68
+          },
+          {
+            "name": "clearTimeout",
+            "samples": 61024,
+            "pct": 0.66
+          },
+          {
+            "name": "do_pte_missing",
+            "samples": 54036,
+            "pct": 0.59
+          }
+        ]
+      },
+      "otel": "no OpenTelemetry spans on this /run path; kwtel is guest PC telemetry only"
+    },
+    "jq_ident_1mb": {
+      "key": "jit0_jq_ident_1mb",
+      "cmd": "jq . /data/hillclimb/payload-1mb.json >/dev/null",
+      "atUtc": "2026-12-01T03:43:13.460Z",
+      "intervalUs": 100,
+      "run": {
+        "ok": true,
+        "cmdMs": 3217,
+        "bootMs": 110,
+        "elapsedMs": 3668,
+        "wallMs": 3688,
+        "code": 0,
+        "out": ""
+      },
+      "host": {
+        "sampleCount": 22100,
+        "total": 3718060,
+        "durationUs": 3730230,
+        "classes": {
+          "a64": {
+            "samples": 3322047,
+            "pct": 89.35
+          },
+          "emu": {
+            "samples": 11781,
+            "pct": 0.32
+          },
+          "kernel": {
+            "samples": 195871,
+            "pct": 5.27
+          },
+          "js": {
+            "samples": 188361,
+            "pct": 5.07
+          },
+          "other": {
+            "samples": 0,
+            "pct": 0
+          },
+          "generic_fp": {
+            "samples": 0,
+            "pct": 0
+          },
+          "execGeneric": {
+            "samples": 5083,
+            "pct": 0.14
+          },
+          "kw_run": {
+            "samples": 3312494,
+            "pct": 89.09
+          },
+          "translate": {
+            "samples": 3404,
+            "pct": 0.09
+          },
+          "loadstore_slow": {
+            "samples": 5937,
+            "pct": 0.16
+          },
+          "v8_idle": {
+            "samples": 138973,
+            "pct": 3.74
+          }
+        },
+        "selfTop15": [
+          {
+            "name": "kw_run",
+            "samples": 3312494,
+            "pct": 89.09
+          },
+          {
+            "name": "(program)",
+            "samples": 76145,
+            "pct": 2.05
+          },
+          {
+            "name": "encodeVsockPacket",
+            "samples": 70578,
+            "pct": 1.9
+          },
+          {
+            "name": "(idle)",
+            "samples": 51318,
+            "pct": 1.38
+          },
+          {
+            "name": "toArray",
+            "samples": 24946,
+            "pct": 0.67
+          },
+          {
+            "name": "do_pte_missing",
+            "samples": 14696,
+            "pct": 0.4
+          },
+          {
+            "name": "(garbage collector)",
+            "samples": 11510,
+            "pct": 0.31
+          },
+          {
+            "name": "ZSTD_decompressBlock_internal",
+            "samples": 10476,
+            "pct": 0.28
+          },
+          {
+            "name": "open",
+            "samples": 7450,
+            "pct": 0.2
+          },
+          {
+            "name": "next",
+            "samples": 6517,
+            "pct": 0.18
+          },
+          {
+            "name": "exec",
+            "samples": 5521,
+            "pct": 0.15
+          },
+          {
+            "name": ".La64.decode.exec",
+            "samples": 5083,
+            "pct": 0.14
+          },
+          {
+            "name": "__wasm_init_memory",
+            "samples": 4017,
+            "pct": 0.11
+          },
+          {
+            "name": ".Lemu.kwemu.Cpu.loadSlow__anon_5008",
+            "samples": 3580,
+            "pct": 0.1
+          },
+          {
+            "name": "crc32c",
+            "samples": 3518,
+            "pct": 0.09
+          }
+        ],
+        "inclusiveTop12": [
+          {
+            "name": "(root)",
+            "samples": 3718060,
+            "pct": 100
+          },
+          {
+            "name": "ret_from_fork",
+            "samples": 3429246,
+            "pct": 92.23
+          },
+          {
+            "name": "user_mode_loop",
+            "samples": 3403370,
+            "pct": 91.54
+          },
+          {
+            "name": "kw_run",
+            "samples": 3330293,
+            "pct": 89.57
+          },
+          {
+            "name": "file:///bundle/dev-entry.js",
+            "samples": 94696,
+            "pct": 2.55
+          },
+          {
+            "name": "(program)",
+            "samples": 76145,
+            "pct": 2.05
+          },
+          {
+            "name": "connect",
+            "samples": 70891,
+            "pct": 1.91
+          },
+          {
+            "name": "connectRetry",
+            "samples": 70891,
+            "pct": 1.91
+          },
+          {
+            "name": "encodeVsockPacket",
+            "samples": 70578,
+            "pct": 1.9
+          },
+          {
+            "name": "open",
+            "samples": 65568,
+            "pct": 1.76
+          },
+          {
+            "name": "(idle)",
+            "samples": 51318,
+            "pct": 1.38
+          },
+          {
+            "name": "#dataDisk",
+            "samples": 34257,
+            "pct": 0.92
+          }
+        ]
+      },
+      "otel": "no OpenTelemetry spans on this /run path; kwtel is guest PC telemetry only"
+    },
+    "jq_filter_1mb": {
+      "key": "jit0_jq_filter_1mb",
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1mb.json",
+      "atUtc": "2026-12-01T03:43:58.141Z",
+      "intervalUs": 100,
+      "run": {
+        "ok": true,
+        "cmdMs": 2434,
+        "bootMs": 125,
+        "elapsedMs": 2893,
+        "wallMs": 2923,
+        "code": 0,
+        "out": "21363"
+      },
+      "host": {
+        "sampleCount": 17257,
+        "total": 2919765,
+        "durationUs": 2934022,
+        "classes": {
+          "a64": {
+            "samples": 2544380,
+            "pct": 87.14
+          },
+          "emu": {
+            "samples": 9758,
+            "pct": 0.33
+          },
+          "kernel": {
+            "samples": 233701,
+            "pct": 8
+          },
+          "js": {
+            "samples": 131926,
+            "pct": 4.52
+          },
+          "other": {
+            "samples": 0,
+            "pct": 0
+          },
+          "generic_fp": {
+            "samples": 1080,
+            "pct": 0.04
+          },
+          "execGeneric": {
+            "samples": 4650,
+            "pct": 0.16
+          },
+          "kw_run": {
+            "samples": 2534137,
+            "pct": 86.79
+          },
+          "translate": {
+            "samples": 2477,
+            "pct": 0.08
+          },
+          "loadstore_slow": {
+            "samples": 5268,
+            "pct": 0.18
+          },
+          "v8_idle": {
+            "samples": 68546,
+            "pct": 2.35
+          }
+        },
+        "selfTop15": [
+          {
+            "name": "kw_run",
+            "samples": 2534137,
+            "pct": 86.79
+          },
+          {
+            "name": "setTimeout",
+            "samples": 55852,
+            "pct": 1.91
+          },
+          {
+            "name": "arrayBuffer",
+            "samples": 43974,
+            "pct": 1.51
+          },
+          {
+            "name": "(program)",
+            "samples": 42587,
+            "pct": 1.46
+          },
+          {
+            "name": "toArray",
+            "samples": 25105,
+            "pct": 0.86
+          },
+          {
+            "name": "(idle)",
+            "samples": 14892,
+            "pct": 0.51
+          },
+          {
+            "name": "file:///bundle/dev-entry.js",
+            "samples": 12746,
+            "pct": 0.44
+          },
+          {
+            "name": "(garbage collector)",
+            "samples": 11067,
+            "pct": 0.38
+          },
+          {
+            "name": "do_pte_missing",
+            "samples": 10842,
+            "pct": 0.37
+          },
+          {
+            "name": "ZSTD_decompressBlock_internal",
+            "samples": 9430,
+            "pct": 0.32
+          },
+          {
+            "name": "open",
+            "samples": 8296,
+            "pct": 0.28
+          },
+          {
+            "name": "__wasm_init_memory",
+            "samples": 7469,
+            "pct": 0.26
+          },
+          {
+            "name": "next",
+            "samples": 7214,
+            "pct": 0.25
+          },
+          {
+            "name": "exec",
+            "samples": 6168,
+            "pct": 0.21
+          },
+          {
+            "name": "set kv",
+            "samples": 5191,
+            "pct": 0.18
+          }
+        ],
+        "inclusiveTop12": [
+          {
+            "name": "(root)",
+            "samples": 2919765,
+            "pct": 100
+          },
+          {
+            "name": "ret_from_fork",
+            "samples": 2650763,
+            "pct": 90.79
+          },
+          {
+            "name": "user_mode_loop",
+            "samples": 2623182,
+            "pct": 89.84
+          },
+          {
+            "name": "kw_run",
+            "samples": 2550898,
+            "pct": 87.37
+          },
+          {
+            "name": "setTimeout",
+            "samples": 110622,
+            "pct": 3.79
+          },
+          {
+            "name": "file:///bundle/dev-entry.js",
+            "samples": 98091,
+            "pct": 3.36
+          },
+          {
+            "name": "open",
+            "samples": 67378,
+            "pct": 2.31
+          },
+          {
+            "name": "connect",
+            "samples": 55077,
+            "pct": 1.89
+          },
+          {
+            "name": "connectRetry",
+            "samples": 55077,
+            "pct": 1.89
+          },
+          {
+            "name": "Timeout",
+            "samples": 54920,
+            "pct": 1.88
+          },
+          {
+            "name": "#constructTimer",
+            "samples": 54770,
+            "pct": 1.88
+          },
+          {
+            "name": "#selftest",
+            "samples": 49188,
+            "pct": 1.68
+          }
+        ]
+      },
+      "otel": "no OpenTelemetry spans on this /run path; kwtel is guest PC telemetry only"
+    }
+  },
+  "leversConsidered": [
+    {
+      "lever": "threaded dispatch (continue :sw)",
+      "verdict": "rejected, not retried",
+      "evidence": "kwemu.md Rejected designs: npx --version 6.14 vs 3.66 s with --no-jit; br_table per handler, run loop 7x larger."
+    },
+    {
+      "lever": "tail-call dispatch (return_call / return_call_indirect)",
+      "verdict": "rejected, not retried",
+      "evidence": "kwemu.md Rejected designs: about 2x slower on V8. workerd uses V8; no new reason to expect a win."
+    },
+    {
+      "lever": "flag-ALU + B.cond fusion",
+      "verdict": "already measured and reverted in the prior CPU pass",
+      "evidence": "fib \u22124.8%, sha \u22127.7%. Still the hottest pair by count (adds_i + bcond_x) but fusion enlarges the dispatch table."
+    },
+    {
+      "lever": "chaining interpreted blocks inside runOps",
+      "verdict": "rejected, not retried",
+      "evidence": "performance.md: every node row 2\u20134% slower; chain code in each branch kind costs more than the returns it saves."
+    },
+    {
+      "lever": "decoded-op cache keyed by physical page / superblock formation",
+      "verdict": "not built; would not move this suite",
+      "evidence": "gcc decoded only 613,357 ops for 1.426e9 executed insns (0.043% decode/insn). decode.exec time 0.49% (gcc), 0.14% (jq ident). Official ASLR-off / shared-store bound also showed evicting decoded ops is not the bottleneck. Traces are already short (9.23 exec insns/entry gcc, 5.88 jq ident) because of taken branches, not because of a missing page cache."
+    },
+    {
+      "lever": "fast-path inline TLB / larger TLBs",
+      "verdict": "already present; slow path is not the bucket",
+      "evidence": "slow lookups 0.050% of gcc insns / 0.001% jq ident; loadstore_slow time 0.17\u20130.18%. Fast-path TLB is already inlined in load/store handlers (mem is 26\u201331% of insns). Larger data TLBs previously noise; per-site TLB in self-loops slower."
+    },
+    {
+      "lever": "lazy flags in the interpreter",
+      "verdict": "not implemented this pass; ceiling far below 2x",
+      "evidence": "flagAlu is 15.07% of gcc insns, 8.75% jq ident. JIT-side lazy NZCV helped a register-only loop (1965 vs 1277 MIPS) where many flag writes were dead. In the interpreter NZCV is already architectural in regs.nzcv; most flag ALUs are consumed by a nearby bcond (prior fusion study). Even a generous save of the dead fraction of flag materialization is a few percent of wall, and JIT NZCV materialisation itself was priced at ~3% on compiled exits. High correctness risk, not a 2x lever."
+    },
+    {
+      "lever": "register-in-locals for hot blocks",
+      "verdict": "requires a runtime wasm JIT",
+      "evidence": "Putting guest regs in wasm locals is what compiled modules already do. workerd cannot compile wasm from bytes; jit:false, kw_host_jit_caps()=0."
+    },
+    {
+      "lever": "scalar FP decoded ops",
+      "verdict": "would not move the CI suite",
+      "evidence": "generic_ops 0.160% gcc / 0.034% jq ident; generic_fp time 0.02% gcc / 0% jq ident / 0.04% jq filter. Helps the fp micro only (where execGeneric was previously 74% inclusive)."
+    },
+    {
+      "lever": "eliminate dispatch mispredicts",
+      "verdict": "ceiling ~23% of runOps, not 2x; no known V8-friendly way",
+      "evidence": "performance.md Per-unit costs: 25\u201330 host cycles, 49\u201354 host insns, 0.30\u20130.39 mispredicts per guest insn, almost all at the one br_table. If every mispredict vanished, at most about 23% of runOps. Threaded and tail-call attempts made this worse."
+    }
+  ],
+  "baseline_local_miniflare_unchanged": {
+    "source": "hillclimb/out/jit0-comparison.json",
+    "measuredAt": "2026-11-30 15:47\u201315:56 America/New_York",
+    "note": "No new A/B this evening; no interpreter change shipped. These remain the local JIT=0 numbers (p50 cmdMs). Not production.",
+    "suite_p50_cmdMs_jit0": {
+      "hello_gcc": 1138,
+      "multifile_gcc": 9000,
+      "targz_retry": 4720,
+      "shell_awk_sed": 10909,
+      "shell_gawk_sed": 10720,
+      "jq_ident_1kb": 275,
+      "jq_filter_1kb": 282,
+      "jq_ident_100kb": 591,
+      "jq_filter_100kb": 544,
+      "jq_ident_1mb": 3343,
+      "jq_filter_1mb": 2849
+    },
+    "identities": {
+      "hello_gcc": "hello-hillclimb",
+      "multifile_gcc": "-931534592",
+      "jq_filter_1kb": "22"
+    },
+    "slowdownVsNative_jit0": {
+      "hello_gcc": 44,
+      "multifile_gcc": 58.8,
+      "targz": 34.2,
+      "shell_awk_sed": 472.7,
+      "jq_ident_1mb": 62.9,
+      "jq_filter_1mb": 65.8
+    }
+  }
+}

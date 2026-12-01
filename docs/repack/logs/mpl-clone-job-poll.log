@@ -1,0 +1,10 @@
+2026-11-30T13:49:22-05:00 n=1 state=running hops=1 cpuEstMs=10439 rc=None phase=clone:full du_git=59577 swap_used_kb=0 poll_ms=709
+2026-11-30T13:49:31-05:00 n=2 state=running hops=1 cpuEstMs=15493 rc=None phase=clone:full du_git=5130424 swap_used_kb=0 poll_ms=690
+2026-11-30T13:49:39-05:00 n=3 state=running hops=1 cpuEstMs=26519 rc=None phase=clone:full du_git=15632568 swap_used_kb=0 poll_ms=493
+2026-11-30T13:49:48-05:00 n=4 state=running hops=1 cpuEstMs=33373 rc=None phase=clone:full du_git=21182648 swap_used_kb=0 poll_ms=757
+2026-11-30T13:49:56-05:00 n=5 state=running hops=1 cpuEstMs=38777 rc=None phase=clone:full du_git=26122424 swap_used_kb=0 poll_ms=562
+2026-11-30T13:50:05-05:00 n=6 state=running hops=1 cpuEstMs=50120 rc=None phase=clone:full du_git=26850190 swap_used_kb=0 poll_ms=577
+2026-11-30T13:50:14-05:00 n=7 state=running hops=1 cpuEstMs=60501 rc=None phase=clone:full du_git=26968490 swap_used_kb=0 poll_ms=919
+2026-11-30T13:50:22-05:00 n=8 state=running hops=1 cpuEstMs=66603 rc=None phase=done du_git=27199774 swap_used_kb=1116 poll_ms=512
+2026-11-30T13:50:31-05:00 n=9 state=done hops=1 cpuEstMs=66604 rc=0 phase=done du_git=27199774 swap_used_kb=1116 poll_ms=453
+2026-11-30T13:50:31-05:00 TERMINAL done rc=0

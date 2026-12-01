@@ -3,21 +3,24 @@
 # fetch-kernel.sh [release]: download the kernel bundle to src/unkernel.wasm and check its sha256.
 #
 # Default: the bundle this Worker is built and tested with, a release asset of the unkernel fork
-# (KERNEL_REPO, tag KERNEL_TAG): the fork's `KW_SMP=0 kernel/build.sh kernel datadisk base` (the UP kernel with
-# the fork's patch series, which adds swap and kwtel to upstream's; kwemu from the fork's src/; the base
-# initramfs and data disk template). 10,974,795 bytes.
+# (KERNEL_REPO, tag KERNEL_TAG): the fork's `KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel` then `datadisk` then `base`
+# (one target per invocation; the UP kernel with the fork's patch series, which adds swap and kwtel to upstream's;
+# kwemu from the fork's src/ with the JIT compiled out; the base initramfs and data disk template). 10,588,414 bytes.
 # `./fetch-kernel.sh release` downloads the stock upstream release kernel instead (no swap, no kwtel).
 #
-# While the fork is private the download needs `gh` logged in to an account that can read it.
+# The fork and its releases are public, so curl downloads anonymously; `gh` is only a fallback.
 set -euo pipefail
 cd "$(dirname "$0")"
 KERNEL_REPO=${KERNEL_REPO:-ivarvong/unkernel}
-KERNEL_TAG=${KERNEL_TAG:-worker-kernel-b32c4f42}
-KERNEL_SHA=b32c4f426b8bed2e2e62ce06f1c95352bfb744219dad0b3bf3fcfcf4f04aef80
+KERNEL_TAG=${KERNEL_TAG:-worker-kernel-a039a644}
+KERNEL_SHA=a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54
 RELEASE_SHA=38baa567b6785619df5037fabe0c177223970afb12baf3ad52c74a4f45f21e40
 TAG=v0.3.0-261129-61519ce
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 out=src/unkernel.wasm tmp=src/unkernel.wasm.part
+# src/nativefn.wasm (native functions, tools/nativefn/build.sh) is optional: an empty module (the 8-byte wasm
+# header) stands in so the Worker always bundles; src/nativefn.ts then reports the feature unavailable.
+[ -f src/nativefn.wasm ] || printf '\0asm\1\0\0\0' > src/nativefn.wasm
 if [ "${1:-}" = release ]; then
 	want=$RELEASE_SHA
 	curl -fsSL "https://github.com/pithings/unkernel/releases/download/$TAG/unkernel-up.wasm.gz" | gunzip > "$tmp"
@@ -25,7 +28,7 @@ else
 	want=$KERNEL_SHA
 	if [ -f "$out" ] && [ "$(sha256 "$out")" = "$want" ]; then echo "src/unkernel.wasm: ok (already there)"; exit 0; fi
 	if ! curl -fsSL -o "$tmp" "https://github.com/$KERNEL_REPO/releases/download/$KERNEL_TAG/unkernel.wasm" 2>/dev/null; then
-		command -v gh >/dev/null || { echo "download failed, and gh is not installed (needed while $KERNEL_REPO is private)" >&2; exit 1; }
+		command -v gh >/dev/null || { echo "download of $KERNEL_REPO release $KERNEL_TAG failed, and gh is not installed for a retry" >&2; exit 1; }
 		gh release download "$KERNEL_TAG" --repo "$KERNEL_REPO" --pattern unkernel.wasm --output "$tmp" --clobber
 	fi
 fi

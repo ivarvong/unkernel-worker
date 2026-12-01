@@ -1,0 +1,69 @@
+{
+  "label": "local-miniflare",
+  "notProduction": true,
+  "atZone": "America/New_York",
+  "measuredAt": "2026-11-30 23:07\u201323:10 America/New_York",
+  "pinRestored": "worker-kernel-a039a644",
+  "recordingKernelSha256": "199574c4f3d6d0bb3bf988346f488b50711ce527d4fc6a7ff6cc490bd191e7de",
+  "step1": "complete",
+  "step2_3": "not measured \u2014 translator/dispatch not built this pass",
+  "measuredWin": null,
+  "draftPr": null,
+  "deployed": false,
+  "identities": {
+    "jq_filter_1mb": "21363"
+  },
+  "icount_matches_hot": true,
+  "overflow": 0,
+  "coverage": {
+    "jq_ident_1mb": {
+      "icount": 567550128,
+      "pages": 124,
+      "blocks": 7492,
+      "p80": {
+        "pages": 10,
+        "bytes": 40960,
+        "blocks": 134
+      },
+      "p90": {
+        "pages": 13,
+        "bytes": 53248,
+        "blocks": 224
+      },
+      "p99": {
+        "pages": 22,
+        "bytes": 90112,
+        "blocks": 471
+      }
+    },
+    "jq_filter_1mb": {
+      "icount": 426074461,
+      "pages": 125,
+      "blocks": 7697,
+      "p80": {
+        "pages": 11,
+        "bytes": 45056,
+        "blocks": 171
+      },
+      "p90": {
+        "pages": 14,
+        "bytes": 57344,
+        "blocks": 267
+      },
+      "p99": {
+        "pages": 24,
+        "bytes": 98304,
+        "blocks": 546
+      }
+    },
+    "hash_overlap_ident_filter_pages": 122,
+    "union_p99_pages": 26,
+    "union_p99_bytes": 106496
+  },
+  "projected_wall_if_jit_quality": {
+    "note": "Projection only, from kw_run~89% and 10-12 vs 25-30 cycles. Not an A/B.",
+    "p99": "~2.1x",
+    "p90": "~1.9x",
+    "p80": "~1.7x"
+  }
+}

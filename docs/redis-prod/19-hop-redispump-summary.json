@@ -1,0 +1,36 @@
+{
+  "before_redispump_hop_bench_p1": {
+    "n": 20,
+    "rps": 103.1,
+    "worker_rtt_p50": 10,
+    "in_do_stages_ms": 0
+  },
+  "before_redispump_hop_bench_p16": {
+    "n": 16,
+    "pipeline": 16,
+    "rps": 1230.8,
+    "worker_rtt_p50": 13
+  },
+  "after_redispump_hop_bench_p1": {
+    "n": 20,
+    "rps": 92.2,
+    "worker_rtt_p50": 9,
+    "in_do_stages_ms": 0
+  },
+  "after_redispump_hop_bench_p16": {
+    "n": 16,
+    "pipeline": 16,
+    "rps": 1066.7,
+    "worker_rtt_p50": 15
+  },
+  "in_do_set_n200_p1": {
+    "rps": 4255.3,
+    "p50_ms": 0,
+    "p99_ms": 1
+  },
+  "local_harness": {
+    "in_do_set_rps": 1818.2,
+    "hop_bench_p50_ms": 1,
+    "tcp_16379_ping20_p50_ms": 0.62
+  }
+}

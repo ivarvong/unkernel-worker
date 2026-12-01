@@ -1,0 +1,69 @@
+{
+  "label": "local-node24",
+  "at": "2026-11-30T20:44:04.934Z",
+  "path": "/workspace/unkernel-jit0/hillclimb/out/unkernel-pin-b32c4f42.wasm",
+  "name": "unkernel-pin-b32c4f42.wasm",
+  "sizeBytes": 10974795,
+  "sha256": "b32c4f426b8bed2e2e62ce06f1c95352bfb744219dad0b3bf3fcfcf4f04aef80",
+  "imports": 85,
+  "exports": [
+    "__indirect_function_table",
+    "linux_banner",
+    "kw_resume",
+    "ret_from_fork",
+    "_start",
+    "wasm_host_irqs",
+    "kw_prof",
+    "kw_tel",
+    "_end",
+    "kw_abi_version"
+  ],
+  "jitImports": [
+    "unkernel.kw_host_jit_caps",
+    "unkernel.kw_host_jit_free",
+    "unkernel.kw_host_jit_compile"
+  ],
+  "kw_host_jit_compile": true,
+  "kw_host_jit_caps": true,
+  "compileMs": [
+    23.273,
+    27.399,
+    20.268,
+    17.43,
+    17.71,
+    18.98,
+    15.747
+  ],
+  "compileMsP50": 18.98,
+  "compileMsFirst": 23.273,
+  "instantiate": [
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    }
+  ]
+}

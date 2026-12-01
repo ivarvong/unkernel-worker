@@ -1,0 +1,241 @@
+{
+  "label": "local-miniflare",
+  "pin": "a039a644",
+  "at": "2026-12-01T03:56:42.188Z",
+  "atZone": "America/New_York",
+  "note": "Shipped JIT=0 pin. Not production. GNU sed 4.9 vs busybox sed A/B on same guest.",
+  "tools": {
+    "ok": true,
+    "ms": 31,
+    "bootMs": 141,
+    "elapsedMs": 552,
+    "wallMs": 628,
+    "insns": null,
+    "mips": null,
+    "out": "sed (GNU sed) 4.9\n/bin/sed\n---\nGNU Awk 5.3.2, API 4.0"
+  },
+  "benches": {
+    "shell_awk_sed": {
+      "cmd": "cd /data/hillclimb && awk -f count.awk access.log | wc -l >/tmp/hc-awk.out && sed -f fix.sed access.log | awk -f count.awk | wc -l >>/tmp/hc-awk.out && cat /tmp/hc-awk.out",
+      "p50CmdMs": 6761,
+      "runs": [
+        {
+          "ok": true,
+          "ms": 6761,
+          "bootMs": 79,
+          "elapsedMs": 7167,
+          "wallMs": 7186,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        },
+        {
+          "ok": true,
+          "ms": 6919,
+          "bootMs": 116,
+          "elapsedMs": 7384,
+          "wallMs": 7400,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        },
+        {
+          "ok": true,
+          "ms": 6512,
+          "bootMs": 92,
+          "elapsedMs": 6924,
+          "wallMs": 6938,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        }
+      ],
+      "identity": "2\n2"
+    },
+    "shell_gawk_sed": {
+      "cmd": "cd /data/hillclimb && gawk -f count.awk access.log | wc -l >/tmp/hc-gawk.out && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/hc-gawk.out && cat /tmp/hc-gawk.out",
+      "p50CmdMs": 6569,
+      "runs": [
+        {
+          "ok": true,
+          "ms": 7023,
+          "bootMs": 78,
+          "elapsedMs": 7438,
+          "wallMs": 7449,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        },
+        {
+          "ok": true,
+          "ms": 6569,
+          "bootMs": 111,
+          "elapsedMs": 6999,
+          "wallMs": 7013,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        },
+        {
+          "ok": true,
+          "ms": 6497,
+          "bootMs": 213,
+          "elapsedMs": 7035,
+          "wallMs": 7049,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        }
+      ],
+      "identity": "2\n2"
+    },
+    "shell_gawk_bbsed": {
+      "cmd": "cd /data/hillclimb && gawk -f count.awk access.log | wc -l >/tmp/hc-bb.out && busybox sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/hc-bb.out && cat /tmp/hc-bb.out",
+      "p50CmdMs": 9748,
+      "runs": [
+        {
+          "ok": true,
+          "ms": 9748,
+          "bootMs": 83,
+          "elapsedMs": 10169,
+          "wallMs": 10184,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        },
+        {
+          "ok": true,
+          "ms": 9756,
+          "bootMs": 163,
+          "elapsedMs": 10265,
+          "wallMs": 10284,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        },
+        {
+          "ok": true,
+          "ms": 9705,
+          "bootMs": 119,
+          "elapsedMs": 10156,
+          "wallMs": 10173,
+          "insns": null,
+          "mips": null,
+          "out": "2\n2"
+        }
+      ],
+      "identity": "2\n2"
+    },
+    "gnused_only": {
+      "cmd": "sed -f /data/hillclimb/fix.sed /data/hillclimb/access.log >/dev/null",
+      "p50CmdMs": 698,
+      "runs": [
+        {
+          "ok": true,
+          "ms": 698,
+          "bootMs": 124,
+          "elapsedMs": 1147,
+          "wallMs": 1156,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        },
+        {
+          "ok": true,
+          "ms": 726,
+          "bootMs": 69,
+          "elapsedMs": 1120,
+          "wallMs": 1133,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        },
+        {
+          "ok": true,
+          "ms": 686,
+          "bootMs": 70,
+          "elapsedMs": 1086,
+          "wallMs": 1096,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        }
+      ],
+      "identity": ""
+    },
+    "bbsed_only": {
+      "cmd": "busybox sed -f /data/hillclimb/fix.sed /data/hillclimb/access.log >/dev/null",
+      "p50CmdMs": 3575,
+      "runs": [
+        {
+          "ok": true,
+          "ms": 3575,
+          "bootMs": 67,
+          "elapsedMs": 3970,
+          "wallMs": 3983,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        },
+        {
+          "ok": true,
+          "ms": 3512,
+          "bootMs": 70,
+          "elapsedMs": 3900,
+          "wallMs": 3912,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        },
+        {
+          "ok": true,
+          "ms": 4480,
+          "bootMs": 69,
+          "elapsedMs": 4837,
+          "wallMs": 4850,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        }
+      ],
+      "identity": ""
+    },
+    "gawk_only": {
+      "cmd": "gawk -f /data/hillclimb/count.awk /data/hillclimb/access.log >/dev/null",
+      "p50CmdMs": 2836,
+      "runs": [
+        {
+          "ok": true,
+          "ms": 2807,
+          "bootMs": 74,
+          "elapsedMs": 3213,
+          "wallMs": 3224,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        },
+        {
+          "ok": true,
+          "ms": 2973,
+          "bootMs": 61,
+          "elapsedMs": 3272,
+          "wallMs": 3286,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        },
+        {
+          "ok": true,
+          "ms": 2836,
+          "bootMs": 78,
+          "elapsedMs": 3240,
+          "wallMs": 3253,
+          "insns": null,
+          "mips": null,
+          "out": ""
+        }
+      ],
+      "identity": ""
+    }
+  }
+}

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Guest swap, on by default at every boot (/run/, the job API, CI shards, the /vm/ terminal): a swapfile on the
-// persistent data disk, fallocate'd (no rows are written until a slot is used), with zswap (lz4, 35% of RAM) in
+// persistent data disk, fallocate'd (no rows are written until a slot is used), with zswap (lz4, 10% of RAM) in
 // front. Swap I/O is ordinary data-disk blocks, so a job's checkpoint seals it with the disk and a restored kernel
 // already has it on (the script is not run again there; it is idempotent anyway).
 
 export const SWAP_FILE = "/data/swapfile";
 /** Default swapfile size (MiB); the SWAP_MIB var overrides it, 0 turns the default off. */
 export const SWAP_DEFAULT_MIB = 1024;
+/** Default zswap pool (% of guest RAM); store.ts DISK_DEFAULTS.zswapPct is this, so a boot with or without a request's `disk` config gets the same pool. */
+export const ZSWAP_DEFAULT_PCT = 10;
 
 /** The swap size for a request: `asked` (MiB; 0 = none) if given, else SWAP_MIB, else the default. */
 export function swapMiB(asked: unknown, env: unknown): number {
@@ -28,7 +30,7 @@ export function swapScript(mib: number): string {
 		`  rm -f ${f} && fallocate -l ${mib}M ${f} && chmod 600 ${f} && mkswap ${f} >/dev/null || exit 1`,
 		"fi",
 		`grep -q '^${f} ' /proc/swaps || swapon ${f} || exit 1`,
-		"z=/sys/module/zswap/parameters; if [ -d $z ]; then echo lz4 > $z/compressor 2>/dev/null; echo 10 > $z/max_pool_percent; echo N > $z/shrinker_enabled 2>/dev/null; echo 1 > $z/enabled; fi",
+		`z=/sys/module/zswap/parameters; if [ -d $z ]; then echo lz4 > $z/compressor 2>/dev/null; echo ${ZSWAP_DEFAULT_PCT} > $z/max_pool_percent; echo N > $z/shrinker_enabled 2>/dev/null; echo 1 > $z/enabled; fi`,
 		// Reclaim for a slow swap device (prod: swap-out is a Durable Object SQLite commit, ms each, behind the host's
 		// dirty gate): start kswapd earlier and keep a reserve, so allocations made while pages are in writeback
 		// (zswap's own writeback worker among them) do not find RAM empty and OOM-kill. With the defaults a 48 MiB

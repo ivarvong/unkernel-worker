@@ -1,0 +1,157 @@
+{
+  "records": 1517030,
+  "bad": 0,
+  "leftover": 0,
+  "span_s": 239.962,
+  "types": {
+    "BOOT": 1,
+    "SWITCH": 18382,
+    "BLK": 4359,
+    "EXEC": 854,
+    "MMAP": 1679,
+    "FAULT": 413484,
+    "SYS": 877806,
+    "CLONE": 1179,
+    "EXIT": 1170,
+    "STACK": 5272,
+    "SAMPLE_REF": 169284,
+    "COUNTERS": 21765,
+    "VM": 1059,
+    "SOCK": 736
+  },
+  "syscalls": {
+    "count": 877806,
+    "dur_s": 775.963,
+    "top": [
+      {
+        "name": "write",
+        "n": 465707,
+        "dur_s": 9.102
+      },
+      {
+        "name": "mmap",
+        "n": 109170,
+        "dur_s": 0.217
+      },
+      {
+        "name": "clock_gettime",
+        "n": 106174,
+        "dur_s": 0.449
+      },
+      {
+        "name": "newfstatat",
+        "n": 89960,
+        "dur_s": 0.607
+      },
+      {
+        "name": "waitid",
+        "n": 16920,
+        "dur_s": 2.999
+      },
+      {
+        "name": "openat",
+        "n": 15251,
+        "dur_s": 0.213
+      },
+      {
+        "name": "close",
+        "n": 14383,
+        "dur_s": 0.007
+      },
+      {
+        "name": "read",
+        "n": 13715,
+        "dur_s": 44.451
+      },
+      {
+        "name": "rt_sigtimedwait",
+        "n": 12221,
+        "dur_s": 0.007
+      },
+      {
+        "name": "fcntl",
+        "n": 9784,
+        "dur_s": 0.002
+      },
+      {
+        "name": "rt_sigprocmask",
+        "n": 4076,
+        "dur_s": 0
+      },
+      {
+        "name": "set_tid_address",
+        "n": 2025,
+        "dur_s": 0.001
+      },
+      {
+        "name": "sys_260",
+        "n": 1817,
+        "dur_s": 259.64
+      },
+      {
+        "name": "sys_24",
+        "n": 1711,
+        "dur_s": 0
+      },
+      {
+        "name": "sys_214",
+        "n": 1672,
+        "dur_s": 0
+      },
+      {
+        "name": "mprotect",
+        "n": 1606,
+        "dur_s": 0.018
+      },
+      {
+        "name": "clone",
+        "n": 1179,
+        "dur_s": 0.341
+      },
+      {
+        "name": "sys_139",
+        "n": 934,
+        "dur_s": 0.001
+      },
+      {
+        "name": "sys_59",
+        "n": 899,
+        "dur_s": 0
+      },
+      {
+        "name": "sys_221",
+        "n": 892,
+        "dur_s": 0.207
+      },
+      {
+        "name": "writev",
+        "n": 864,
+        "dur_s": 0.091
+      },
+      {
+        "name": "sys_174",
+        "n": 855,
+        "dur_s": 0
+      },
+      {
+        "name": "sys_144",
+        "n": 793,
+        "dur_s": 0.001
+      },
+      {
+        "name": "sys_146",
+        "n": 793,
+        "dur_s": 0
+      },
+      {
+        "name": "sys_176",
+        "n": 768,
+        "dur_s": 0
+      }
+    ]
+  },
+  "faults": {
+    "count": 413484,
+    "dur_s": 1.981
+  }
+}

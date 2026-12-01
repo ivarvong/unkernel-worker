@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Run commands in a VM on a persistent disk (the Worker's POST /run/<vm>).
 #   URL=https://unkernel.<your-subdomain>.workers.dev RUN_TOKEN=... tools/run.sh b1 72 "sudo apk add git" "git --version"
 # Same <vm> = same disk. One request at a time per <vm>: each boots a kernel on that disk.

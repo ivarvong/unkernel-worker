@@ -356,7 +356,7 @@ export class Platform extends DurableObject<PlatformEnv> {
 			const secrets = Object.fromEntries(this.#sql.exec("SELECT name, value FROM secrets WHERE repo = ?", repo).toArray().filter((r) => names.includes(r.name as string)).map((r) => [r.name as string, r.value as string]));
 			const want = (run.want_shards as number | null) ?? config.shards ?? 8;
 			const shards = Math.max(1, Math.min(want, this.#maxShards(), jobs.length));
-			const spec = { repo: `https://github.com/${repo}`, sha: run.sha, golden: run.golden, shards, jobs: specJobs, pool, workdir, regions: config.regions ?? DEFAULT_REGIONS, setup: "", readonlyData: false, escalate: true, vmPrefix: this.#prefix(), fullLogs: true };
+			const spec = { repo: `https://github.com/${repo}`, sha: run.sha, golden: run.golden, shards, jobs: specJobs, pool, workdir, regions: config.regions ?? DEFAULT_REGIONS, setup: "", readonlyData: false, escalate: true, vmPrefix: this.#prefix(), fullLogs: true, ...(config.disk ? { disk: config.disk } : {}) };
 			const bad = checkSpec(spec as unknown as RunSpec);
 			if (bad) throw new Error(`run spec refused: ${bad}`);
 			const seq = this.#sql.exec("SELECT count(*) AS c FROM ci_runs WHERE run = ?", id).one().c as number;
