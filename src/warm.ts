@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Warm images: a disk golden (golden.ts) plus the web kernel's RAM snapshot (index.ts redissnap rows), taken
 // while the guest is parked, stored in R2 so that a NEW vm can start from it (restore instead of boot).
+import { stampCmd } from "./trace.ts";
 //
 // Layout in the GOLDEN bucket:
 //   warm/<name>/manifest.json     WarmManifest (below)
@@ -75,11 +76,16 @@ export async function uploadParts(bucket: R2Bucket, parts: Iterable<Uint8Array>)
 }
 
 /** Read the parts in order, each checked against its sha256, one at a time. */
-export async function* readParts(bucket: R2Bucket, m: WarmManifest): AsyncGenerator<Uint8Array> {
+export async function* readParts(bucket: R2Bucket, m: WarmManifest, onPart: ((i: number, a: { getMs: number; bodyMs: number; bytes: number; key: string }) => void) | null = null, delayMs = 0): AsyncGenerator<Uint8Array> {
 	for (const [i, p] of m.parts.entries()) {
+		const t0 = Date.now();
+		// delayMs (E2E_HOOKS only, trace stage): an artificial wait in part 1's read, to check it lands in that part's span.
+		if (delayMs > 0 && i === 1) await new Promise((r) => setTimeout(r, delayMs));
 		const o = await bucket.get(warmPartKey(p.sha256));
 		if (!o) throw new Error(`warm image ${m.name}: part ${i} (${p.sha256.slice(0, 12)}) is missing`);
+		const t1 = Date.now();
 		const b = new Uint8Array(await o.arrayBuffer());
+		onPart?.(i, { getMs: t1 - t0, bodyMs: Date.now() - t1, bytes: b.byteLength, key: p.sha256.slice(0, 12) });
 		if (b.byteLength !== p.bytes || (await sha256Hex(b)) !== p.sha256) throw new Error(`warm image ${m.name}: part ${i} does not match its sha256`);
 		yield b;
 	}
@@ -95,17 +101,21 @@ export async function warmManifest(bucket: R2Bucket, name: string): Promise<Warm
  * kernel's pool and force the CRNG to reseed (RNDRESEEDCRNG, _IO('R', 7) = 0x5207, through python3 when the image
  * has it; else the write alone, which mixes but does not rekey: see warm e2e), then a fresh machine-id and hostname.
  */
-export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolean): string {
+export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolean, opts: { stamp: boolean; sleepS: number } = { stamp: false, sleepS: 0 }): string {
 	// The machine-id (world-readable) takes the first 16 bytes; only the rest go into the pool.
 	let bin = "";
 	for (const b of seed.subarray(16)) bin += String.fromCharCode(b);
 	const b64 = btoa(bin);
 	const mid = Array.from(seed.subarray(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
-	return [
+	const lines = [
 		reseed ? `printf %s ${b64} | base64 -d > /dev/urandom` : ": no reseed",
 		reseed ? `if command -v python3 >/dev/null; then python3 -c 'import fcntl,os; fd=os.open("/dev/urandom",os.O_WRONLY); fcntl.ioctl(fd,0x5207); print("reseed=ioctl")'; else echo reseed=mix-only; fi` : "echo reseed=off",
 		`printf '%s\\n' ${mid} > /etc/machine-id`,
 		`hostname ${hostname} 2>/dev/null; printf '%s\\n' ${hostname} > /etc/hostname`,
 		`echo machine_id=$(cat /etc/machine-id) hostname=$(hostname)`,
-	].join("\n");
+	];
+	const cmds: [string, string][] = [["urandom", lines[0]!], ["reseed", lines[1]!], ["machineId", lines[2]!], ["hostname", lines[3]!], ["report", lines[4]!]];
+	if (opts.sleepS > 0) cmds.unshift(["injectedSleep", `sleep ${opts.sleepS}`]);
+	// Traced: a guest-clock stamp (stampCmd) before the first command and after each one.
+	return opts.stamp ? [stampCmd("begin"), ...cmds.flatMap(([n, c]) => [c, stampCmd(n)])].join("\n") : cmds.map(([, c]) => c).join("\n");
 }

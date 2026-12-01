@@ -6,6 +6,7 @@
 //   "ECHO_HEADERS"  -> 400 whose body (and an x-request-id header) echo the request headers (credential included)
 //   "SLOW"          -> the text reply 30 times over (~60 s)
 //   "REDIRECT"      -> 302 to the mock's own /elsewhere
+//   "FIRSTDELAY=<ms>" -> wait <ms> before the first chunk
 import http from "node:http";
 import fs from "node:fs";
 const canary = /^LLM_API_KEY=(.*)$/m.exec(fs.readFileSync(process.env.DEV_VARS, "utf8"))[1].trim();
@@ -38,6 +39,9 @@ http.createServer(async (req, res) => {
 	if (u.includes("REDIRECT")) { res.writeHead(302, { location: `http://127.0.0.1:${PORT}/elsewhere` }); return res.end(); }
 	res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "set-cookie": "session=mock" });
 	const sawTool = msgs.some((m) => m.role === "tool");
+	// "FIRSTDELAY=<ms>" in the last user message: wait that long before the first chunk (trace e2e: injected model latency).
+	const fd = /FIRSTDELAY=(\d{1,5})/.exec(u);
+	if (fd) await sleep(Number(fd[1]));
 	res.write(chunk({ role: "assistant", content: "" }));
 	if (u.includes("run ls") && !sawTool) {
 		await sleep(100);

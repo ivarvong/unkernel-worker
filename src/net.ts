@@ -3,6 +3,7 @@
 // DNS over HTTPS. No UDP (the SDK answers DHCP and DNS itself).
 import { connect } from "cloudflare:sockets";
 import { LLM_AI_MODEL, aiCompletion, aiModels, aiRequest, aiStream, isEffort, type AiBinding, type AiModeConfig, type AiRequest, type LlmLedger } from "./llm-ai.ts";
+import { chunkKind, type Trace } from "./trace.ts";
 import type { NetBackend, NetConnection, NetConnectionEvents } from "../unkernel/js/core/net.ts";
 
 const DOH = "https://cloudflare-dns.com/dns-query";
@@ -276,7 +277,26 @@ export function scrubber(secret: Uint8Array): { push(b: Uint8Array): Uint8Array;
 	};
 }
 
-async function handleLlm(lines: string[], body: Uint8Array, io: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats): Promise<void> {
+/** The request's trace, while one is open on this VM (trace.ts); null: not traced (the default). */
+export type TraceRef = () => { t: Trace; parent: string } | null;
+const noTrace: TraceRef = () => null;
+
+/** Wrap a gateway io so each chunk written back to the guest is a trace point (kind, bytes). */
+function tracedIo(io: GatewayIo, tr: { t: Trace; parent: string } | null): GatewayIo {
+	if (!tr) return io;
+	const dec = new TextDecoder();
+	let n = 0;
+	return { ...io, send: async (b) => { n++; tr.t.point("gw.chunk", tr.parent, { n, bytes: b.length, kind: chunkKind(dec.decode(b)) }, "worker-io"); await io.send(b); } };
+}
+
+async function handleLlm(lines: string[], body: Uint8Array, io0: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats, traceRef: TraceRef = noTrace): Promise<void> {
+	const tr0 = traceRef();
+	const tr = tr0 ? { t: tr0.t, parent: tr0.t.begin("gateway.request", tr0.parent, { bytes: body.length, target: (lines[0] ?? "").split(" ")[1]?.slice(0, 40) ?? "" }) } : null;
+	const io = tracedIo(io0, tr);
+	try { await handleLlmTraced(lines, body, io, log, cfg, st, tr); } finally { if (tr) tr.t.end(tr.parent, { requests: st.requests, inTokens: st.inputTokens, outTokens: st.outputTokens, bytesDown: st.bytesDown }); }
+}
+
+async function handleLlmTraced(lines: string[], body: Uint8Array, io: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats, tr: { t: Trace; parent: string } | null): Promise<void> {
 	const { send, reply, finish, closed } = io;
 	const [method = "", target = "", version = "", ...rest] = lines[0]!.split(" ");
 	// Origin-form targets that match a route exactly: no absolute URIs, CONNECT, queries, encodings or dot segments.
@@ -284,7 +304,7 @@ async function handleLlm(lines: string[], body: Uint8Array, io: GatewayIo, log: 
 	const route = rest.length === 0 && version.startsWith("HTTP/1.") && routes.some(([m, p]) => m === method && p === target);
 	if (!route) { st.refused++; log(`[llm] refused ${method.slice(0, 10)} ${target.slice(0, 80).split("?")[0]}`); return reply(method === "CONNECT" ? 405 : 403, "llm gateway: route not allowed"); }
 	if (st.requests >= cfg.budget) { st.refused++; log(`[llm] budget ${cfg.budget} spent`); return reply(429, "llm gateway: request budget spent"); }
-	if (cfg.kind === "binding") return handleLlmAi(method, body, io, log, cfg, st);
+	if (cfg.kind === "binding") return handleLlmAi(method, body, io, log, cfg, st, tr);
 	st.requests++;
 	const headers = new Headers();
 	for (const l of lines.slice(1)) {
@@ -294,6 +314,7 @@ async function handleLlm(lines: string[], body: Uint8Array, io: GatewayIo, log: 
 	}
 	headers.set(cfg.header, cfg.scheme + cfg.key);
 	const t = Date.now();
+	tr?.t.point("gw.upstream.start", tr.parent, { mode: "fetch" });
 	const r = await fetch(cfg.upstream + target, { method, headers, body: method === "POST" ? body : undefined, redirect: "manual" });
 	st.bytesUp += body.length;
 	if (r.status >= 300 && r.status < 400) { void r.body?.cancel(); log(`[llm] ${method} ${target} -> ${r.status} refused (redirect)`); return reply(502, "llm gateway: upstream redirect refused"); }
@@ -307,7 +328,7 @@ async function handleLlm(lines: string[], body: Uint8Array, io: GatewayIo, log: 
 		for (;;) {
 			const { done: d, value } = await rd.read();
 			if (d || closed()) break;
-			if (!first) first = Date.now() - t;
+			if (!first) { first = Date.now() - t; tr?.t.point("gw.upstream.firstByte", tr.parent, { ms: first }); }
 			const out = sc.push(value);
 			st.bytesDown += out.length;
 			if (out.length) await send(out);
@@ -322,7 +343,7 @@ async function handleLlm(lines: string[], body: Uint8Array, io: GatewayIo, log: 
 }
 
 /** Binding mode (llm-ai.ts): GET /v1/models, or one POST /v1/chat/completions as one env.AI.run(). */
-async function handleLlmAi(method: string, body: Uint8Array, io: GatewayIo, log: (m: string) => void, cfg: AiModeConfig, st: LlmGatewayStats): Promise<void> {
+async function handleLlmAi(method: string, body: Uint8Array, io: GatewayIo, log: (m: string) => void, cfg: AiModeConfig, st: LlmGatewayStats, tr: { t: Trace; parent: string } | null): Promise<void> {
 	if (method === "GET") return jsonReply(io, aiModels());
 	const { reply } = io;
 	const req = aiRequest(body, cfg);
@@ -331,8 +352,9 @@ async function handleLlmAi(method: string, body: Uint8Array, io: GatewayIo, log:
 	// pass at once; a request can still overshoot by its own input + max output (the binding reports usage at the end).
 	const used = cfg.ledger.read(), reserve = req.maxTokens;
 	if (used.input + used.output + cfg.ledger.inflight >= cfg.tokenBudget) { st.refused++; log(`[llm] token budget ${cfg.tokenBudget} spent (${used.input}+${used.output}, ${cfg.ledger.inflight} in flight)`); return reply(429, "llm gateway: token budget spent"); }
+	tr?.t.point("gw.budget.ok", tr.parent, { used: used.input + used.output, reserve, effort: String(req.input.reasoning_effort) });
 	cfg.ledger.inflight += reserve;
-	try { await aiCall(req, io, log, cfg, st); } finally { cfg.ledger.inflight -= reserve; }
+	try { await aiCall(req, io, log, cfg, st, tr); } finally { cfg.ledger.inflight -= reserve; }
 }
 
 async function jsonReply({ send, finish }: GatewayIo, o: unknown): Promise<void> {
@@ -342,13 +364,14 @@ async function jsonReply({ send, finish }: GatewayIo, o: unknown): Promise<void>
 	finish(null);
 }
 
-async function aiCall(req: Extract<AiRequest, { kind: "ok" }>, io: GatewayIo, log: (m: string) => void, cfg: AiModeConfig, st: LlmGatewayStats): Promise<void> {
+async function aiCall(req: Extract<AiRequest, { kind: "ok" }>, io: GatewayIo, log: (m: string) => void, cfg: AiModeConfig, st: LlmGatewayStats, tr: { t: Trace; parent: string } | null): Promise<void> {
 	const { send, reply, finish, closed } = io, enc = new TextEncoder();
 	st.requests++;
 	st.bytesUp += req.bytes;
 	const t = Date.now();
 	let first = 0;
-	const charge = (u: { input: number; output: number }) => { st.inputTokens += u.input; st.outputTokens += u.output; cfg.ledger.add({ requests: 1, ...u }); };
+	const charge = (u: { input: number; output: number }) => { st.inputTokens += u.input; st.outputTokens += u.output; const tl = Date.now(); cfg.ledger.add({ requests: 1, ...u }); tr?.t.point("gw.ledger", tr.parent, { ms: Date.now() - tl, in: u.input, out: u.output }); };
+	tr?.t.point("gw.upstream.start", tr.parent, { mode: "binding" });
 	let r: unknown;
 	// The binding's errors are fixed strings here: only the error's name goes to the log.
 	try { r = await cfg.ai.run(LLM_AI_MODEL, req.input); } catch (e) { log(`[llm] AI.run failed: ${e instanceof Error ? e.name : "error"}`); cfg.ledger.add({ requests: 1, input: 0, output: 0 }); return reply(502, "llm gateway: model call failed"); }
@@ -356,7 +379,8 @@ async function aiCall(req: Extract<AiRequest, { kind: "ok" }>, io: GatewayIo, lo
 	if (req.stream) {
 		if (!(r instanceof ReadableStream)) { log("[llm] AI.run: no stream"); cfg.ledger.add({ requests: 1, input: 0, output: 0 }); return reply(502, "llm gateway: model call failed"); }
 		await send(enc.encode("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\nconnection: close\r\n\r\n"));
-		u = await aiStream(r, async (l) => { if (!first) first = Date.now() - t; const b = enc.encode(l); st.bytesDown += b.length; await send(b); }, closed);
+		tr?.t.point("gw.upstream.returned", tr.parent, { ms: Date.now() - t });
+		u = await aiStream(r, async (l) => { if (!first) { first = Date.now() - t; tr?.t.point("gw.upstream.firstByte", tr.parent, { ms: first }); } const b = enc.encode(l); st.bytesDown += b.length; await send(b); }, closed);
 		charge(u);
 		finish(null);
 	} else {
@@ -377,7 +401,7 @@ const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
 	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
 };
 
-export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null): NetBackend & { llmStats: LlmGatewayStats } {
+export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null, traceRef: TraceRef = noTrace): NetBackend & { llmStats: LlmGatewayStats } {
 	const llmStats: LlmGatewayStats = { requests: 0, refused: 0, bytesUp: 0, bytesDown: 0, upstreamMs: 0, inputTokens: 0, outputTokens: 0 };
 	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
 	let logged = 0;
@@ -393,7 +417,7 @@ export function socketsBackend(log0: (m: string) => void = () => {}, policy: Egr
 			if (host === GATEWAY && port === 80) { conns++; let ended = false; return gateway(ev, log, policy, () => { if (!ended) { ended = true; conns--; } }); }
 			if (llm && host === LLM_GATEWAY_ADDR && port === 80) {
 				conns++; let ended = false;
-				return httpServer(ev, log, () => { if (!ended) { ended = true; conns--; } }, (lines, body, io) => handleLlm(lines, body, io, log, llm, llmStats));
+				return httpServer(ev, log, () => { if (!ended) { ended = true; conns--; } }, (lines, body, io) => handleLlm(lines, body, io, log, llm, llmStats, traceRef));
 			}
 			if (privateAddress(host) || (!policy.open && (!resolved.has(host) || !policy.ports.includes(port)))) {
 				log(`[net] egress refused ${host}:${port}`);
