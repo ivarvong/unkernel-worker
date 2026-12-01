@@ -13,7 +13,9 @@ import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
 import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
-import { egressPolicy, llmGatewayConfig, socketsBackend } from "./net.ts";
+import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
+import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
+import { fakeAi } from "./llm-fake.ts";
 import { vclock } from "../unkernel/js/core/wasi.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
@@ -184,8 +186,28 @@ function hopPct(xs: number[], p: number): number | null {
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
-	/** The LLM gateway (net.ts): null unless LLM_GATEWAY=1 with LLM_UPSTREAM and LLM_API_KEY set. */
-	#llm() { return llmGatewayConfig(this.env as Parameters<typeof llmGatewayConfig>[0]); }
+	/**
+	 * The LLM gateway (net.ts): null unless LLM_GATEWAY=1 with LLM_UPSTREAM and LLM_API_KEY set, or LLM_UPSTREAM=binding
+	 * with the AI binding (llm-ai.ts; under E2E_HOOKS=1, LLM_FAKE_AI=1 swaps in the recorded fake). The binding mode's
+	 * token ledger is this object's SQLite, so the VM's budget survives reboots.
+	 */
+	#llm() {
+		const env = this.env as LlmGatewayEnv & { E2E_HOOKS?: string; LLM_FAKE_AI?: string };
+		return llmGatewayConfig(env, this.#llmLedger, env.E2E_HOOKS === "1" && env.LLM_FAKE_AI === "1" ? fakeAi() : null);
+	}
+	#llmLedger: LlmLedger = {
+		inflight: 0,
+		read: () => {
+			const sql = this.ctx.storage.sql;
+			sql.exec("CREATE TABLE IF NOT EXISTS llm_usage (id INTEGER PRIMARY KEY CHECK (id = 1), requests INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL)");
+			const r = sql.exec<{ requests: number; input: number; output: number }>("SELECT requests, input, output FROM llm_usage WHERE id = 1").toArray()[0];
+			return r ?? { requests: 0, input: 0, output: 0 };
+		},
+		add: (u) => {
+			this.#llmLedger.read();
+			this.ctx.storage.sql.exec("INSERT INTO llm_usage (id, requests, input, output) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET requests = requests + excluded.requests, input = input + excluded.input, output = output + excluded.output", u.requests, u.input, u.output);
+		},
+	};
 	/** Rows written by this instance (countRows). */
 	#acct: { rows: number; statements: number; reads?: number } = { rows: 0, statements: 0, reads: 0 };
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -666,8 +688,16 @@ export class VM extends DurableObject {
 			out.isolate = adm.isolate;
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
+			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm);
+			// The gateway's counters in the reply: this boot's, and (binding mode) the VM's ledger with its cost.
+			if (llm) Object.defineProperty(out, "llm", { enumerable: true, get: () => {
+				const boot = { ...net.llmStats, costUsd: llmCostUsd({ input: net.llmStats.inputTokens, output: net.llmStats.outputTokens }) };
+				if (llm.kind === "fetch") return { mode: llm.kind, boot };
+				const v = llm.ledger.read();
+				return { mode: llm.kind, boot, vm: { ...v, costUsd: llmCostUsd(v), tokenBudget: llm.tokenBudget } };
+			} });
 			const vm = await createKernelOn(platform, {
-				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), this.#llm()),
+				jit: false, memoryMiB, distro: disk, net,
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),

@@ -2,6 +2,7 @@
 // The guest's network on Workers: TCP through cloudflare:sockets connect(),
 // DNS over HTTPS. No UDP (the SDK answers DHCP and DNS itself).
 import { connect } from "cloudflare:sockets";
+import { LLM_AI_MODEL, aiCompletion, aiModels, aiRequest, aiStream, isEffort, type AiBinding, type AiModeConfig, type AiRequest, type LlmLedger } from "./llm-ai.ts";
 import type { NetBackend, NetConnection, NetConnectionEvents } from "../unkernel/js/core/net.ts";
 
 const DOH = "https://cloudflare-dns.com/dns-query";
@@ -205,25 +206,53 @@ async function handleHttps(lines: string[], body: Uint8Array, { send, reply, fin
  */
 export const LLM_GATEWAY_ADDR = "192.0.2.81";
 const LLM_ROUTES: ReadonlyArray<readonly [method: "GET" | "POST", path: string]> = [["POST", "/v1/messages"], ["POST", "/v1/chat/completions"], ["GET", "/v1/models"]];
+/** Binding mode speaks only OpenAI chat completions. */
+const LLM_AI_ROUTES: ReadonlyArray<readonly [method: "GET" | "POST", path: string]> = [["POST", "/v1/chat/completions"], ["GET", "/v1/models"]];
 const LLM_BUDGET_DEFAULT = 200;
 /** Request headers from the guest that never go upstream: hop-by-hop, and anything that could carry a credential. */
 const LLM_DROP = /^(host|connection|keep-alive|proxy-.*|transfer-encoding|content-length|te|trailer|upgrade|expect|authorization|cookie|.*api-key|.*token.*|.*auth.*|.*secret.*|x-forwarded-.*|forwarded|cf-.*)$/;
 /** Upstream response headers the guest gets (everything else, set-cookie included, is dropped). */
 const LLM_KEEP = /^(content-type|cache-control|retry-after|x-request-id|request-id|openai-processing-ms|x-ratelimit-.*|anthropic-ratelimit-.*)$/;
 
-export interface LlmGatewayConfig { upstream: string; key: string; header: string; scheme: string; budget: number }
-export interface LlmGatewayStats { requests: number; refused: number; bytesUp: number; bytesDown: number; upstreamMs: number }
+/** LLM_UPSTREAM=<origin>: forward with LLM_API_KEY added. */
+export interface LlmFetchConfig { kind: "fetch"; upstream: string; key: string; header: string; scheme: string; budget: number }
+/** LLM_UPSTREAM=binding: the Workers AI binding, one model (llm-ai.ts). */
+export type LlmGatewayConfig = LlmFetchConfig | AiModeConfig;
+export interface LlmGatewayStats { requests: number; refused: number; bytesUp: number; bytesDown: number; upstreamMs: number; inputTokens: number; outputTokens: number }
 
-/** From the Worker env; null (gateway off) unless LLM_GATEWAY is "1" and the upstream origin and key are set. */
-export function llmGatewayConfig(env: { LLM_GATEWAY?: string; LLM_UPSTREAM?: string; LLM_API_KEY?: string; LLM_AUTH_HEADER?: string; LLM_BUDGET?: string }): LlmGatewayConfig | null {
-	if (env.LLM_GATEWAY !== "1" || !env.LLM_API_KEY || !env.LLM_UPSTREAM) return null;
+export interface LlmGatewayEnv {
+	LLM_GATEWAY?: string; LLM_UPSTREAM?: string; LLM_API_KEY?: string; LLM_AUTH_HEADER?: string; LLM_BUDGET?: string;
+	LLM_TOKEN_BUDGET?: string; LLM_MAX_TOKENS?: string; LLM_REASONING_MAX?: string;
+	/** The Workers AI binding; only read when LLM_UPSTREAM=binding. */
+	AI?: AiBinding;
+}
+const LLM_TOKEN_BUDGET_DEFAULT = 2_000_000, LLM_MAX_TOKENS_DEFAULT = 1024;
+const nonNegInt = (x: string | undefined, d: number) => { const n = Number(x ?? d); return Number.isInteger(n) && n >= 0 ? n : d; };
+
+/**
+ * From the Worker env; null (gateway off) unless LLM_GATEWAY is "1" and either LLM_UPSTREAM is "binding" with an AI
+ * binding (`ai` overrides it: the E2E fake) and a ledger, or LLM_UPSTREAM is an origin and LLM_API_KEY is set.
+ */
+export function llmGatewayConfig(env: LlmGatewayEnv, ledger: LlmLedger | null = null, ai: AiBinding | null = null): LlmGatewayConfig | null {
+	if (env.LLM_GATEWAY !== "1") return null;
+	const budget = nonNegInt(env.LLM_BUDGET, LLM_BUDGET_DEFAULT);
+	if (env.LLM_UPSTREAM === "binding") {
+		const binding = ai ?? env.AI ?? null;
+		if (!binding || !ledger) return null;
+		return {
+			kind: "binding", ai: binding, budget, ledger,
+			tokenBudget: nonNegInt(env.LLM_TOKEN_BUDGET, LLM_TOKEN_BUDGET_DEFAULT),
+			maxTokens: Math.max(1, nonNegInt(env.LLM_MAX_TOKENS, LLM_MAX_TOKENS_DEFAULT)),
+			effortMax: isEffort(env.LLM_REASONING_MAX) ? env.LLM_REASONING_MAX : "low",
+		};
+	}
+	if (!env.LLM_API_KEY || !env.LLM_UPSTREAM) return null;
 	let origin: string;
 	try { origin = new URL(env.LLM_UPSTREAM).origin; } catch { return null; }
 	if (!/^https?:\/\//.test(origin)) return null;
 	// "authorization: Bearer" (the default), or a bare header name such as "x-api-key" (the key as the value).
 	const [h = "authorization", sc] = (env.LLM_AUTH_HEADER ?? "authorization: Bearer").split(":").map((x) => x.trim());
-	const budget = Number(env.LLM_BUDGET ?? LLM_BUDGET_DEFAULT);
-	return { upstream: origin, key: env.LLM_API_KEY, header: h.toLowerCase(), scheme: sc ? `${sc} ` : "", budget: Number.isInteger(budget) && budget >= 0 ? budget : LLM_BUDGET_DEFAULT };
+	return { kind: "fetch", upstream: origin, key: env.LLM_API_KEY, header: h.toLowerCase(), scheme: sc ? `${sc} ` : "", budget };
 }
 
 /** Replaces every occurrence of `secret` in a byte stream, holding back only a tail that could start one. */
@@ -247,12 +276,15 @@ export function scrubber(secret: Uint8Array): { push(b: Uint8Array): Uint8Array;
 	};
 }
 
-async function handleLlm(lines: string[], body: Uint8Array, { send, reply, finish, closed }: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats): Promise<void> {
+async function handleLlm(lines: string[], body: Uint8Array, io: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats): Promise<void> {
+	const { send, reply, finish, closed } = io;
 	const [method = "", target = "", version = "", ...rest] = lines[0]!.split(" ");
 	// Origin-form targets that match a route exactly: no absolute URIs, CONNECT, queries, encodings or dot segments.
-	const route = rest.length === 0 && version.startsWith("HTTP/1.") && LLM_ROUTES.some(([m, p]) => m === method && p === target);
+	const routes = cfg.kind === "binding" ? LLM_AI_ROUTES : LLM_ROUTES;
+	const route = rest.length === 0 && version.startsWith("HTTP/1.") && routes.some(([m, p]) => m === method && p === target);
 	if (!route) { st.refused++; log(`[llm] refused ${method.slice(0, 10)} ${target.slice(0, 80).split("?")[0]}`); return reply(method === "CONNECT" ? 405 : 403, "llm gateway: route not allowed"); }
 	if (st.requests >= cfg.budget) { st.refused++; log(`[llm] budget ${cfg.budget} spent`); return reply(429, "llm gateway: request budget spent"); }
+	if (cfg.kind === "binding") return handleLlmAi(method, body, io, log, cfg, st);
 	st.requests++;
 	const headers = new Headers();
 	for (const l of lines.slice(1)) {
@@ -289,13 +321,64 @@ async function handleLlm(lines: string[], body: Uint8Array, { send, reply, finis
 	finish(null);
 }
 
+/** Binding mode (llm-ai.ts): GET /v1/models, or one POST /v1/chat/completions as one env.AI.run(). */
+async function handleLlmAi(method: string, body: Uint8Array, io: GatewayIo, log: (m: string) => void, cfg: AiModeConfig, st: LlmGatewayStats): Promise<void> {
+	if (method === "GET") return jsonReply(io, aiModels());
+	const { reply } = io;
+	const req = aiRequest(body, cfg);
+	if (req.kind === "refused") { st.refused++; log(`[llm] refused: ${req.why}`); return reply(req.status, `llm gateway: ${req.why}`); }
+	// Admission counts what is spent plus the max output of every request in flight, so concurrent requests cannot all
+	// pass at once; a request can still overshoot by its own input + max output (the binding reports usage at the end).
+	const used = cfg.ledger.read(), reserve = req.maxTokens;
+	if (used.input + used.output + cfg.ledger.inflight >= cfg.tokenBudget) { st.refused++; log(`[llm] token budget ${cfg.tokenBudget} spent (${used.input}+${used.output}, ${cfg.ledger.inflight} in flight)`); return reply(429, "llm gateway: token budget spent"); }
+	cfg.ledger.inflight += reserve;
+	try { await aiCall(req, io, log, cfg, st); } finally { cfg.ledger.inflight -= reserve; }
+}
+
+async function jsonReply({ send, finish }: GatewayIo, o: unknown): Promise<void> {
+	const enc = new TextEncoder(), b = enc.encode(JSON.stringify(o));
+	await send(enc.encode(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${b.length}\r\nconnection: close\r\n\r\n`));
+	await send(b);
+	finish(null);
+}
+
+async function aiCall(req: Extract<AiRequest, { kind: "ok" }>, io: GatewayIo, log: (m: string) => void, cfg: AiModeConfig, st: LlmGatewayStats): Promise<void> {
+	const { send, reply, finish, closed } = io, enc = new TextEncoder();
+	st.requests++;
+	st.bytesUp += req.bytes;
+	const t = Date.now();
+	let first = 0;
+	const charge = (u: { input: number; output: number }) => { st.inputTokens += u.input; st.outputTokens += u.output; cfg.ledger.add({ requests: 1, ...u }); };
+	let r: unknown;
+	// The binding's errors are fixed strings here: only the error's name goes to the log.
+	try { r = await cfg.ai.run(LLM_AI_MODEL, req.input); } catch (e) { log(`[llm] AI.run failed: ${e instanceof Error ? e.name : "error"}`); cfg.ledger.add({ requests: 1, input: 0, output: 0 }); return reply(502, "llm gateway: model call failed"); }
+	let u: { input: number; output: number };
+	if (req.stream) {
+		if (!(r instanceof ReadableStream)) { log("[llm] AI.run: no stream"); cfg.ledger.add({ requests: 1, input: 0, output: 0 }); return reply(502, "llm gateway: model call failed"); }
+		await send(enc.encode("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\nconnection: close\r\n\r\n"));
+		u = await aiStream(r, async (l) => { if (!first) first = Date.now() - t; const b = enc.encode(l); st.bytesDown += b.length; await send(b); }, closed);
+		charge(u);
+		finish(null);
+	} else {
+		const c = aiCompletion(r);
+		u = c.usage;
+		first = Date.now() - t;
+		charge(u);
+		await jsonReply(io, c.body);
+	}
+	const ms = Date.now() - t;
+	st.upstreamMs += ms;
+	const v = cfg.ledger.read();
+	log(`[llm] ai ${req.stream ? "stream" : "json"} max=${String(req.input.max_completion_tokens)} effort=${String(req.input.reasoning_effort)} first=${first}ms total=${ms}ms in=${u.input} out=${u.output} n=${st.requests}/${cfg.budget} vm_tokens=${v.input + v.output}/${cfg.tokenBudget}`);
+}
+
 const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
 	queueMicrotask(() => ev.onClose(new Error(why)));
 	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
 };
 
 export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null): NetBackend & { llmStats: LlmGatewayStats } {
-	const llmStats: LlmGatewayStats = { requests: 0, refused: 0, bytesUp: 0, bytesDown: 0, upstreamMs: 0 };
+	const llmStats: LlmGatewayStats = { requests: 0, refused: 0, bytesUp: 0, bytesDown: 0, upstreamMs: 0, inputTokens: 0, outputTokens: 0 };
 	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
 	let logged = 0;
 	const log = (m: string) => { if (logged < LOG_MAX) log0(m.slice(0, 300)); else if (logged === LOG_MAX) log0("[net] further log lines dropped"); logged++; };

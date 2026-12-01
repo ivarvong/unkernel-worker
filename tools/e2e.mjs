@@ -367,6 +367,67 @@ if (process.env.E2E_LLMGW === "1") stages.push(["llmgw", async () => {
 	return `injected on ${seen.length}/${seen.length} upstream requests, guest creds dropped, echo masked, refusals ${codes.join()}, 413, budget "${budget}", canary hits replies/log/storage 0/0/0`;
 }]);
 
+if (process.env.E2E_LLMGW_AI === "1") stages.push(["llmgw/ai", async () => {
+	// The LLM gateway's Workers AI mode (src/llm-ai.ts; e2e.sh --llmgw-ai): LLM_UPSTREAM=binding with the recorded fake
+	// binding (src/llm-fake.ts, E2E_HOOKS), so no network and no spend. Checks the translation (text stream, a tool call,
+	// the JSON shape, usage), the caps the Worker applies (max tokens, reasoning), the model allowlist (403), the route
+	// list (403), and the per-VM token ledger: 429 at the budget, still 429 after a reboot, counters in the /run/ reply.
+	const M = "@cf/thinkingmachines/inkling-2-small", TB = Number(process.env.E2E_LLM_TOKEN_BUDGET ?? 700);
+	const req = (head, body = "") => `printf '${head.replace(/\n/g, "\\r\\n")}\\r\\n\\r\\n%s' '${body}' | nc -w 10 192.0.2.81 80`;
+	const post = (o) => { const b = JSON.stringify(o); return req(`POST /v1/chat/completions HTTP/1.1\nHost: 192.0.2.81\ncontent-type: application/json\ncontent-length: ${b.length}\nconnection: close`, b); };
+	const msg = (content) => [{ role: "user", content }];
+	const tools = [{ type: "function", function: { name: "bash", description: "Run a shell command", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } } }];
+	const text = post({ model: M, stream: true, stream_options: { include_usage: true }, max_completion_tokens: 99999, reasoning_effort: "max", messages: msg("Say hello in five words") });
+	const cmds = [
+		text,
+		post({ model: M, stream: true, tools, tool_choice: "auto", messages: msg("List the files in / using the bash tool.") }),
+		post({ model: M, max_tokens: 64, messages: msg("Say hi") }),
+		post({ model: "gpt-4o", stream: true, messages: msg("hi") }),
+		post({ model: M, messages: msg("hi") }).replace("/v1/chat/completions", "/v1/messages"),
+		req("GET /v1/models HTTP/1.1\nHost: x"),
+		req("POST /v1/chat/completions HTTP/1.1\nHost: x\ncontent-length: 5", "nope!"),
+		// Whole replies (no `| head`, which hangs up early and overlaps the next request with the drain).
+		`for i in 1 2 3 4; do ${text} > /tmp/r; head -1 /tmp/r; done`,
+	];
+	const status = (o) => (/^HTTP\/1\.1 (\d+)/.exec(o ?? "") ?? [])[1];
+	const sse = (o) => o.split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
+	const vm = `${tag}-ai`;
+	const j = await run(vm, cmds, { timeoutSec: 300, swap: 0, outMax: 60000 });
+	const o = (i) => String(res(j, i).out ?? "");
+	// 0: text stream, extras dropped, usage once at the end, [DONE].
+	const c0 = sse(o(0)), content = c0.map((c) => c.choices[0]?.delta?.content ?? "").join(""), u0 = c0.at(-1)?.usage;
+	must(status(o(0)) === "200" && /content-type: text\/event-stream/.test(o(0)) && content === "Hello to you, dear friend", `text stream ${status(o(0))}: "${content}"`, o(0).slice(0, 800));
+	must(!/"p":|neurons|"reasoning":|"response":/.test(o(0)) && o(0).trim().endsWith("data: [DONE]"), "text stream: binding extras not dropped or no [DONE]", o(0).slice(-600));
+	must(u0?.prompt_tokens === 27 && u0?.completion_tokens === 148 && c0.filter((c) => c.usage).length === 1, `text usage ${JSON.stringify(u0)}`);
+	must(c0.some((c) => c.choices[0]?.delta?.reasoning_content) && c0.some((c) => c.choices[0]?.finish_reason === "stop"), "text stream: no reasoning_content or finish stop");
+	// 1: tool call.
+	const c1 = sse(o(1)), tc = c1.flatMap((c) => c.choices[0]?.delta?.tool_calls ?? []);
+	const args = tc.map((t) => t.function?.arguments ?? "").join(""), u1 = c1.at(-1)?.usage;
+	must(tc[0]?.id === "chatcmpl-tool-986ed9dbad418164" && tc[0]?.function?.name === "bash" && args === '{"command":"ls -la /"}' && c1.some((c) => c.choices[0]?.finish_reason === "tool_calls"), `tool call: ${JSON.stringify(tc).slice(0, 300)}`, o(1).slice(0, 800));
+	must(u1?.prompt_tokens === 105 && u1?.completion_tokens === 66, `tool usage ${JSON.stringify(u1)}`);
+	// 2: JSON.
+	const b2 = JSON.parse(o(2).slice(o(2).indexOf("\r\n\r\n") + 4));
+	must(status(o(2)) === "200" && b2.object === "chat.completion" && b2.choices[0].message.content === "Hi! I'm In" && b2.usage.prompt_tokens === 17 && b2.usage.completion_tokens === 64 && !("neurons" in b2.usage), `json: ${o(2).slice(0, 400)}`);
+	// 3-6: refusals and the model list.
+	const codes = [3, 4, 6].map((i) => status(o(i)));
+	must(codes.join() === "403,403,400", `refusals ${codes.join()} (want 403 other model, 403 /v1/messages, 400 bad JSON)`, [o(3), o(4), o(6)].map((x) => x.slice(0, 200)));
+	must(status(o(5)) === "200" && o(5).includes(`"id":"${M}"`), `models: ${o(5).slice(0, 300)}`);
+	// The caps: the first request asked for 99999 tokens at "max"; the Worker sent 1024 at "low".
+	const firstAi = (j.logs ?? []).find((l) => l.startsWith("[llm] ai ")) ?? "";
+	must(/^\[llm\] ai stream max=1024 effort=low /.test(firstAi), `caps: first request logged "${firstAi.slice(0, 80)}" (want max=1024 effort=low)`, j.logs);
+	// 7: the token ledger (TB tokens): 427 spent above, 175 per text request, so 200 200 429 429.
+	const seq = o(7).match(/HTTP\/1\.1 \d+/g)?.map((x) => x.slice(9)).join() ?? "";
+	const want = [];
+	for (let used = 427, i = 0; i < 4; i++) { want.push(used < TB ? "200" : "429"); if (used < TB) used += 175; }
+	must(seq === want.join(), `token budget ${TB}: ${seq} (want ${want.join()})`, { out: o(7), logs: (j.logs ?? []).filter((l) => l.includes("[llm]")), llm: j.llm });
+	const spent = 427 + 175 * want.filter((x) => x === "200").length;
+	must(j.llm?.mode === "binding" && j.llm.vm.input + j.llm.vm.output === spent && j.llm.boot.inputTokens + j.llm.boot.outputTokens === spent, `reply counters: ${JSON.stringify(j.llm)}`);
+	// A reboot (a new /run/ on the same VM) keeps the ledger: still 429.
+	const j2 = await run(vm, [`${text} > /tmp/r; head -1 /tmp/r`], { timeoutSec: 120, swap: 0 });
+	must(/429/.test(String(res(j2, 0).out ?? "")) && j2.llm.vm.input + j2.llm.vm.output === spent && j2.llm.boot.requests === 0, `after reboot: ${String(res(j2, 0).out).slice(0, 80)} ${JSON.stringify(j2.llm)}`);
+	return `text "${content}" 27/148, tool bash ${args} 105/66, json 17/64, refusals ${codes.join()}, caps 1024/low, ledger ${seq} then 429 after reboot, vm ${spent} tokens $${j.llm.vm.costUsd}`;
+}]);
+
 if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
 	// kprof (KPROF_PERIOD set): the web kernel samples; /vm/<id>/prof.* and their auth (as kprof's smoke-on.sh).
 	const vm = `${tag}-kp`, u = `${BASE}/vm/${vm}`;
