@@ -31,10 +31,11 @@ const X = S.map(tx);
 
 // series
 const anon = S.map((s) => MiB(m(s, "AnonPages")));
-const cache = S.map((s) => MiB(m(s, "Cached") + m(s, "Buffers") - m(s, "SwapCached")));
+const cache = S.map((s) => MiB(m(s, "Cached") + m(s, "Buffers"))); // Cached excludes the swap cache
 const swcache = S.map((s) => MiB(m(s, "SwapCached")));
 const free = S.map((s) => MiB(m(s, "MemFree")));
-const other = S.map((s, i) => Math.max(0, MiB(m(s, "MemTotal")) - anon[i] - cache[i] - swcache[i] - free[i]));
+// SwapCached pages can also be counted in AnonPages (mapped ones), so the swap cache is a line, not a layer.
+const other = S.map((s, i) => Math.max(0, MiB(m(s, "MemTotal")) - anon[i] - cache[i] - free[i]));
 const swapUsed = S.map((s) => MiB(m(s, "SwapTotal") - m(s, "SwapFree")));
 const zswap = S.map((s) => MiB(m(s, "Zswap")));
 const rate = (f, dt) => S.map((s, i) => i ? f(s, i) / dt[i] : 0);
@@ -56,7 +57,7 @@ const topK = [...peaks.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([
 const rssOf = (k) => S.map((s) => { const p = (s.top ?? []).find(([pid, comm]) => `${comm}:${pid}` === k); return p ? MiB(p[2]) : null; });
 
 // drawing
-const W = 1100, L = 70, R = 190, PH = 150, GAP = 34, TOP = 40;
+const W = 1100, L = 70, R = 190, PH = 150, GAP = 34, TOP = 60;
 const panels = 5, H = TOP + panels * (PH + GAP) + 20;
 const xmax = Math.max(...X), x = (t) => L + (W - L - R) * t / (xmax || 1);
 const pal = ["#4290F0", "#F5B647", "#E8649D", "#8D58EE", "#50C3B6", "#D37536", "#6B7280"];
@@ -94,9 +95,9 @@ function panel(i, name, unit, series, { stack = false, ymax } = {}) {
 }
 const memTotal = MiB(m(S[0], "MemTotal"));
 panel(0, `Memory (MemTotal ${memTotal.toFixed(1)} MiB)`, "MiB", [
-	{ label: "anon", y: anon, stack: true, color: "#4290F0" }, { label: "file cache", y: cache, stack: true, color: "#50C3B6" }, { label: "swap cache", y: swcache, stack: true, color: "#F5B647" },
+	{ label: "anon", y: anon, stack: true, color: "#4290F0" }, { label: "file cache", y: cache, stack: true, color: "#50C3B6" }, 
 	{ label: "kernel/other", y: other, stack: true, color: "#CBCBCB" }, { label: "free", y: free, stack: true, color: "#EEF2F7" },
-	{ label: "swap used", y: swapUsed, color: "#FC574A", width: 2 }, { label: "zswap pool", y: zswap, color: "#8D58EE", dash: "5,3" },
+	{ label: "swap used", y: swapUsed, color: "#FC574A", width: 2 }, { label: "zswap pool", y: zswap, color: "#8D58EE", dash: "5,3" }, { label: "swap cache (overlaps anon)", y: swcache, color: "#F5B647", dash: "2,2" },
 ], { stack: true, ymax: Math.max(nice(memTotal), nice(Math.max(...swapUsed))) });
 panel(1, "Faults and swap", "pages/s", [{ label: "major faults/s", y: majf }, { label: "swap-in pages/s", y: swin }, { label: "swap-out pages/s", y: swout }]);
 panel(2, "I/O", "MB/s", [{ label: "disk read MB/s", y: dread }, { label: "disk write MB/s", y: dwrite }, { label: "R2/golden fetch MB/s", y: r2 }]);

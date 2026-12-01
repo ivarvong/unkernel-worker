@@ -47,7 +47,7 @@ export interface RunSpec {
 	jobBudgetMs?: number;
 	/** CI platform (src/platform): keep each attempt's whole output (up to ~950 KB) for logs(). */
 	fullLogs?: boolean;
-	/** Resource traces (src/restrace.ts) on every /run/-mode job: samples in GOLDEN at restrace/ci-<run>-<job>-<MiB>.ndjson. */
+	/** Resource traces (src/restrace.ts) on every /run/-mode job: samples in GOLDEN at restrace/ci-<run>-j<job index>-<MiB>.ndjson. */
 	restrace?: boolean;
 	/** Shard disk layout (store.ts: c64, c128, c256, c1024 or log); default: the VM Worker's DISK_LAYOUT. */
 	diskLayout?: string;
@@ -459,7 +459,7 @@ export class CI extends DurableObject {
 		const t = Date.now();
 		const secrets = this.#get("secrets");
 		const r = await selftest(this.#ns(), vm, this.#hint(shard), this.#wrap(j.cmd as string, spec, "run"), j.mem as number, j.timeout as number,
-			{ ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(secrets ? { env: JSON.parse(secrets) as Record<string, string> } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}), ...(spec.restrace === true ? { restrace: { key: `ci-${this.#get("id") ?? "run"}-${String(j.name)}-${String(j.mem)}` } } : {}) });
+			{ ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(secrets ? { env: JSON.parse(secrets) as Record<string, string> } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}), ...(spec.restrace === true ? { restrace: { key: `ci-${this.#get("id") ?? "run"}-j${idx}-${String(j.mem)}` } } : {}) });
 		const ms = Date.now() - t;
 		if (spec.fullLogs) this.#keepLog(idx, (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.out);
 		const v = classify(r);
