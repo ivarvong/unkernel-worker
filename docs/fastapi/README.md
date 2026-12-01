@@ -325,9 +325,8 @@ won:
 
 Not kept: **deferring the disk save** (PRs #27, #29, #30). A guest disk flush could wait (until no guest HTTP request
 is in flight, 2 more finish, or 100 ms) before its DO SQLite save, so the save's write doesn't hold a response at the
-output gate. It was within noise locally and in prod (table below), so it is off: per VM with
-`POST /vm/<id>/web/defer {"on":true}` (DO meta `diskdefer`), for all VMs with `DISK_DEFER=1`, per request with
-`x-uk-defer: 1|0`. No VM has it on.
+output gate. It was within noise locally and in prod (table below), so the code was deleted (December 1, 2026, t104u);
+`DISK_DEFER`, `x-uk-defer` and `/web/defer` no longer exist.
 
 ### Prod, Worker's clock (no client network)
 
@@ -370,7 +369,7 @@ Where the local time went before (traced, c=1, median): uvicorn parse to ASGI 2.
 3–5 ms, the pg span 5.3 ms (get) / 6.2 ms (post), response start to first byte at the DO 2.3–2.9 ms. Python, not
 Postgres, was the main guest cost (Postgres CPU 2.5–4.2 ms per request in kprof).
 
-Earlier client-side local A/B of step 1 and the deferral (`scripts/fastapi-ab4.sh`, 3 repeats × 200, 12:00 PM EST;
+Earlier client-side local A/B of step 1 and the deferral (`scripts/fastapi-ab4.sh`, removed since; in git history before 3e167e0, 3 repeats × 200, 12:00 PM EST;
 base = old app + no deferral) ([data](data/speed/local.jsonl)):
 
 | case | c | base req/s | defer req/s | app req/s | both req/s | base p50 ms | defer p50 ms | app p50 ms | both p50 ms | errors |
@@ -411,10 +410,7 @@ a response path to begin with.
 Unchanged by all of the above: Postgres runs `fsync=on`, `full_page_writes=on`, `synchronous_commit=off`. A commit is
 acknowledged before its WAL is flushed; the WAL writer flushes within ~3 × `wal_writer_delay` (≈ 600 ms), and a guest
 flush completes only once its DO SQLite save is durable, so a crash of the DO can lose roughly the last 600 ms of
-acknowledged writes and never corrupts the database (WAL ordering holds). With the deferral on (per VM, off
-everywhere) the save of a flush may start up to `DEFER_MAX_MS` (100 ms) later, widening that window to ~700 ms; the
-flush still completes only when durable, so a request that itself fsyncs (e.g. `synchronous_commit=on`) would wait
-up to 100 ms more, and nothing becomes corruptible.
+acknowledged writes and never corrupts the database (WAL ordering holds).
 
 ### Tracing cost
 
