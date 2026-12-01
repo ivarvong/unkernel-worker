@@ -16,6 +16,8 @@ KERNEL_TAG=${KERNEL_TAG:-worker-kernel-0ae94b94}
 KERNEL_SHA=0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad
 RELEASE_SHA=38baa567b6785619df5037fabe0c177223970afb12baf3ad52c74a4f45f21e40
 TAG=v0.3.0-261129-61519ce
+# src/warm.ts records the kernel's sha in every warm image and refuses an image of another: it must name this pin.
+grep -q "KERNEL_SHA = \"$KERNEL_SHA\"" src/warm.ts || { echo "src/warm.ts KERNEL_SHA is not $KERNEL_SHA: update it with the pin" >&2; exit 1; }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 out=src/unkernel.wasm tmp=src/unkernel.wasm.part
 # src/nativefn.wasm (native functions, tools/nativefn/build.sh) is optional: an empty module (the 8-byte wasm
