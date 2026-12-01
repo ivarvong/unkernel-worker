@@ -26,7 +26,7 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
-import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
+import { CLONE_RNG_CHECK, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
@@ -1317,12 +1317,18 @@ export class VM extends DurableObject {
 	/**
 	 * Make warm image `name` (warm.ts) from this vm's running web kernel: park it (RAM snapshot, hold "stop", the
 	 * kernel is then disposed), export the data disk as golden warm-<name> at the snapshot's generation, upload the
-	 * snapshot's parts. E2E_HOOKS=1 only: `tamperKernelSha` writes a manifest with another kernel sha (the refusal test).
+	 * snapshot's parts. First the guest check (warm.ts CLONE_RNG_CHECK): a process holding OpenSSL or Node random state
+	 * without the clonerng preloads refuses the image (409) unless `allowUnshimmed`. E2E_HOOKS=1 only: `tamperKernelSha`
+	 * writes a manifest with another kernel sha (the refusal test).
 	 */
-	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean } = {}): Promise<Record<string, unknown>> {
+	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean; allowUnshimmed?: boolean } = {}): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
+		const ck = await within(this.#web.then((k) => k.exec("/bin/sh", ["-c", CLONE_RNG_CHECK], { user: "root", maxBuffer: 1 << 16 })), 30000);
+		if (!ck || !ck.stdout.includes("clonerng_check=done")) return { failed: `the clone RNG check did not run: ${ck ? `rc ${ck.exitCode} ${ck.stderr.slice(-200)}` : "timed out"}` };
+		const unshimmed = ck.stdout.split("\n").filter((l) => l.startsWith("unshimmed ")).slice(0, 20);
+		if (unshimmed.length > 0 && opts.allowUnshimmed !== true) return { failed: "processes hold their own random state; start them under clonerng (docs/clone-rng.md) or pass allowUnshimmed", refused: true, unshimmed };
 		const t0 = Date.now(), r0 = this.#acct.rows;
 		if (!(await this.#webStop(`warm image ${name}`))) return { failed: "busy: the web kernel is serving a request" };
 		if (this.#lastStopMode !== "snapshot") return { failed: `the RAM snapshot failed (stop mode ${this.#lastStopMode})` };
@@ -1348,7 +1354,7 @@ export class VM extends DurableObject {
 			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
 		};
 		await bucket.put(warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
-		return { ok: true, name, parts: up.parts.length, bytes: up.bytes, uploaded: up.uploaded, reused: up.reused, golden: { name: gm.name, rows: gm.rows, bytes: gm.bytes, packed: gm.packed, chunks: gm.chunks },
+		return { ok: true, name, unshimmed, parts: up.parts.length, bytes: up.bytes, uploaded: up.uploaded, reused: up.reused, golden: { name: gm.name, rows: gm.rows, bytes: gm.bytes, packed: gm.packed, chunks: gm.chunks },
 			snapMs, exportMs, uploadMs: Date.now() - tu, createMs: m.createMs, rowsWritten: this.#acct.rows - r0, memoryBytes: m.memoryBytes, fingerprint: m.fingerprint };
 	}
 
@@ -2209,12 +2215,12 @@ export default {
 			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown };
+			let b: { vm?: unknown; tamperKernelSha?: unknown; allowUnshimmed?: unknown; trace?: unknown; partDelayMs?: unknown };
 			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (typeof b.vm !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return new Response("vm: [A-Za-z0-9_-]{1,64}\n", { status: 400 });
 			const stub = ns.get(ns.idFromName(`run-${b.vm}`));
 			const name = wm[1] ?? "", tamper = (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && b.tamperKernelSha === true;
-			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name, { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0 }) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name, { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0 }) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper, allowUnshimmed: b.allowUnshimmed === true })));
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.

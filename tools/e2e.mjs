@@ -4,7 +4,9 @@
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
 // stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
 // object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
+import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
 const RUN = process.env.E2E_RUN_TOKEN ?? "", VMT = process.env.E2E_VM_TOKEN ?? "";
@@ -13,6 +15,21 @@ const ONLY = (process.env.E2E_ONLY ?? "").split(",").filter(Boolean);
 const LOG = process.env.E2E_LOG;
 const tag = `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const auth = { authorization: `Bearer ${RUN}` };
+// Warm stage, clone RNG: long-lived holders; each API is called once before the image, then once per signal.
+const NODE_HOLDER = `const fs = require("fs"), c = require("crypto"), out = process.argv[2];
+c.randomBytes(8); c.randomUUID(); globalThis.crypto.randomUUID(); c.getRandomValues(new Uint8Array(8)); Math.random();
+process.on("SIGUSR2", () => fs.writeFileSync(out, JSON.stringify({ randomBytes: c.randomBytes(8).toString("hex"), randomUUID: c.randomUUID(),
+	webcryptoRandomUUID: globalThis.crypto.randomUUID(), getRandomValues: Buffer.from(c.getRandomValues(new Uint8Array(8))).toString("hex"), mathRandom: Math.random() }) + "\\n"));
+fs.writeFileSync(out + ".ready", "1"); setInterval(() => {}, 1e9);
+`;
+const PY_HOLDER = `import os, sys, signal, secrets, random, uuid, json, ssl
+out = sys.argv[1]
+os.urandom(8); secrets.token_hex(8); uuid.uuid4(); ssl.RAND_bytes(8); random.random()
+def h(s, f):
+    open(out, "w").write(json.dumps(dict(urandom=os.urandom(8).hex(), secrets=secrets.token_hex(8), uuid4=str(uuid.uuid4()), sslRandBytes=ssl.RAND_bytes(8).hex(), random=random.random())) + "\\n")
+signal.signal(signal.SIGUSR1, h); open(out + ".ready", "w").write("1")
+while True: signal.pause()
+`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const EXTRA = JSON.parse(process.env.E2E_HEADERS || "{}");
 if (Object.keys(EXTRA).length) {
@@ -493,8 +510,16 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	// its memory is made into an image; two NEW vms start from it. Checks: the process and its secret arrived in both
 	// (restore, not boot), the clones' /dev/urandom, uuid and machine-id differ (the kernel's vmfork reseed on restore
 	// plus the host's hygiene step), the guest clock is the host's, and an image made with another kernel sha is refused.
+	// Clone RNG (docs/clone-rng.md): a long-lived node and python started before the image under the clonerng
+	// preloads give different crypto-API values in the two clones on their first call after the restore; Math.random
+	// and Python's random are the image's (asserted equal, documented). An unshimmed node refuses the image (409).
+	// E2E_CLONERNG_OFF=1 (by hand): the holders start without the preloads and the image is forced: the stage must fail.
+	const OFF = process.env.E2E_CLONERNG_OFF === "1";
+	const dir = dirname(process.env.E2E_DEV_LOG ?? ""), so = join(dir, "clonerng.so");
+	const zig = spawnSync("zig", ["cc", "-target", "aarch64-linux-musl", "-shared", "-fPIC", "-O2", "-o", so, new URL("../guest/clonerng/clonerng.c", import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: join(dir, "zig") } });
+	must(zig.status === 0, `zig cc clonerng.so: ${zig.error ?? zig.stderr}`);
 	const ex = async (vm, cmd) => {
-		const r = await fetch(`${BASE}/vm/${vm}/web/exec`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmd, timeoutMs: 60000 }) });
+		const r = await fetch(`${BASE}/vm/${vm}/web/exec`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmd, timeoutMs: 120000 }) });
 		const t = await r.text();
 		must(r.ok, `web/exec ${r.status}: ${t.slice(0, 200)}`);
 		const lines = t.split("\n");
@@ -507,11 +532,33 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	const src = `${tag}-ws`, img = `${tag}-img`, bad = `${tag}-bad`;
 	const holder = `rm -f ~/q; mkfifo ~/q; setsid sh -c 'S=$(head -c8 /dev/urandom | od -An -tx1 | tr -d " \\n"); N=0; while :; do while read -r l; do N=$((N+1)); echo "secret=$S count=$N" > /home/user/a; done < /home/user/q; done' </dev/null >/dev/null 2>&1 & sleep 0.5; echo ping > ~/q; sleep 0.3; cat ~/a`;
 	const probe = `echo ping > ~/q; sleep 0.3; cat ~/a; echo urandom=$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \\n'); echo uuid=$(cat /proc/sys/kernel/random/uuid); echo machine_id=$(cat /etc/machine-id); echo date=$(date +%s)`;
+	const put = async (path, body) => {
+		const r = await fetch(`${BASE}/run/${src}/file?path=${path}`, { method: "PUT", headers: auth, body });
+		const j = await r.json();
+		must(r.ok && j.code === 0, `upload ${path}`, j);
+	};
+	await put("/home/user/clonerng.so", readFileSync(so));
+	await put("/home/user/clonerng.cjs", readFileSync(new URL("../guest/clonerng/clonerng.cjs", import.meta.url)));
+	await put("/home/user/nh.js", NODE_HOLDER);
+	await put("/home/user/ph.py", PY_HOLDER);
+	const setup = await run(src, ["sudo sed -i 's#^https://#http://#' /etc/apk/repositories && sudo apk add -q nodejs python3 >/dev/null 2>&1; sudo install -m 644 ~/clonerng.so ~/clonerng.cjs /usr/local/lib/ && node --version && python3 --version"], { memoryMiB: 96, timeoutSec: 600 });
+	must(res(setup, 0).code === 0, "apk add nodejs python3", brief(setup));
 	const h = await ex(src, holder);
 	const secret = /secret=([0-9a-f]{16}) count=1/.exec(h.out)?.[1];
 	must(secret, "holder did not start", h);
-	const c = await warm(img, { vm: src });
+	// The image check: a node without the preloads is refused.
+	if (!OFF) {
+		await ex(src, "setsid node -e 'setInterval(()=>{},1e9)' </dev/null >/dev/null 2>&1 & echo $! > ~/plain.pid; sleep 3");
+		const rf = await warm(img, { vm: src });
+		must(rf.status === 409 && rf.j.refused === true && rf.j.unshimmed?.some((l) => /node-without-clonerng/.test(l)), `an unshimmed node did not refuse the image: ${rf.status}`, rf.j);
+		await ex(src, "kill $(cat ~/plain.pid)");
+	}
+	const pre = OFF ? "" : "env LD_PRELOAD=/usr/local/lib/clonerng.so NODE_OPTIONS=--require=/usr/local/lib/clonerng.cjs";
+	const hs = await ex(src, `mkdir -p ~/rng; setsid ${pre} node ~/nh.js ~/rng/node.json </dev/null >~/rng/node.err 2>&1 & setsid ${pre} python3 ~/ph.py ~/rng/py.json </dev/null >~/rng/py.err 2>&1 & for i in $(seq 1 900); do [ -f ~/rng/node.json.ready ] && [ -f ~/rng/py.json.ready ] && break; sleep 0.1; done; ls ~/rng; cat ~/rng/*.err; echo boot_id=$(cat /proc/sys/kernel/random/boot_id)`);
+	must(/node\.json\.ready/.test(hs.out) && /py\.json\.ready/.test(hs.out), "the rng holders did not start", hs);
+	const c = await warm(img, { vm: src, ...(OFF ? { allowUnshimmed: true } : {}) });
 	must(c.status === 200 && c.j.ok && c.j.parts > 0, `create ${c.status}`, c.j);
+	must(OFF || c.j.unshimmed?.length === 0, "the image check found unshimmed processes", c.j);
 	const kv = (out) => Object.fromEntries(out.split(/\s+/).filter((x) => x.includes("=")).map((x) => x.split("=")));
 	const clones = [];
 	for (const v of ["a", "b"]) {
@@ -520,7 +567,11 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 		must(k.status === 200 && k.j.ok, `clone ${vm} ${k.status}`, k.j);
 		const p = await ex(vm, probe);
 		must(p.start.boot?.path === "snapshot", `clone ${vm} booted (${p.start.boot?.path}), want a restore`, p.start);
-		clones.push({ ...kv(p.out), restoreMs: p.start.boot?.restoreMs, hostNow: Math.floor(p.end.at / 1000) });
+		// First call of each API after the restore (the holders write one JSON line per signal).
+		const q = await ex(vm, "kill -USR2 $(pgrep -f '[n]h.js'); kill -USR1 $(pgrep -f '[p]h.py'); sleep 1.5; cat ~/rng/node.json ~/rng/py.json; echo; echo boot_id=$(cat /proc/sys/kernel/random/boot_id) gen=$(cat /run/clone-generation) clone_id=$(cat /run/clone-id)");
+		const [nj, pj] = q.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+		must(nj && pj, `clone ${vm}: no holder output`, q.out);
+		clones.push({ ...kv(p.out), ...kv(q.out), node: nj, py: pj, restoreMs: p.start.boot?.restoreMs, hostNow: Math.floor(p.end.at / 1000) });
 	}
 	const [a, b] = clones, ctx = { secret, create: c.j, clones };
 	must(a.secret === secret && b.secret === secret && a.count === "2" && b.count === "2", "the in-memory state did not arrive in both clones", ctx);
@@ -528,11 +579,18 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	must(a.uuid !== b.uuid, "uuid is the same in both clones", ctx);
 	must(/^[0-9a-f]{32}$/.test(a.machine_id) && a.machine_id !== b.machine_id, "machine-id is the same in both clones", ctx);
 	must(clones.every((x) => Math.abs(Number(x.date) - x.hostNow) <= 2), "the guest clock is not the host's", ctx);
+	for (const k of ["randomBytes", "randomUUID", "webcryptoRandomUUID", "getRandomValues"]) must(a.node[k] && a.node[k] !== b.node[k], `node ${k} is the same in both clones (${a.node[k]})`, ctx);
+	for (const k of ["urandom", "secrets", "uuid4", "sslRandBytes"]) must(a.py[k] && a.py[k] !== b.py[k], `python ${k} is the same in both clones (${a.py[k]})`, ctx);
+	// Documented, not fixed: V8's Math.random and Python's random module are seeded once per process.
+	must(a.node.mathRandom === b.node.mathRandom && a.py.random === b.py.random, "Math.random / python random differ: update docs/clone-rng.md", ctx);
+	// boot_id is made on its first read: read in the source before the image (as here), every clone has the image's.
+	const srcBoot = /boot_id=(\S+)/.exec(hs.out)?.[1];
+	must(srcBoot && a.boot_id === srcBoot && b.boot_id === srcBoot && a.gen === "1" && b.gen === "1" && /^[0-9a-f]{32}$/.test(a.clone_id) && a.clone_id !== b.clone_id, "boot_id per image, clone-generation 1, clone-id per clone", ctx);
 	const t = await warm(bad, { vm: `${tag}-wa`, tamperKernelSha: true }); // from clone a (its web kernel is up)
 	must(t.status === 200 && t.j.ok, `tampered create ${t.status}`, t.j);
 	const r = await warm(bad, { vm: `${tag}-wr` }, true);
 	must(r.status === 409 && r.j.refused === true && /kernel/.test(r.j.failed), `a mismatched kernel sha was not refused: ${r.status}`, r.j);
-	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
+	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; unshimmed node -> 409; node randomBytes/randomUUID/getRandomValues and python urandom/secrets/uuid4/ssl differ (node ${a.node.randomBytes} vs ${b.node.randomBytes}); Math.random and python random are the image's (documented); boot_id per image, clone-id differs; bad kernel sha -> 409`;
 }]);
 
 let failed = 0;

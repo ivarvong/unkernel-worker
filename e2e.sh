@@ -9,7 +9,8 @@
 #   --nativefn  the "nativefn" stage (tools/nativefn; skipped if not built). The dev server gets NATIVE_FN=${NATIVE_FN:-1}:
 #            NATIVE_FN=0 ./e2e.sh --nativefn --only nativefn shows the stage failing with the host side off
 #   --llmgw  the "llmgw" stage: the LLM gateway (src/net.ts) on, against tools/llmgw-mock.mjs with a random canary key
-#   --warm      the "warm" stage: warm images (src/warm.ts), an image and two clones, no LLM
+#   --warm      the "warm" stage: warm images (src/warm.ts), an image and two clones, no LLM; clone RNG checks
+#            (docs/clone-rng.md; needs zig and apk network). E2E_CLONERNG_OFF=1 ./e2e.sh --warm --only warm must FAIL
 #   --llmgw-ai  the "llmgw/ai" stage: the gateway's Workers AI mode (LLM_UPSTREAM=binding) against the recorded fake
 #            binding (src/llm-fake.ts, E2E_HOOKS); no network, no spend. Not together with --llmgw (one mode per server)
 #   --full   the slow variants too (the stock node shim, a 2x-RAM hog in the terminal)

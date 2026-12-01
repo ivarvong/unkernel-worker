@@ -97,22 +97,39 @@ export async function warmManifest(bucket: R2Bucket, name: string): Promise<Warm
 /**
  * The guest's per-clone hygiene after a restore (run as root, before anything else): mix host randomness into the
  * kernel's pool and force the CRNG to reseed (RNDRESEEDCRNG, _IO('R', 7) = 0x5207, through python3 when the image
- * has it; else the write alone, which mixes but does not rekey: see warm e2e), then a fresh machine-id and hostname.
+ * has it; else the write alone, which mixes but does not rekey: see warm e2e), then a fresh machine-id and hostname,
+ * and the clone's identity: /run/clone-generation (restores since the image, +1 each) and /run/clone-id (random).
  */
 export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolean, opts: { stamp: boolean; sleepS: number } = { stamp: false, sleepS: 0 }): string {
 	let bin = "";
 	for (const b of seed) bin += String.fromCharCode(b);
 	const b64 = btoa(bin);
-	const mid = Array.from(seed.subarray(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
+	const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+	const mid = hex(seed.subarray(0, 16)), cloneId = hex(seed.subarray(16, 32));
 	const lines = [
 		reseed ? `printf %s ${b64} | base64 -d > /dev/urandom` : ": no reseed",
 		reseed ? `if command -v python3 >/dev/null; then python3 -c 'import fcntl,os; fd=os.open("/dev/urandom",os.O_WRONLY); fcntl.ioctl(fd,0x5207); print("reseed=ioctl")'; else echo reseed=mix-only; fi` : "echo reseed=off",
 		`printf '%s\\n' ${mid} > /etc/machine-id`,
 		`hostname ${hostname} 2>/dev/null; printf '%s\\n' ${hostname} > /etc/hostname`,
-		`echo machine_id=$(cat /etc/machine-id) hostname=$(hostname)`,
+		// Per-clone identity (docs/clone-rng.md): boot_id is the image's; these change on every restore.
+		`g=$(cat /run/clone-generation 2>/dev/null || echo 0); echo $((g + 1)) > /run/clone-generation; printf '%s\\n' ${cloneId} > /run/clone-id`,
+		`echo machine_id=$(cat /etc/machine-id) hostname=$(hostname) clone_generation=$(cat /run/clone-generation)`,
 	];
-	const cmds: [string, string][] = [["urandom", lines[0]!], ["reseed", lines[1]!], ["machineId", lines[2]!], ["hostname", lines[3]!], ["report", lines[4]!]];
+	const cmds: [string, string][] = [["urandom", lines[0]!], ["reseed", lines[1]!], ["machineId", lines[2]!], ["hostname", lines[3]!], ["cloneId", lines[4]!], ["report", lines[5]!]];
 	if (opts.sleepS > 0) cmds.unshift(["injectedSleep", `sleep ${opts.sleepS}`]);
 	// Traced: a guest-clock stamp (stampCmd) before the first command and after each one.
 	return opts.stamp ? [stampCmd("begin"), ...cmds.flatMap(([n, c]) => [c, stampCmd(n)])].join("\n") : cmds.map(([, c]) => c).join("\n");
 }
+
+/**
+ * Guest check before an image is made (docs/clone-rng.md): every process that maps OpenSSL's libcrypto must also
+ * map clonerng.so (LD_PRELOAD), and every node process must have the clonerng.cjs preload in NODE_OPTIONS; a
+ * process that holds its own random state would hand every clone the same bytes. Prints one
+ * `unshimmed <pid> <why> <cmdline>` line per offender (none = pass). Run as root (other users' /proc/<pid>/maps).
+ * Not seen: a program with OpenSSL linked statically, or its own generator (Math.random, Python's random).
+ */
+export const CLONE_RNG_CHECK = [
+	`for d in /proc/[0-9]*; do p=\${d#/proc/}; [ "$p" = $$ ] && continue; m=$(cat $d/maps 2>/dev/null) || continue; c=$(tr '\\0' ' ' < $d/cmdline 2>/dev/null | cut -c1-120)`,
+	`case "$m" in *libcrypto.so*) case "$m" in *clonerng.so*) ;; *) echo "unshimmed $p libcrypto-without-clonerng.so $c";; esac;; esac`,
+	`case "$(readlink $d/exe)" in */node) tr '\\0' '\\n' < $d/environ | grep -q '^NODE_OPTIONS=.*clonerng\\.cjs' || echo "unshimmed $p node-without-clonerng.cjs $c";; esac; done; echo clonerng_check=done`,
+].join("\n");
