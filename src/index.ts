@@ -75,7 +75,6 @@ const IDLE_MS = 5 * 60 * 1000;
 /** Alarm period while a web kernel is up: flush the data disk and keep the DO isolate scheduled (miniflare otherwise evicts around ~3 min and the in-memory kernel vanishes with no stop hook). */
 const KEEP_MS = 20_000;
 /** How often we send a guest /health on the keep-alive pool so uvicorn (default 5 s) and the pool (4 s) do not drop it. Does not reset the 5-minute VM idle clock. */
-const BRIDGE_KEEP_MS = 3_000;
 const REDIS_SNAP_ROW = 1 << 20;
 const REDIS_SNAP_ROWS_PER_TX = 8;
 const DATA_DISK_NAME = "do-sqlite:kwdata";
@@ -852,45 +851,9 @@ export class VM extends DurableObject {
 		void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
 	}
 	/** When true (default), a 3 s guest /health keeps the HTTP bridge from idling out (4 s pool / 5 s uvicorn). */
-	#bridgeKeepOn = true;
-	#bridgeKeepTimer: ReturnType<typeof setTimeout> | undefined;
-	#bridgeKeepTouches = 0;
-	#bridgeKeepLastMs: number | null = null;
-	#armBridgeKeep(): void {
-		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
-		if (!this.#web || !this.#bridgeKeepOn) return;
-		this.#bridgeKeepTimer = setTimeout(() => { void this.#bridgeTouch(); }, BRIDGE_KEEP_MS);
-	}
-	#disarmBridgeKeep(): void {
-		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
-	}
 	#ensurePool(vm: KernelInstance): GuestHttpPool {
 		if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
 		return this.#webPool.pool;
-	}
-	/** Open or refresh the guest HTTP keep-alive connection. Does not bump #webLast (VM idle is unchanged). */
-	async #bridgeTouch(vm0?: KernelInstance): Promise<boolean> {
-		try {
-			const vm = vm0 ?? (this.#web ? await this.#web : undefined);
-			if (!vm) return false;
-			const t0 = performance.now();
-			const r = await this.#ensurePool(vm).request("GET", "/health", [["host", "127.0.0.1"], ["connection", "keep-alive"]], null);
-			await r.arrayBuffer().catch(() => {});
-			this.#bridgeKeepTouches++;
-			this.#bridgeKeepLastMs = Math.round((performance.now() - t0) * 1000) / 1000;
-			return r.ok;
-		} catch (e) {
-			console.log(`[web] bridge touch: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
-			return false;
-		} finally {
-			this.#armBridgeKeep();
-		}
-	}
-	async webBridgeKeep(on: boolean): Promise<Record<string, unknown>> {
-		this.#bridgeKeepOn = on;
-		if (on) { this.#pulseOn(); this.#armBridgeKeep(); if (this.#web) void this.#bridgeTouch(); }
-		else this.#disarmBridgeKeep();
-		return { ok: true, on, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null };
 	}
 
 	async #withWebGate<T>(fn: () => Promise<T>): Promise<T> {
@@ -1315,10 +1278,8 @@ export class VM extends DurableObject {
 		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
 		this.#pulseOn();
 		this.#armKeep();
-		if (this.#bridgeKeepOn) {
-			this.#webPool = { vm: vm!, pool: new GuestHttpPool((port) => vm!.connect(port)) };
-			void this.#bridgeTouch(vm!); // eager CONNECT; pass vm so we do not await this.#web (this function is still running)
-		}
+		// One idle keep-alive connection now, so the first request after a boot or restore does not pay the CONNECT.
+		void this.#ensurePool(vm!).prewarm();
 		return vm!;
 	}
 
@@ -1344,6 +1305,10 @@ export class VM extends DurableObject {
 			this.#lastStopMode = null;
 			try {
 				const vm = await p;
+				// Close the host's keep-alive connections first, so the snapshot does not carry guest sockets whose
+				// host side is gone (uvicorn would hold them for its keep-alive timeout after a restore).
+				this.#webPool?.pool.close();
+				this.#webPool = undefined;
 				let snapped = false;
 				try {
 					await this.#redisCheckpoint(vm, "stop");
@@ -1357,9 +1322,6 @@ export class VM extends DurableObject {
 					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
 					await within(vm.sync(), 60000);
 				}
-				this.#disarmBridgeKeep();
-				this.#webPool?.pool.close();
-				this.#webPool = undefined;
 				this.#web = undefined;
 				this.#pulseOff();
 				vm.dispose({ code: 0, reason: why });
@@ -1383,7 +1345,7 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, bridgeKeep: { on: this.#bridgeKeepOn, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	#webTelOn(): boolean {
 		this.#ensureRedisSnap();
@@ -1863,14 +1825,13 @@ export class VM extends DurableObject {
 		this.#webLast = Date.now();
 		this.#pulseOn();
 		this.#armKeep();
-		this.#armBridgeKeep();
 		this.#webInflight++;
 		this.httpOrigin++;
 		this.#httpInflight++;
 		let ended = false;
 		const end = (err?: unknown) => {
 			if (ended) return;
-			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); this.#armBridgeKeep();
+			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep();
 			this.#httpInflight--;
 			this.#kickIdle();
 			if (tr) {
@@ -2409,7 +2370,7 @@ async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: st
 	const idleMs = Math.max(0, Math.min(15_000, Math.floor(Number(b.idleMs) || 5200)));
 	const path = kind === "get" ? "/items/1" : "/health";
 	const u = `https://bench/vm/${vm}/http${path}`;
-	const stats0 = await stub.webStats() as { bridgeKeep?: { pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
+	const stats0 = await stub.webStats() as { pool?: GuestHttpPool["stats"] | null };
 	const one = async (): Promise<[number, number]> => {
 		const t0 = Date.now();
 		const r = await stub.fetch(new Request(u, { method: "GET" }));
@@ -2428,8 +2389,8 @@ async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: st
 	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
 	const codes: Record<string, number> = {};
 	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
-	const stats1 = await stub.webStats() as { bridgeKeep?: { on?: boolean; touches?: number; lastMs?: number; pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
-	const p0 = stats0.bridgeKeep?.pool ?? {}, p1 = stats1.bridgeKeep?.pool ?? {};
+	const stats1 = await stub.webStats() as { pool?: GuestHttpPool["stats"] | null };
+	const p0: Partial<GuestHttpPool["stats"]> = stats0.pool ?? {}, p1: Partial<GuestHttpPool["stats"]> = stats1.pool ?? {};
 	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
 	return {
 		case: kind, c: 1, n, idleMs, codes,
@@ -2439,18 +2400,16 @@ async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: st
 		reused: (p1.reused ?? 0) - (p0.reused ?? 0),
 		retried: (p1.retried ?? 0) - (p0.retried ?? 0),
 		closedIdle: (p1.closedIdle ?? 0) - (p0.closedIdle ?? 0),
-		bridgeKeep: stats1.bridgeKeep?.on ?? null,
 		workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc,
 	};
 }
 
-async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
+async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; workerColo?: string }): Promise<Record<string, unknown>> {
 	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
 	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
-	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^x-bench-arm$/i.test(k) && typeof v === "string"));
 	const one = async (i: number): Promise<[number, number]> => {
 		const u = `https://bench/vm/${vm}/http/${kind === "health" ? "health" : kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "items"}`;
-		const init: RequestInit = kind === "post" ? { method: "POST", headers: { ...extra, "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : { headers: extra };
+		const init: RequestInit = kind === "post" ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : {};
 		const t0 = Date.now();
 		const r = await stub.fetch(new Request(u, init));
 		await r.arrayBuffer();
@@ -2601,7 +2560,7 @@ async function publicHttp(req: Request, env: Env, vm: string, path: string): Pro
 	const ip = req.headers.get("cf-connecting-ip") ?? "local";
 	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 	const h = new Headers(req.headers);
-	for (const k of ["authorization", "cookie", "traceparent", "tracestate", "x-bench-arm"]) h.delete(k);
+	for (const k of ["authorization", "cookie", "traceparent", "tracestate"]) h.delete(k);
 	for (const k of Array.from(h.keys())) if (k.startsWith("x-uk-")) h.delete(k); // delete while iterating: copy the keys
 	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
 	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
@@ -2985,7 +2944,7 @@ export default {
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|bench|where|export|import))?$/.exec(url.pathname);
 		if (wb) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
@@ -3014,7 +2973,6 @@ export default {
 				if (body.sameUrl || body.collapse !== undefined) return Response.json(await collapseBench(ctx, stub, wb[1]!, { ...body, workerColo: colo }));
 				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
 			}
-			if (wb[2] === "bridge-keep" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webBridgeKeep(b.on !== false)); }
 			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
 			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
 			if (wb[2] === "snapshot") {
