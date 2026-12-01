@@ -692,7 +692,7 @@ export class SqlStore implements OverlayStore {
 	/** Bytes of disk data this store holds in memory (its row cache and the save in flight); the isolate's golden cache is apart. */
 	get memBytes(): number { return this.#rows.bytes + this.inflightBytes; }
 	/** Reads and writes so far, for the /run/ reply. */
-	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0 };
+	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
 	/** Test only (E2E_SAVE_DELAY_MS with E2E_HOOKS): extra latency after each chunk's commit, as prod's storage has. */
@@ -724,7 +724,7 @@ export class SqlStore implements OverlayStore {
 			const journal = this.#journal;
 			this.#journal = false;
 			try { await this.save([...this.#seed()].filter(([, d]) => d.length && !isZero(d)), []); } finally { this.#journal = journal; }
-			this.stats = { ...this.stats, saves: 0, chunks: 0, rows: 0, blocks: 0, segs: 0, logEntries: 0 };
+			this.stats = { ...this.stats, saves: 0, chunks: 0, rows: 0, blocks: 0, segs: 0, logEntries: 0, bytes: 0 };
 			sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('identity', ?)", identity);
 		} else if (!meta.has("fmt")) {
 			// A disk of an older version (4 KiB rows): it stays as it is, read through the legacy
@@ -986,7 +986,7 @@ export class SqlStore implements OverlayStore {
 					if (journal) sql.exec("INSERT OR IGNORE INTO chk_undo (c, d) VALUES (?, (SELECT d FROM chk WHERE c = ?))", c, c);
 					// All zeros over zeros: no row at all (a deleted swap area costs nothing to keep).
 					if (len === 0 && zeroBelow.get(c)) sql.exec("DELETE FROM chk WHERE c = ?", c);
-					else sql.exec("INSERT OR REPLACE INTO chk (c, d) VALUES (?, ?)", c, buf.subarray(0, len));
+					else { sql.exec("INSERT OR REPLACE INTO chk (c, d) VALUES (?, ?)", c, buf.subarray(0, len)); this.stats.bytes += len; }
 				}
 			});
 			for (const [c, buf, len] of bufs) this.#rows.set(String(c), len === this.#cb ? buf : buf.slice(0, len));
@@ -1037,7 +1037,7 @@ export class SqlStore implements OverlayStore {
 			try {
 				this.#storage.transactionSync(() => {
 					if (first && meta) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gen', ?)", String(meta.gen));
-					for (const r of rows) sql.exec("INSERT INTO seg (s, m, d) VALUES (?, ?, ?)", r.s, r.m, r.d);
+					for (const r of rows) { sql.exec("INSERT INTO seg (s, m, d) VALUES (?, ?, ?)", r.s, r.m, r.d); this.stats.bytes += r.d.length + r.m.length; }
 				});
 			} catch (e) {
 				// Nothing of this part was written: the numbers can be used again (the index is unchanged).

@@ -999,6 +999,16 @@ export class VM extends DurableObject {
 	 * hold "continue": guest resumes after the snapshot (online checkpoint).
 	 */
 	async #redisCheckpoint(vm: KernelInstance, hold: "stop" | "continue"): Promise<Record<string, unknown>> {
+		// A guest that writes on its own (Postgres's WAL writer, swap writeback) can have block I/O in flight at the
+		// snapshot point; that refusal is transient, so try again a few times (docs/fastapi/README.md).
+		for (let attempt = 1; ; attempt++) {
+			try { return { ...(await this.#checkpointOnce(vm, hold)), attempts: attempt }; } catch (e) {
+				if (attempt >= 8 || !/in flight/.test(String((e as Error)?.message ?? e))) throw e;
+				await new Promise((r) => setTimeout(r, 100 * attempt));
+			}
+		}
+	}
+	async #checkpointOnce(vm: KernelInstance, hold: "stop" | "continue"): Promise<Record<string, unknown>> {
 		const ctx = this.ctx, sql = ctx.storage.sql;
 		this.#ensureRedisSnap();
 		const out: Record<string, unknown> = { hold };
@@ -1190,6 +1200,12 @@ export class VM extends DurableObject {
 			stopping: this.#webStopping, snapshot: snap,
 			boot: this.#webBootInfo, lastStopMode: this.#lastStopMode,
 		};
+	}
+	/** GET /vm/<id>/web: the web kernel's status plus this object's SQLite writes and data-disk store counters (write amplification). */
+	async webStats(): Promise<Record<string, unknown>> {
+		let kernel: unknown = null;
+		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	async redisStop(): Promise<Record<string, unknown>> {
 		const ok = await this.#webStop("stop");
@@ -1932,6 +1948,21 @@ export default {
 		if (url.pathname.startsWith("/ci/")) {
 			const ci = (env as { CI_WORKER?: Fetcher }).CI_WORKER;
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
+		}
+		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop))?$/.exec(url.pathname);
+		if (wb) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
+			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
+			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
+			if (wb[2] === "snapshot") {
+				let hold: "stop" | "continue" = "continue";
+				try { const b = await req.json() as { hold?: string }; if (b.hold === "stop") hold = "stop"; } catch { /* empty body is continue */ }
+				return Response.json(await stub.redisSnapshot(hold));
+			}
+			return Response.json(wb[2] === "restore" ? await stub.redisRestore() : await stub.redisStop());
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
 		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench))?$/.exec(url.pathname);
