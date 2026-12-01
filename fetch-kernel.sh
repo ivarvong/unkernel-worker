@@ -8,7 +8,7 @@
 # kwemu from the fork's src/ with the JIT compiled out; the base initramfs and data disk template). 10,588,414 bytes.
 # `./fetch-kernel.sh release` downloads the stock upstream release kernel instead (no swap, no kwtel).
 #
-# While the fork is private the download needs `gh` logged in to an account that can read it.
+# The fork and its releases are public, so curl downloads anonymously; `gh` is only a fallback.
 set -euo pipefail
 cd "$(dirname "$0")"
 KERNEL_REPO=${KERNEL_REPO:-ivarvong/unkernel}
@@ -28,7 +28,7 @@ else
 	want=$KERNEL_SHA
 	if [ -f "$out" ] && [ "$(sha256 "$out")" = "$want" ]; then echo "src/unkernel.wasm: ok (already there)"; exit 0; fi
 	if ! curl -fsSL -o "$tmp" "https://github.com/$KERNEL_REPO/releases/download/$KERNEL_TAG/unkernel.wasm" 2>/dev/null; then
-		command -v gh >/dev/null || { echo "download failed, and gh is not installed (needed while $KERNEL_REPO is private)" >&2; exit 1; }
+		command -v gh >/dev/null || { echo "download of $KERNEL_REPO release $KERNEL_TAG failed, and gh is not installed for a retry" >&2; exit 1; }
 		gh release download "$KERNEL_TAG" --repo "$KERNEL_REPO" --pattern unkernel.wasm --output "$tmp" --clobber
 	fi
 fi

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# A patch to kwemu (the unkernel submodule's src/, GPL-2.0-or-later). Reverted experiment; see hillclimb/README.md.
 diff --git a/src/a64/jit/emit.zig b/src/a64/jit/emit.zig
 index bac6d2d..d144494 100644
 --- a/src/a64/jit/emit.zig

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# A patch to git v2.54.1 (GPL-2.0); regenerate with mkdiff.sh. See README.md, Licence.
 --- a/Makefile
 +++ b/Makefile
 @@ -1137,6 +1137,7 @@

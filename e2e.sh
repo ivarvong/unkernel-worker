@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # e2e.sh [--full] [--only a,b,...]: unkernel end to end, locally, in one command.
 # Starts `cf dev` on the dev-local config (VM, CI and Platform in one Worker) on a free port, in a fresh temporary
-# directory (its own state, throwaway tokens; never cf-worker/.env), runs tools/e2e.mjs (one PASS/FAIL line per
+# directory (its own state, throwaway tokens; never the repository's .env), runs tools/e2e.mjs (one PASS/FAIL line per
 # stage), and removes everything, also on failure or Ctrl-C. Exit 0 only if every stage passed.
 #   --kprof  profiling on (KPROF_PERIOD=100000 in the dev server) and the "prof" stage
 #   --slow-store MS  add MS of latency after each data-disk commit (prod-like slow swap-out; E2E_HOOKS)
@@ -13,7 +13,7 @@
 #            RUN_TOKEN read from F, never printed; nothing is started or created locally). E2E_HEADERS='{"h":"v"}'
 #            in the environment adds headers to every request (e.g. an access proxy in front of the Worker)
 #   --only   just these stages: auth run+sync net node reset reset/data clock swap/run job swap/job http isolate terminal ci [swap/terminal] [nativefn]
-# Don't edit cf-worker/src or js/ while it runs: cf dev reloads on a change and kills the runs in flight.
+# Don't edit src/ or unkernel/js/ while it runs: cf dev reloads on a change and kills the runs in flight.
 # WRANGLER_REGISTRY_PATH is private to the run: local dev sessions otherwise share one registry
 # (~/Library/Preferences/.wrangler/registry), and another session of a worker named unkernel-dev starting or
 # stopping would hot-reload this one mid-run (and this one would disturb theirs).
