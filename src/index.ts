@@ -25,6 +25,7 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
+import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
@@ -1163,6 +1164,12 @@ export class VM extends DurableObject {
 			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		} else {
 			trackFree(vm!);
+			// Per-clone hygiene (warm.ts): a restored machine shares the image's RNG state, machine-id and hostname.
+			const hooks = this.env as { E2E_HOOKS?: string; WARM_NO_RESEED?: string };
+			const reseed = !(hooks.E2E_HOOKS === "1" && hooks.WARM_NO_RESEED === "1");
+			const hy = await within(vm!.exec("/bin/sh", ["-c", hygieneScript(crypto.getRandomValues(new Uint8Array(64)), `vm-${this.ctx.id.toString().slice(0, 12)}`, reseed)], { user: "root", maxBuffer: 1 << 16 }), 30000);
+			this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
+			mark("hygieneMs");
 			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
 			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
 			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
@@ -1270,6 +1277,113 @@ export class VM extends DurableObject {
 			console.log(`[web] restore failed: ${msg}`);
 			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
 		}
+	}
+
+	/**
+	 * Make warm image `name` (warm.ts) from this vm's running web kernel: park it (RAM snapshot, hold "stop", the
+	 * kernel is then disposed), export the data disk as golden warm-<name> at the snapshot's generation, upload the
+	 * snapshot's parts. E2E_HOOKS=1 only: `tamperKernelSha` writes a manifest with another kernel sha (the refusal test).
+	 */
+	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean } = {}): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
+		const t0 = Date.now(), r0 = this.#acct.rows;
+		if (!(await this.#webStop(`warm image ${name}`))) return { failed: "busy: the web kernel is serving a request" };
+		if (this.#lastStopMode !== "snapshot") return { failed: `the RAM snapshot failed (stop mode ${this.#lastStopMode})` };
+		const snapMs = Date.now() - t0;
+		const sql = this.ctx.storage.sql, meta = this.#redisSnapMeta(), gen = storedGen(sql);
+		if (meta.gen === null || String(gen) !== meta.gen) return { failed: `the disk is at generation ${gen}, the snapshot at ${meta.gen}` };
+		// One row per next(): no SQL cursor is held across the uploads' awaits.
+		const rows = () => (function* () { for (let i = 0; i < meta.rows; i++) yield new Uint8Array(sql.exec("SELECT d FROM redissnap WHERE i = ?", i).one().d as ArrayBuffer); })();
+		const head = streamedSnapshot(rows);
+		const data = head.disks.find((d) => d.name === DATA_DISK_NAME);
+		if (!data) return { failed: `the snapshot has no ${DATA_DISK_NAME} disk` };
+		const te = Date.now();
+		const g = await this.diskExport(warmGoldenName(name), true);
+		if (typeof g.failed === "string") return { failed: `disk golden: ${g.failed}` };
+		const gm = await goldenManifest(bucket, warmGoldenName(name));
+		if (!gm || gm.gen !== String(data.gen)) return { failed: `the disk golden is at generation ${gm?.gen}, the snapshot at ${data.gen}` };
+		const exportMs = Date.now() - te, tu = Date.now();
+		const up = await uploadParts(bucket, rows());
+		const m: WarmManifest = {
+			format: WARM_FORMAT, name, kernelSha: opts.tamperKernelSha ? "0".repeat(64) : KERNEL_SHA, fingerprint: head.fingerprint, snapshotVersion: head.version,
+			memoryBytes: head.memorySource.byteLength, memoryMiB: MEMORY_MIB,
+			disk: { golden: warmGoldenName(name), version: goldenVersion(gm), identity: data.identity, gen: String(data.gen) },
+			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
+		};
+		await bucket.put(warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
+		return { ok: true, name, parts: up.parts.length, bytes: up.bytes, uploaded: up.uploaded, reused: up.reused, golden: { name: gm.name, rows: gm.rows, bytes: gm.bytes, packed: gm.packed, chunks: gm.chunks },
+			snapMs, exportMs, uploadMs: Date.now() - tu, createMs: m.createMs, rowsWritten: this.#acct.rows - r0, memoryBytes: m.memoryBytes, fingerprint: m.fingerprint };
+	}
+
+	/** Start this (new) vm from warm image `name`: its disk golden under this vm's disk, the snapshot into this vm's rows; the next web request restores it. */
+	async warmClone(name: string): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		const m = await warmManifest(bucket, name);
+		if (!m) return { failed: `no warm image ${name}` };
+		const c = checkWarm(m, { kernelSha: KERNEL_SHA, memoryMiB: MEMORY_MIB });
+		if (!c.ok) return { failed: c.error, refused: true };
+		if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
+		const t0 = Date.now(), r0 = this.#acct.rows;
+		const prep = await this.diskPrepare(m.disk.golden);
+		if (typeof prep.failed === "string") return { failed: `disk golden: ${prep.failed}` };
+		const sql = this.ctx.storage.sql, gen = storedGen(sql);
+		if (String(gen) !== m.disk.gen) return { failed: `the prepared disk is at generation ${gen}, the image at ${m.disk.gen}` };
+		const prepareMs = Date.now() - t0, tc = Date.now();
+		this.#dropRedisSnap();
+		let i = 0;
+		for await (const p of readParts(bucket, m)) {
+			sql.exec("INSERT INTO redissnap (i, d) VALUES (?, ?)", i++, p);
+			if (i % REDIS_SNAP_ROWS_PER_TX === 0) await this.ctx.storage.sync();
+		}
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
+		await this.ctx.storage.sync();
+		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, isolate: isolateInfo() };
+	}
+
+	/**
+	 * POST /vm/<vm>/web/exec {cmd, timeoutMs}: run `sh -c cmd` on the web kernel (booted, or restored from its RAM
+	 * snapshot) and stream its stdout as it comes: one JSON line first (boot path and times), then the bytes, then
+	 * one JSON line with the exit.
+	 */
+	async #webExec(req: Request): Promise<Response> {
+		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+		let body: { cmd?: unknown; timeoutMs?: unknown };
+		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
+		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
+		const t0 = Date.now(), was = !!this.#web;
+		const vm = await this.#ensureWeb();
+		const readyMs = Date.now() - t0;
+		this.#webInflight++;
+		const enc = new TextEncoder();
+		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+		const w = writable.getWriter();
+		const done = (async () => {
+			try {
+				await w.write(enc.encode(JSON.stringify({ event: "start", at: Date.now(), readyMs, wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() }) + "\n"));
+				const p = await vm.spawn("/bin/sh", ["-c", `exec 2>&1; ${cmd}`], { pty: false });
+				void p.stderr.cancel();
+				const timer = setTimeout(() => p.kill("KILL"), timeoutMs);
+				const r = p.stdout.getReader();
+				for (;;) { const c = await r.read(); if (c.done) break; await w.write(c.value); }
+				clearTimeout(timer);
+				const end = await p.ended;
+				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read() }) + "\n"));
+			} catch (e) {
+				try { await w.write(enc.encode("\n" + JSON.stringify({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) }) + "\n")); } catch { /* the caller went away */ }
+			} finally {
+				this.#webLast = Date.now();
+				this.#webInflight--;
+				this.#armKeep();
+				try { await w.close(); } catch { /* the caller went away */ }
+			}
+		})();
+		this.ctx.waitUntil(done);
+		return new Response(readable, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 	}
 
 	/** Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set. */
@@ -1640,6 +1754,7 @@ SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM
 				log: b64(log), copies: copiesSnap,
 				...(verify ? { verify: true, pre, post } : {}) });
 		}
+		if (/^\/vm\/[A-Za-z0-9_-]{1,64}\/web\/exec$/.test(url.pathname)) return this.#webExec(req);
 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
 		if (web) return this.#webFetch(req, `/vm/${web[1]}/http`, web[2] ?? "/");
 		if (req.headers.get("upgrade") !== "websocket") {
@@ -1963,6 +2078,24 @@ export default {
 		if (url.pathname.startsWith("/ci/")) {
 			const ci = (env as { CI_WORKER?: Fetcher }).CI_WORKER;
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
+		}
+		// /vm/<id>/web/exec: a command on the web kernel, its output streamed (VM.#webExec). Behind RUN_TOKEN.
+		// /warm/<name> POST {vm}: make warm image <name> from vm's web kernel; /warm/<name>/clone POST {vm}: start vm from it (warm.ts).
+		const wx = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web\/exec$/.exec(url.pathname);
+		const wm = /^\/warm\/([A-Za-z0-9_.-]{1,64})(\/clone)?$/.exec(url.pathname);
+		if (wx || wm) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			if (wx) return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(req);
+			if (!wm) return new Response("not found\n", { status: 404 });
+			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+			let b: { vm?: unknown; tamperKernelSha?: unknown };
+			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+			if (typeof b.vm !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return new Response("vm: [A-Za-z0-9_-]{1,64}\n", { status: 400 });
+			const stub = ns.get(ns.idFromName(`run-${b.vm}`));
+			const name = wm[1] ?? "", tamper = (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && b.tamperKernelSha === true;
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
+			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
 		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop))?$/.exec(url.pathname);

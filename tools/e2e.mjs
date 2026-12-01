@@ -488,6 +488,53 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms; threads=2 pack ${th.sha.slice(0, 12)} fsck 0, ${res(j, 4).ms} ms (conns ${th.nf.conns}, window ${th.nf.window})`;
 }]);
 
+if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
+	// Warm images (src/warm.ts; e2e.sh --warm): a web kernel with a long-lived guest process holding a secret only in
+	// its memory is made into an image; two NEW vms start from it. Checks: the process and its secret arrived in both
+	// (restore, not boot), the clones' /dev/urandom, uuid and machine-id differ (the kernel's vmfork reseed on restore
+	// plus the host's hygiene step), the guest clock is the host's, and an image made with another kernel sha is refused.
+	const ex = async (vm, cmd) => {
+		const r = await fetch(`${BASE}/vm/${vm}/web/exec`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmd, timeoutMs: 60000 }) });
+		const t = await r.text();
+		must(r.ok, `web/exec ${r.status}: ${t.slice(0, 200)}`);
+		const lines = t.split("\n");
+		return { start: JSON.parse(lines[0]), out: lines.slice(1).filter((l) => !l.startsWith('{"event"')).join("\n"), end: JSON.parse(lines.filter((l) => l.startsWith('{"event"')).at(-1)) };
+	};
+	const warm = async (img, body, clone = false) => {
+		const r = await fetch(`${BASE}/warm/${img}${clone ? "/clone" : ""}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+		return { status: r.status, j: await r.json() };
+	};
+	const src = `${tag}-ws`, img = `${tag}-img`, bad = `${tag}-bad`;
+	const holder = `rm -f ~/q; mkfifo ~/q; setsid sh -c 'S=$(head -c8 /dev/urandom | od -An -tx1 | tr -d " \\n"); N=0; while :; do while read -r l; do N=$((N+1)); echo "secret=$S count=$N" > /home/user/a; done < /home/user/q; done' </dev/null >/dev/null 2>&1 & sleep 0.5; echo ping > ~/q; sleep 0.3; cat ~/a`;
+	const probe = `echo ping > ~/q; sleep 0.3; cat ~/a; echo urandom=$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \\n'); echo uuid=$(cat /proc/sys/kernel/random/uuid); echo machine_id=$(cat /etc/machine-id); echo date=$(date +%s)`;
+	const h = await ex(src, holder);
+	const secret = /secret=([0-9a-f]{16}) count=1/.exec(h.out)?.[1];
+	must(secret, "holder did not start", h);
+	const c = await warm(img, { vm: src });
+	must(c.status === 200 && c.j.ok && c.j.parts > 0, `create ${c.status}`, c.j);
+	const kv = (out) => Object.fromEntries(out.split(/\s+/).filter((x) => x.includes("=")).map((x) => x.split("=")));
+	const clones = [];
+	for (const v of ["a", "b"]) {
+		const vm = `${tag}-w${v}`;
+		const k = await warm(img, { vm }, true);
+		must(k.status === 200 && k.j.ok, `clone ${vm} ${k.status}`, k.j);
+		const p = await ex(vm, probe);
+		must(p.start.boot?.path === "snapshot", `clone ${vm} booted (${p.start.boot?.path}), want a restore`, p.start);
+		clones.push({ ...kv(p.out), restoreMs: p.start.boot?.restoreMs, hostNow: Math.floor(p.end.at / 1000) });
+	}
+	const [a, b] = clones, ctx = { secret, create: c.j, clones };
+	must(a.secret === secret && b.secret === secret && a.count === "2" && b.count === "2", "the in-memory state did not arrive in both clones", ctx);
+	must(a.urandom && a.urandom !== b.urandom, "/dev/urandom is the same in both clones", ctx);
+	must(a.uuid !== b.uuid, "uuid is the same in both clones", ctx);
+	must(/^[0-9a-f]{32}$/.test(a.machine_id) && a.machine_id !== b.machine_id, "machine-id is the same in both clones", ctx);
+	must(clones.every((x) => Math.abs(Number(x.date) - x.hostNow) <= 2), "the guest clock is not the host's", ctx);
+	const t = await warm(bad, { vm: `${tag}-wa`, tamperKernelSha: true }); // from clone a (its web kernel is up)
+	must(t.status === 200 && t.j.ok, `tampered create ${t.status}`, t.j);
+	const r = await warm(bad, { vm: `${tag}-wr` }, true);
+	must(r.status === 409 && r.j.refused === true && /kernel/.test(r.j.failed), `a mismatched kernel sha was not refused: ${r.status}`, r.j);
+	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
+}]);
+
 let failed = 0;
 const T0 = Date.now();
 const ciRun = !ONLY.length || ONLY.includes("ci") ? ciStart() : undefined;
