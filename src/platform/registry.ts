@@ -12,12 +12,15 @@
 //   - stores full logs and artifacts the guest posts (R2, `logs/` in the golden bucket), with secrets redacted;
 //   - fetches the GitHub Actions result for the same sha (shadow comparison).
 import { DurableObject } from "cloudflare:workers";
-import { builtinFor, DEFAULT_REGIONS, buildSteps, cacheKey, composeCmd, ART_BEGIN, ART_END, generateJobs, globRe, parseConfig, validate, type GenJob, type PipelineConfig } from "./config.ts";
+import { builtinFor, DEFAULT_REGIONS, buildSteps, layerSpecs, LAYER_FLATTEN, type LayerStepName, cacheKey, composeCmd, ART_BEGIN, ART_END, generateJobs, globRe, parseConfig, validate, type GenJob, type PipelineConfig } from "./config.ts";
 import { GitHub, type ActionsRun } from "./github.ts";
 import { checkSpec, type RunSpec } from "../ci.ts";
+import { layerGolden, layerId } from "../layer-id.ts";
 
 export interface PlatformEnv {
 	RUN_TOKEN?: string; GITHUB_TOKEN?: string; GOLDEN?: R2Bucket; VM?: unknown;
+	/** "1": new goldens are built as a chain of layers (toolchain -> deps -> repo; layers.ts), else one golden per lockfile. */
+	CI_LAYERS?: string;
 	/** VM ids are `<VM_PREFIX>-<pool>-<k>` (default "ci"). */
 	VM_PREFIX?: string;
 	/** Pool names are `<POOL_PREFIX><repo>` (default "pl"). */
@@ -41,6 +44,8 @@ type CIStub = {
 type VMStub = {
 	selftest(cmds: string[], memoryMiB: number, timeoutSec: number, probeMiB: number): Promise<Record<string, unknown>>;
 	diskExport(name: string): Promise<Record<string, unknown>>;
+	diskPrepare(name: string): Promise<Record<string, unknown>>;
+	layerExport(x: { parent: string | null; base: string | null; step: string; inputs: Record<string, string> }): Promise<Record<string, unknown>>;
 	diskInfo?(): Promise<Record<string, unknown>>;
 };
 
@@ -58,6 +63,8 @@ export interface JobView {
 }
 
 const now = () => Date.now();
+/** One layer of a layered golden's plan (#layeredGoldenFor). */
+interface LayerPlan { id: string; parent: string | null; base: string | null; step: LayerStepName; inputs: Record<string, string>; chain: number; state: "todo" | "building" | "done" }
 const rid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -99,6 +106,9 @@ export class Platform extends DurableObject<PlatformEnv> {
 		s.exec(`CREATE TABLE IF NOT EXISTS actions (repo TEXT NOT NULL, sha TEXT NOT NULL, state TEXT NOT NULL, run TEXT, etag TEXT, checked INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (repo, sha))`);
 		s.exec(`CREATE TABLE IF NOT EXISTS goldens (name TEXT PRIMARY KEY, repo TEXT NOT NULL, cache_key TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, finished INTEGER,
 			step INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, step_started INTEGER, log TEXT NOT NULL DEFAULT '[]', manifest TEXT, promoted INTEGER, retired INTEGER, error TEXT, sha TEXT, vm TEXT, config TEXT, run TEXT)`);
+		for (const col of ["layers TEXT", "li INTEGER NOT NULL DEFAULT 0"]) { try { s.exec(`ALTER TABLE goldens ADD COLUMN ${col}`); } catch { /* exists */ } }
+		// Repo layers built (layers.ts): the next commit's repo layer is built on the newest one with the same deps layer.
+		s.exec(`CREATE TABLE IF NOT EXISTS layer_chain (id TEXT PRIMARY KEY, repo TEXT NOT NULL, deps TEXT NOT NULL, chain INTEGER NOT NULL, sha TEXT NOT NULL, created INTEGER NOT NULL)`);
 		s.exec(`CREATE TABLE IF NOT EXISTS blobs (id INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL, ci_run TEXT NOT NULL, job INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, key TEXT NOT NULL, bytes INTEGER NOT NULL, at INTEGER NOT NULL)`);
 		s.exec(`CREATE INDEX IF NOT EXISTS blobs_ci ON blobs (ci_run, job)`);
 		s.exec(`CREATE TABLE IF NOT EXISTS secrets (repo TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (repo, name))`);
@@ -279,7 +289,7 @@ export class Platform extends DurableObject<PlatformEnv> {
 			const p = await this.plan(repo, sha, run.inline_config as string | null, run.only_jobs ? JSON.parse(run.only_jobs as string) as string[] : null);
 			let commit = "";
 			try { const c = await this.#gh.commit(repo, sha); commit = `${c.message} (${c.author}, ${c.at})`; } catch { /* optional */ }
-			const golden = this.#goldenFor(repo, p.key, p.config, sha, id);
+			const golden = this.env.CI_LAYERS === "1" ? await this.#layeredGoldenFor(repo, p.key, p.config, sha, id) : this.#goldenFor(repo, p.key, p.config, sha, id);
 			this.#sql.exec("UPDATE runs SET config = ?, config_source = ?, cache_key = ?, jobs = ?, golden = ?, state = ?, commit_msg = ? WHERE id = ?",
 				JSON.stringify(p.config), p.source, p.key, JSON.stringify(p.jobs), golden.name, golden.ready ? "ready" : "building", commit, id);
 			this.#event("run", `${id}: ${p.jobs.length} jobs from ${p.source}; golden ${golden.name} (${golden.ready ? "ready" : "building"}), cache key ${p.key}`);
@@ -337,6 +347,32 @@ export class Platform extends DurableObject<PlatformEnv> {
 		this.#sql.exec("INSERT INTO goldens (name, repo, cache_key, state, created, sha, vm, config, run) VALUES (?, ?, ?, 'building', ?, ?, ?, ?, ?)", name, repo, key, now(), sha, vm, JSON.stringify(config), runId);
 		this.#sql.exec("INSERT OR REPLACE INTO pools (pool, repo, kind, vm_prefix, shards, golden, created, last_used, vms) VALUES (?, ?, 'builder', ?, 1, ?, ?, ?, ?)", vm, repo, this.#prefix(), name, now(), now(), JSON.stringify([vm]));
 		this.#event("golden", `${name}: building on ${vm} for ${repo}@${sha.slice(0, 12)} (lockfile key ${key})`);
+		return { name, ready: false };
+	}
+
+	/**
+	 * CI_LAYERS=1: the golden is the repo layer at `sha` (alias L-<id>; layers.ts). Its chain: toolchain -> deps (keyed by
+	 * the lockfile cache key) -> repo. The repo layer is built on the newest repo layer of this repo with the same deps
+	 * layer (a fetch of the delta), unless that chain is LAYER_FLATTEN long: then on the deps layer (a fresh chain).
+	 * A layer whose manifest is already in R2 is not rebuilt (#advanceLayered checks before building it).
+	 */
+	async #layeredGoldenFor(repo: string, key: string, config: PipelineConfig, sha: string, runId: string): Promise<{ name: string; ready: boolean }> {
+		const workdir = config.workdir ?? `/data/w/${repo.split("/")[1]}`;
+		const specs = layerSpecs(config, `https://github.com/${repo}`, sha, workdir, key);
+		const plan: LayerPlan[] = [];
+		let parent: string | null = null;
+		for (const sp of specs) { const id = await layerId(parent, sp.step, sp.inputs); plan.push({ id, parent, base: parent, step: sp.step, inputs: sp.inputs, chain: 0, state: "todo" }); parent = id; }
+		const deps = plan[1]!, top = plan[2]!;
+		const name = layerGolden(top.id);
+		const g = this.#sql.exec("SELECT name, state FROM goldens WHERE name = ? AND state IN ('current', 'candidate', 'building', 'exporting', 'retired')", name).toArray()[0];
+		if (g) return { name, ready: g.state !== "building" && g.state !== "exporting" };
+		const prev = this.#sql.exec("SELECT id, chain FROM layer_chain WHERE repo = ? AND deps = ? ORDER BY created DESC LIMIT 1", repo, deps.id).toArray()[0];
+		if (prev && (prev.chain as number) < LAYER_FLATTEN && prev.id !== top.id) { top.base = prev.id as string; top.chain = (prev.chain as number) + 1; } else top.chain = 1;
+		const short = repo.split("/")[1]!.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
+		const vm = `${this.#prefix()}-build-${short}-${Date.now().toString(36)}`;
+		this.#sql.exec("DELETE FROM goldens WHERE name = ?", name);
+		this.#sql.exec("INSERT INTO goldens (name, repo, cache_key, state, created, sha, vm, config, run, layers, li) VALUES (?, ?, ?, 'building', ?, ?, ?, ?, ?, ?, 0)", name, repo, key, now(), sha, vm, JSON.stringify(config), runId, JSON.stringify(plan));
+		this.#event("golden", `${name}: layers for ${repo}@${sha.slice(0, 12)}: ${plan.map((l) => `${l.step} ${l.id.slice(0, 12)}${l.base && l.base !== l.parent ? ` on ${l.base.slice(0, 12)} (chain ${l.chain})` : ""}`).join(" -> ")}`);
 		return { name, ready: false };
 	}
 
@@ -542,6 +578,7 @@ export class Platform extends DurableObject<PlatformEnv> {
 		const key = `golden:${name}`;
 		if (this.#inflight.has(key)) return;
 		const g = this.#sql.exec("SELECT * FROM goldens WHERE name = ?", name).one() as Record<string, unknown>;
+		if (g.layers) return this.#advanceLayered(name, g);
 		const config = JSON.parse(g.config as string) as PipelineConfig;
 		const repo = g.repo as string, workdir = config.workdir ?? `/data/w/${repo.split("/")[1]}`;
 		const steps = buildSteps(config, `https://github.com/${repo}`, g.sha as string, workdir);
@@ -611,6 +648,97 @@ export class Platform extends DurableObject<PlatformEnv> {
 				this.#event("golden", `${name}: FAILED at ${s.name}`);
 			} else this.#sql.exec("UPDATE goldens SET tries = ?, step_started = NULL WHERE name = ?", tries, name);
 		})());
+	}
+
+	/**
+	 * One tick of a layered golden (#layeredGoldenFor): layer `li` of the plan. Each layer gets its own builder VM
+	 * (<vm>-<li>), prepared on the layer's base (L-<base>), runs the layer's steps (goldens.step counts within it),
+	 * then exports it (VM.layerExport: only chunks that differ from the base). A layer already in R2 is skipped,
+	 * and a missing base (GC'd) falls back to the logical parent. The run's golden is the top layer's alias.
+	 */
+	async #advanceLayered(name: string, g: Record<string, unknown>): Promise<void> {
+		const key = `golden:${name}`, bucket = this.env.GOLDEN;
+		if (!bucket) throw new Error("layers need the GOLDEN bucket");
+		const plan = JSON.parse(g.layers as string) as LayerPlan[], li = g.li as number, l = plan[li];
+		const config = JSON.parse(g.config as string) as PipelineConfig;
+		const repo = g.repo as string, workdir = config.workdir ?? `/data/w/${repo.split("/")[1]}`;
+		if (!l) return;
+		const spec = layerSpecs(config, `https://github.com/${repo}`, g.sha as string, workdir, g.cache_key as string)[li]!;
+		const step = g.step as number, vm = `${g.vm as string}-${li}`;
+		if (g.step_started && now() - (g.step_started as number) < ((spec.steps[step]?.timeoutSec ?? 600) + 120) * 1000) return;
+		const save = (patch: Partial<LayerPlan>, next: Record<string, unknown> = {}) => {
+			plan[li] = { ...l, ...patch };
+			const sets = Object.keys(next).map((k) => `, ${k} = ?`).join("");
+			this.#sql.exec(`UPDATE goldens SET layers = ?, step_started = NULL${sets} WHERE name = ?`, JSON.stringify(plan), ...Object.values(next) as Array<string | number | null>, name);
+		};
+		const log = (entry: Record<string, unknown>) => {
+			const lg = JSON.parse((this.#sql.exec("SELECT log FROM goldens WHERE name = ?", name).one().log as string)) as unknown[];
+			lg.push({ at: new Date().toISOString(), layer: l.step, id: l.id.slice(0, 12), ...entry });
+			this.#sql.exec("UPDATE goldens SET log = ? WHERE name = ?", JSON.stringify(lg.slice(-80)), name);
+		};
+		const finish = (r: Record<string, unknown>) => {
+			if (li + 1 < plan.length) { save({ state: "done" }, { li: li + 1, step: 0, tries: 0 }); return; }
+			save({ state: "done" }, { state: "candidate", manifest: JSON.stringify(r), finished: now(), tries: 0 });
+			this.#sql.exec("INSERT OR REPLACE INTO layer_chain (id, repo, deps, chain, sha, created) VALUES (?, ?, ?, ?, ?, ?)", l.id, repo, plan[1]!.id, l.chain, g.sha as string, now());
+			this.#event("golden", `${name}: layers ready (top ${l.id.slice(0, 12)}, chain ${l.chain})`);
+		};
+		this.#sql.exec("UPDATE goldens SET step_started = ? WHERE name = ?", now(), name);
+		this.#track(key, (async () => {
+			const t0 = now();
+			if (l.state === "todo") {
+				const have = await bucket.head(`layers/${l.id}/manifest.json`);
+				if (have) { log({ step: "exists", ok: true, ms: now() - t0 }); finish({ id: l.id, existed: true }); return; }
+				let base = l.base;
+				if (base && base !== l.parent && !(await bucket.head(`layers/${base}/manifest.json`))) { base = l.parent; log({ step: "base-missing", fallback: base?.slice(0, 12) ?? null }); }
+				if (base) {
+					const r = await this.#vm(vm).diskPrepare(layerGolden(base));
+					log({ step: "prepare", ok: !r.failed, ms: now() - t0, failed: r.failed ?? null, rows: r.rows ?? null });
+					if (r.failed) { this.#failLayer(name, g, `prepare ${l.step}: ${String(r.failed)}`); return; }
+				}
+				save({ state: "building", base, chain: base === l.parent ? (li === 2 ? 1 : l.chain) : l.chain });
+				return;
+			}
+			if (l.state === "building" && step < spec.steps.length) {
+				const s = spec.steps[step]!;
+				let r: Record<string, unknown> = {};
+				for (let attempt = 0, replays = 0; attempt < 4; attempt++) {
+					try {
+						r = await this.#vm(vm).selftest([s.cmd], s.memoryMiB, s.timeoutSec, 0);
+						if (r.storageReset && replays < 3) { replays++; attempt--; continue; }
+						if (r.isolateBusy && now() - t0 < 180_000) { await new Promise((res) => setTimeout(res, 3000)); attempt--; continue; }
+						break;
+					} catch (e) {
+						const msg = String((e as Error).message ?? e);
+						r = { failed: msg };
+						if (!(msg.includes("memory limit") || msg.includes("recycle stale run"))) break;
+					}
+				}
+				const res = (r.results as Array<Record<string, unknown>> | undefined)?.[0], out = String(res?.out ?? "");
+				const disk = (r.disk ?? {}) as Record<string, unknown>;
+				const ok = !r.failed && !r.error && res?.state === "done" && out.includes(s.expect) && r.synced !== false && !disk.saveErrors;
+				log({ step: s.name, ok, ms: now() - t0, rc: res?.code ?? null, failed: r.failed ?? r.error ?? null, out: out.slice(-400) });
+				if (ok) { this.#sql.exec("UPDATE goldens SET step = step + 1, tries = 0, step_started = NULL WHERE name = ?", name); return; }
+				const tries = (g.tries as number) + 1;
+				if (tries >= BUILD_TRIES) this.#failLayer(name, g, `${l.step}/${s.name}: ${String(r.failed ?? r.error ?? out.slice(-300))}`);
+				else this.#sql.exec("UPDATE goldens SET tries = ?, step_started = NULL WHERE name = ?", tries, name);
+				return;
+			}
+			let r: Record<string, unknown> = {};
+			try { r = await this.#vm(vm).layerExport({ parent: l.parent, base: l.base, step: l.step, inputs: l.inputs }); } catch (e) { r = { failed: String((e as Error).message ?? e) }; }
+			log({ step: "export", ok: !r.failed, ms: now() - t0, failed: r.failed ?? null, existed: r.existed ?? null, raced: r.raced ?? null, diffChunks: r.diffChunks ?? null, mapEntries: r.mapEntries ?? null, newObjects: r.newObjects ?? null, newBytes: r.newBytes ?? null, depth: r.depth ?? null });
+			if (r.failed || r.id !== l.id) {
+				const tries = (g.tries as number) + 1;
+				if (tries >= BUILD_TRIES) this.#failLayer(name, g, `export ${l.step}: ${String(r.failed ?? `id ${String(r.id)} != ${l.id}`)}`);
+				else this.#sql.exec("UPDATE goldens SET tries = ?, step_started = NULL WHERE name = ?", tries, name);
+				return;
+			}
+			finish(r);
+		})());
+	}
+	#failLayer(name: string, g: Record<string, unknown>, error: string): void {
+		this.#sql.exec("UPDATE goldens SET state = 'failed', error = ?, finished = ?, step_started = NULL WHERE name = ?", error.slice(0, 500), now(), name);
+		this.#event("golden", `${name}: FAILED (${error.slice(0, 200)})`);
+		void g;
 	}
 
 	async goldens(): Promise<Record<string, unknown>[]> {

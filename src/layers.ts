@@ -50,19 +50,9 @@ export interface LayerManifest extends LayerMap {
 }
 
 const enc = new TextEncoder();
-/** JSON with object keys sorted, so equal inputs give equal bytes. */
-export function canonical(v: unknown): string {
-	if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-	if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
-	return JSON.stringify(v);
-}
-
-export async function layerId(parent: string | null, step: string, inputs: Record<string, string>): Promise<string> {
-	return sha256Hex(enc.encode(canonical({ parent, step, inputs })));
-}
+export { canonical, layerId, layerGolden } from "./layer-id.ts";
+import { layerId, layerGolden } from "./layer-id.ts";
 export const layerPrefix = (id: string): string => `${LAYER_ROOT}${id}/`;
-/** The golden name a layer is known by (diskPrepare, pools). */
-export const layerGolden = (id: string): string => `L-${id.slice(0, 40)}`;
 
 export async function layerManifest(bucket: R2Bucket, id: string): Promise<LayerManifest | null> {
 	const o = await bucket.get(`${layerPrefix(id)}manifest.json`);
@@ -126,8 +116,15 @@ export async function exportLayer(storage: DurableObjectStorage, bucket: R2Bucke
 		depth: (bm?.depth ?? 0) + 1, identity, gen: meta.get("gen") ?? null, diff, newObjects, newBytes, chunks: Object.keys(map).length, dirtyOnly: onBase, ms: 0 };
 	m.bytes = newBytes + (bm?.bytes ?? 0);
 	m.ms = Date.now() - t0;
-	// The manifest last: a layer exists only once every chunk it names does.
-	await bucket.put(`${layerPrefix(id)}manifest.json`, JSON.stringify(m));
+	// The manifest last: a layer exists only once every chunk it names does. Create-only: two builders of one id
+	// both upload their chunks (content addressed), but only the first manifest is kept, so a VM that read a layer's
+	// map never sees it change; the loser returns the winner's (its own new chunks are left for GC).
+	const put = await bucket.put(`${layerPrefix(id)}manifest.json`, JSON.stringify(m), { onlyIf: { etagDoesNotMatch: "*" } });
+	if (put === null) {
+		const won = await layerManifest(bucket, id);
+		if (!won) throw new Error(`layer ${id.slice(0, 12)}: manifest put lost a race but no manifest is there`);
+		return { ...won, existed: true, raced: true } as LayerManifest & { existed: boolean };
+	}
 	await writeAlias(bucket, m);
 	return { ...m, existed: false };
 }
