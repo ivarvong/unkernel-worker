@@ -285,9 +285,9 @@ async function goldenIndex(src: GoldenSource, prefix: string, kib: number): Prom
 	return ix;
 }
 
-/** Golden chunks `cs` (all in the index), from the isolate's cache or the source, deduplicating fetches in flight. */
 /** One read that needed golden chunks, for a trace: first chunk, chunks needed, chunks fetched by this read, bytes fetched, ms waited. */
 export type GoldenRead = { first: number; chunks: number; fetched: number; kib: number; bytes: number; ms: number; why: string };
+/** Golden chunks `cs` (all in the index), from the isolate's cache or the source, deduplicating fetches in flight. */
 function goldenChunks(src: GoldenSource, g: LazyGolden, cs: number[], mine?: { r2Chunks: number; r2Bytes: number }): Promise<Map<number, Uint8Array>> {
 	const out = new Map<number, Uint8Array>(), waits: Promise<void>[] = [], want: number[] = [];
 	for (const c of cs) {
