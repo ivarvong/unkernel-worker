@@ -274,7 +274,8 @@ const stages = [
 ];
 stages.push(...stages.splice(stages.findIndex(([n]) => n === "ci"), 1)); // last: it ran alongside the others
 if (FULL) stages.push(["swap/terminal", async () => {
-	const out = await term(`${tag}-t2`, [hog(192)], /HOG_OK|\$ $/, 240000);
+	// Anchored: the terminal echoes the command, whose text contains "echo HOG_OK" (an unanchored match ended the wait at once).
+	const out = await term(`${tag}-t2`, [hog(192)], /^HOG_OK \d+MB/m, 240000);
 	must(/^HOG_OK \d+MB/m.test(out), "hog in the terminal", out.slice(-2000));
 	return out.match(/^HOG_OK \d+MB.*/m)[0];
 }]);
