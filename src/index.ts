@@ -20,6 +20,7 @@ import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolde
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { serveNativeFn, nativeFnStats } from "./nativefn.ts";
+import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 
@@ -363,7 +364,7 @@ export class VM extends DurableObject {
 		egress: () => this.#egress(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); },
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -677,6 +678,7 @@ export class VM extends DurableObject {
 			vmRef = vm;
 			trackFree(vm);
 			out.nativeFn = serveNativeFn(vm, this.env);
+			out.wasmExec = serveWasmExec(vm, this.env);
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -690,9 +692,10 @@ export class VM extends DurableObject {
 				// ends it: give up on the command after timeoutSec of wall time.
 				const left = deadline - Date.now();
 				// `input` (the upload route) is the first command's stdin.
-				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats };
+				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats }, wx0 = { ...wasmExecStats };
 				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
 				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, k === "srcPeak" ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
+				if (wasmExecStats.conns !== wx0.conns) entry.wasmExec = { conns: wasmExecStats.conns - wx0.conns, frames: wasmExecStats.frames - wx0.frames, bytesIn: wasmExecStats.bytesIn - wx0.bytesIn, bytesOut: wasmExecStats.bytesOut - wx0.bytesOut, loads: wasmExecStats.loads - wx0.loads, runs: wasmExecStats.runs.slice(-(wasmExecStats.conns - wx0.conns)) };
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;
