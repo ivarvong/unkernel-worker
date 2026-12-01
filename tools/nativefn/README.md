@@ -2,16 +2,16 @@
 
 A guest git that runs its hot buffer functions on the host. The git process stays a normal guest process (paging,
 fork, exec, checkpoints all work as before); only pure functions of a buffer cross AF_VSOCK to the Worker, which runs
-the same C as wasm and sends the bytes back:
+the same C as wasm (inflate and crc32: workerd's native `node:zlib`) and sends the bytes back:
 
 | guest call site (git v2.54.1) | host function | when |
 | --- | --- | --- |
 | `find_deltas` window step (`builtin/pack-objects.c`) | `try_delta` loop + `create_delta` + `delta_cacheable` + `do_compress` | `pack.windowMemory=0`, one delta thread |
 | `create_delta_index`, `create_delta` (`diff-delta.c`) | same | other callers (with a `pack.windowMemory` limit, several threads, `diff --binary`) |
-| `do_compress` (pack-objects) | zlib deflate | always |
-| `unpack_compressed_entry` (`packfile.c`) | zlib inflate | entries >= 128 B |
+| `do_compress` (pack-objects) | zlib deflate (wasm zlib 1.3.2; `NATIVE_DEFLATE=1`: native, packs valid but not byte-identical) | always |
+| `unpack_compressed_entry` (`packfile.c`) | native `node:zlib` inflateSync | entries >= 128 B |
 | `git_SHA1DCUpdate` (`sha1dc_git.c`) | sha1dc `SHA1DCUpdate`, collision detection on | updates >= 1 KiB |
-| `crc32` (`git-zlib.h`) | zlib crc32 | buffers >= 1 KiB |
+| `crc32` (`git-zlib.h`) | native `node:zlib` crc32 | buffers >= 1 KiB |
 
 The host also keeps each delta index's source bytes, so a source is sent once per window.
 
@@ -54,7 +54,7 @@ Needs zig 0.16.0 (checked), curl, and on macOS `llvm-strip` (Homebrew `llvm`) fo
 `/run/` reports per-command host counters as `nativeFn` (frames, bytes, per-op calls, host ms).
 
 The e2e stage: `./e2e.sh --nativefn --only nativefn` (forced repack of commander.js with native on and off: same pack
-sha256, stock `git fsck --full` rc 0, 7,859 objects, host counters only when on).
+sha256, stock `git fsck --full` rc 0, 7,640 objects reachable from master a5a7dc08, host counters only when on).
 `NATIVE_FN=0 ./e2e.sh --nativefn --only nativefn` shows it failing with the host side off.
 
 ## Measured (local `cf dev`, 96 MiB guest, 2026-11-30)

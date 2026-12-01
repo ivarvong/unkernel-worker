@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Native functions: a guest git built with tools/nativefn/git.diff sends its hot buffer functions here over
 // AF_VSOCK port 5555, and this listener runs the same C (git v2.54.1 diff-delta.c + sha1dc, zlib 1.3.2) as wasm
-// (src/nativefn.wasm, built by tools/nativefn/build.sh; not in git). See tools/nativefn/README.md.
+// (src/nativefn.wasm, built by tools/nativefn/build.sh; not in git), except inflate and crc32, which run on
+// workerd's native node:zlib (same bytes by definition). See tools/nativefn/README.md.
 //
 // Off unless the NATIVE_FN var is "1" and the module was built (fetch-kernel.sh puts an empty placeholder module
 // at src/nativefn.wasm so the Worker always bundles). Off = nothing listens: the guest's connect() is refused
@@ -10,6 +11,7 @@
 // Wire format (kw-native.h): guest -> host [u32 len][u32 op][len bytes], little endian. Ops with a reply get
 // [i32 status][u32 a][u64 b][payload]; status -2 means "not done here", and the guest computes locally.
 // A frame longer than MAX_FRAME is a protocol error: the connection is closed (the guest falls back for good).
+import { crc32 as zcrc32, deflateSync, inflateSync } from "node:zlib";
 import nativeModule from "./nativefn.wasm";
 import type { KernelInstance } from "../unkernel/js/core/instance.ts";
 import type { VsockConnection } from "../unkernel/js/core/vsock.ts";
@@ -50,13 +52,11 @@ interface Exports {
 	kw_outsz(): number;
 	kw_deflate(level: number, p: number, n: number): number;
 	kw_zout(): number;
-	kw_inflate(p: number, n: number, size: number): number;
 	kw_window(trg: number, n: number, cnt: number, cand: number, maxDepth: number, st: number): number;
 	kw_wout(): number;
 	kw_sha1(state: number, p: number, n: number): void;
-	kw_crc32(crc: number, p: number, n: number): number;
 }
-const REQUIRED: (keyof Exports)[] = ["memory", "kw_malloc", "kw_free", "kw_index", "kw_index_memsize64", "kw_free_index", "kw_delta", "kw_outsz", "kw_deflate", "kw_zout", "kw_inflate", "kw_window", "kw_wout", "kw_sha1", "kw_crc32"];
+const REQUIRED: (keyof Exports)[] = ["memory", "kw_malloc", "kw_free", "kw_index", "kw_index_memsize64", "kw_free_index", "kw_delta", "kw_outsz", "kw_deflate", "kw_zout", "kw_window", "kw_wout", "kw_sha1"];
 
 /** The built module is present (not fetch-kernel.sh's empty placeholder). */
 export const nativeFnBuilt: boolean = (() => {
@@ -75,6 +75,14 @@ export const nativeFnStats = {
 };
 export type NativeFnStats = typeof nativeFnStats;
 
+/**
+ * Which leaf ops run on workerd's native code instead of the wasm module. inflate and crc32 are native by
+ * default (exact by definition: one zlib stream has one inflation; crc32 is a function). deflate is native only
+ * with NATIVE_DEFLATE=1: workerd's zlib is not zlib 1.3.2, so packs stay valid but are not byte-identical.
+ */
+interface Leaves { readonly deflate: "wasm" | "native" }
+let leaves: Leaves = { deflate: "wasm" };
+
 export function nativeFnEnabled(env: unknown): boolean {
 	return (env as { NATIVE_FN?: string } | undefined)?.NATIVE_FN === "1" && nativeFnBuilt;
 }
@@ -82,6 +90,7 @@ export function nativeFnEnabled(env: unknown): boolean {
 /** Listen on port 5555 of this kernel if the feature is on. Returns whether it listens. */
 export function serveNativeFn(vm: KernelInstance, env: unknown): boolean {
 	if (!nativeFnEnabled(env) || !vm.vsock) return false;
+	leaves = { deflate: (env as { NATIVE_DEFLATE?: string }).NATIVE_DEFLATE === "1" ? "native" : "wasm" };
 	vm.vsock.listen(NATIVEFN_PORT, (conn) => { void handle(conn).catch((e) => console.log(`[nativefn] ${String(e)}`)); });
 	return true;
 }
@@ -139,13 +148,27 @@ class Session {
 	}
 }
 
-function reply(status: number, a: number, b: number | bigint, payload?: Uint8Array): Uint8Array {
-	const out = new Uint8Array(16 + (payload?.length ?? 0)), v = new DataView(out.buffer);
+/** [i32 status][u32 a][u64 b][payload]; tailLen reserves that many bytes after the header when payload is null. */
+function reply(status: number, a: number, b: number | bigint, payload: Uint8Array | null = null, tailLen = 0): Uint8Array {
+	const out = new Uint8Array(16 + (payload ? payload.length : tailLen)), v = new DataView(out.buffer);
 	v.setInt32(0, status, true);
 	v.setUint32(4, a >>> 0, true);
 	v.setBigUint64(8, BigInt(b), true);
 	if (payload) out.set(payload, 16);
 	return out;
+}
+
+/**
+ * zlib output from workerd's native code, or null when the stream is bad or its size is not the promised one.
+ * The output cap is MAX_FRAME + 1 bytes, not size + 1: workerd 2026-11-23's inflateSync throws "Memory limit
+ * exceeded" on valid streams with maxOutputLength = size + 1 (169 of 2,920 ivarvong/mpl entries, all >= 41,032 B;
+ * Node 24 accepts them all). The caller has already bounded size to MAX_FRAME.
+ */
+function nativeInflate(z: Uint8Array, size: number): Uint8Array | null {
+	try {
+		const o = inflateSync(z, { maxOutputLength: MAX_FRAME + 1 });
+		return o.length === size ? o : null;
+	} catch { return null; }
 }
 
 /** Run one frame. Returns the reply, or null for ops without one (FREE). */
@@ -211,22 +234,29 @@ function run(s: Session, op: number, body: Uint8Array): Uint8Array | null {
 		const cacheable = best >= 0 && !(cacheMax && cacheSize + dsize > cacheMax) &&
 			(dsize < smallMax || (srcSize >> 20n) + (trgSize >> 21n) > (dsize >> 10n));
 		let z = 0;
-		if (cacheable && zon && d) {
+		let zd: Uint8Array | null = null;
+		if (cacheable && zon && d && leaves.deflate === "native") { zd = deflateSync(new Uint8Array(x.memory.buffer, d, dn), { level }); z = 1; }
+		else if (cacheable && zon && d) {
 			const zp = x.kw_deflate(level, d, dn);
 			if (zp) { x.kw_free(d); d = zp; dn = x.kw_zout(); z = 1; mv = s.dv(); }
 		}
 		const depth = mv.getUint32(st + 4, true), dsz = mv.getBigUint64(st + 8, true);
 		x.kw_free(cand);
 		if (best < 0) return reply(-1, 0, 0);
-		const tail = new Uint8Array(16 + dn), tv = new DataView(tail.buffer);
-		tv.setBigUint64(0, BigInt(dn), true);
-		tv.setUint32(8, cacheable ? 1 : 0, true);
-		tv.setUint32(12, z, true);
-		tail.set(new Uint8Array(x.memory.buffer, d, dn), 16);
+		const payload = zd ?? new Uint8Array(x.memory.buffer, d, dn);
+		const out = reply(best, depth, dsz, null, 16 + payload.length), ov = new DataView(out.buffer, 16, 16);
+		ov.setBigUint64(0, BigInt(payload.length), true);
+		ov.setUint32(8, cacheable ? 1 : 0, true);
+		ov.setUint32(12, z, true);
+		out.set(payload, 32);
 		x.kw_free(d);
-		return reply(best, depth, dsz, tail);
+		return out;
 	}
 	case OP.DEFLATE: {
+		if (leaves.deflate === "native") {
+			const zd = deflateSync(body.subarray(8), { level: bd.getInt32(0, true) });
+			return reply(0, 0, zd.length, zd);
+		}
 		const level = bd.getInt32(0, true), p = s.put(body.subarray(8));
 		const z = x.kw_deflate(level, p, body.length - 8);
 		x.kw_free(p);
@@ -238,13 +268,8 @@ function run(s: Session, op: number, body: Uint8Array): Uint8Array | null {
 	case OP.INFLATE: {
 		const size = Number(bd.getBigUint64(0, true));
 		if (size > MAX_FRAME) return reply(ERR, 0, 0);
-		const p = s.put(body.subarray(8));
-		const o = x.kw_inflate(p, body.length - 8, size);
-		x.kw_free(p);
-		if (!o) return reply(ERR, 0, 0);
-		const out = reply(0, 0, size, new Uint8Array(x.memory.buffer, o, size));
-		x.kw_free(o);
-		return out;
+		const o = nativeInflate(body.subarray(8), size);
+		return o ? reply(0, 0, size, o) : reply(ERR, 0, 0);
 	}
 	case OP.SHA1: {
 		const p = s.put(body); // [112-byte state][data]: updated in place
@@ -254,10 +279,7 @@ function run(s: Session, op: number, body: Uint8Array): Uint8Array | null {
 		return out;
 	}
 	case OP.CRC32: {
-		const p = s.put(body.subarray(8));
-		const c = x.kw_crc32(bd.getUint32(0, true), p, body.length - 8) >>> 0;
-		x.kw_free(p);
-		return reply(0, c, 0);
+		return reply(0, zcrc32(body.subarray(8), bd.getUint32(0, true)) >>> 0, 0);
 	}
 	default: throw new Error(`unknown op ${op}`);
 	}
