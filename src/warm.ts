@@ -11,7 +11,7 @@
 // a time, each checked against its sha256: the isolate holds one part (1 MiB), never a second copy of the memory.
 
 /** The kernel bundle this Worker is built with: src/unkernel.wasm's sha256 (fetch-kernel.sh KERNEL_SHA). */
-export const KERNEL_SHA = "a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54";
+export const KERNEL_SHA = "0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad";
 /** This file's manifest format; a clone refuses another. */
 export const WARM_FORMAT = 1;
 
