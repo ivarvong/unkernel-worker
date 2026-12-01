@@ -14,7 +14,8 @@ import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts"
 import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
-import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
+import { LLM_AI_MODEL, llmCostUsd, type LlmLedger } from "./llm-ai.ts";
+import { SSH_BOOT_SCRIPT, SSH_GUEST_PORT, SSH_STRIP_SCRIPT, fingerprint, hostKeyFrom, parsePublicKey, parseSshPorts, sshPrepareScript, sshResumeScript } from "./ssh.ts";
 import { fakeAi } from "./llm-fake.ts";
 import { vclock, starve } from "../unkernel/js/core/wasi.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
@@ -1190,6 +1191,7 @@ export class VM extends DurableObject {
 			const st = await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 180000);
 			mark("startShMs");
 			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
+			if (sshOn(this.env)) await this.#sshAfterBoot(vm, SSH_BOOT_SCRIPT, mark);
 		} else {
 			trackFree(vm!);
 			// Per-clone hygiene (warm.ts): a restored machine shares the image's RNG state, machine-id and hostname.
@@ -1204,6 +1206,11 @@ export class VM extends DurableObject {
 			}
 			this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
 			mark("hygieneMs");
+			// ssh (ssh.ts): a warm clone's first restore makes a new host key and drops any authorized key; a VM's own
+			// resume (idle stop, eviction) keeps both, so a pinned host key stays valid.
+			const clone = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'ssh_clone'").toArray().length > 0;
+			if (sshOn(this.env)) await this.#sshAfterBoot(vm!, sshResumeScript(clone), mark);
+			if (clone) this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'ssh_clone'");
 			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
 			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
 			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
@@ -1324,6 +1331,9 @@ export class VM extends DurableObject {
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
 		const t0 = Date.now(), r0 = this.#acct.rows;
+		// No running sshd, host key or authorized key goes into an image (ssh.ts). Always, whatever SSH_TCP says.
+		const strip = await within((await this.#web).exec("/bin/sh", ["-c", SSH_STRIP_SCRIPT], { user: "root", maxBuffer: 4096 }), 30000);
+		if (!strip || strip.exitCode !== 0) return { failed: `ssh strip before the image: ${strip ? (strip.stdout + strip.stderr).trim().slice(-200) : "timed out"}` };
 		if (!(await this.#webStop(`warm image ${name}`))) return { failed: "busy: the web kernel is serving a request" };
 		if (this.#lastStopMode !== "snapshot") return { failed: `the RAM snapshot failed (stop mode ${this.#lastStopMode})` };
 		const snapMs = Date.now() - t0;
@@ -1395,6 +1405,7 @@ export class VM extends DurableObject {
 		tr?.t.end(parts);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('ssh_clone', '1')");
 		await this.ctx.storage.sync();
 		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, isolate: isolateInfo() };
 	}
@@ -1732,6 +1743,70 @@ export class VM extends DurableObject {
 		return this.#pumpGuest(6379, readable, writable);
 	}
 
+	/** Raw TCP (Worker connect(), SSH_PORTS) to guest :22 only. */
+	async sshPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+		if (!sshOn(this.env)) throw new Error("ssh is off (SSH_TCP)");
+		return this.#pumpGuest(SSH_GUEST_PORT, readable, writable);
+	}
+
+	/** GET /vm/<id>/tcp/22 (WebSocket, binary frames both ways) to guest :22: the transport of tools/ssh-ws-proxy.mjs. */
+	#sshWebSocket(): Response {
+		const pair = new WebSocketPair();
+		const [client, server] = [pair[0], pair[1]];
+		server.accept();
+		let ctl: ReadableStreamDefaultController<Uint8Array> | null = null;
+		const readable = new ReadableStream<Uint8Array>({ start(c) { ctl = c; } });
+		const end = () => { try { ctl?.close(); } catch { /* already closed */ } };
+		// Binary frames can arrive as Blob (local runtime) or ArrayBuffer; a promise chain keeps their order.
+		let order: Promise<void> = Promise.resolve();
+		server.addEventListener("message", (e) => {
+			const d: unknown = e.data;
+			if (typeof d === "string") { server.close(1003, "binary frames only"); end(); return; }
+			const bytes = d instanceof Blob ? d.arrayBuffer() : Promise.resolve(d as ArrayBuffer);
+			order = order.then(() => bytes).then((b) => { try { ctl?.enqueue(new Uint8Array(b)); } catch { /* closed */ } });
+		});
+		server.addEventListener("close", () => { order = order.then(end); });
+		server.addEventListener("error", () => { order = order.then(end); });
+		const writable = new WritableStream<Uint8Array>({
+			write(c) { server.send(c); },
+			close() { try { server.close(1000, "guest closed"); } catch { /* closed */ } },
+			abort() { try { server.close(1011, "guest error"); } catch { /* closed */ } },
+		});
+		this.ctx.waitUntil(this.#pumpGuest(SSH_GUEST_PORT, readable, writable).catch((e) => {
+			try { server.close(1011, String((e as Error)?.message ?? e).slice(0, 120)); } catch { /* closed */ }
+		}));
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	/** POST /vm/<id>/ssh {authorizedKey}: install the ssh session on the web kernel, set the one authorized key, start dropbear. */
+	async sshPrepare(vmName: string, authorizedKey: string): Promise<Record<string, unknown>> {
+		const k = parsePublicKey(authorizedKey);
+		if (!k.ok) return { failed: k.error, refused: true };
+		const t0 = Date.now();
+		const vm = await this.#ensureWeb();
+		this.#webInflight++;
+		try {
+			const model = (this.env as { SSH_PI_MODEL?: string }).SSH_PI_MODEL || LLM_AI_MODEL;
+			const r = await within(vm.exec("/bin/sh", ["-c", sshPrepareScript(k.value, model)], { user: "root", maxBuffer: 1 << 16 }), 60000);
+			const hk = r && r.exitCode === 0 ? hostKeyFrom(r.stdout) : null;
+			if (!hk) return { failed: `ssh prepare: ${r ? `rc ${r.exitCode} ${(r.stdout + r.stderr).trim().slice(-300)}` : "timed out"}` };
+			const alias = `vm-${vmName}`;
+			return { ok: true, vm: vmName, hostKey: `${hk.type} ${hk.blob}`, hostKeyFingerprint: await fingerprint(hk), authorizedKeyFingerprint: await fingerprint(k.value),
+				knownHosts: `${alias} ${hk.type} ${hk.blob}`, hostKeyAlias: alias, model: `gw/${model}`, boot: this.#webBootInfo, ms: Date.now() - t0 };
+		} finally {
+			this.#webInflight--;
+			this.#webLast = Date.now();
+			this.#armKeep();
+		}
+	}
+
+	async #sshAfterBoot(vm: KernelInstance, script: string, mark: (k: string) => void): Promise<void> {
+		const r = await within(vm.exec("/bin/sh", ["-c", script], { user: "root", maxBuffer: 1 << 14 }), 30000);
+		const hk = r ? hostKeyFrom(r.stdout) : null;
+		this.#webBootInfo.ssh = r ? `rc ${r.exitCode} ${hk ? await fingerprint(hk) : (r.stdout + r.stderr).trim().slice(-120)}` : "timed out";
+		mark("sshMs");
+	}
+
 	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
 		if (this.#running || this.#jobs.running()) {
 			throw new Error("busy: a run or job is using this vm");
@@ -1875,6 +1950,7 @@ SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM
 				...(verify ? { verify: true, pre, post } : {}) });
 		}
 		if (/^\/vm\/[A-Za-z0-9_-]{1,64}\/web\/exec$/.test(url.pathname)) return this.#webExec(req);
+		if (/^\/vm\/[A-Za-z0-9_-]{1,64}\/tcp\/22$/.test(url.pathname) && req.headers.get("upgrade") === "websocket" && sshOn(this.env)) return this.#sshWebSocket();
 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
 		if (web) return this.#webFetch(req, `/vm/${web[1]}/http`, web[2] ?? "/");
 		if (req.headers.get("upgrade") !== "websocket") {
@@ -2041,6 +2117,9 @@ export function parseRedisPorts(s: string | undefined): Map<number, string> {
 	return m;
 }
 
+/** The ssh forward (ssh.ts) is off unless SSH_TCP=1. */
+function sshOn(env: unknown): boolean { return (env as { SSH_TCP?: string }).SSH_TCP === "1"; }
+
 function redisVmId(env: Env, listenPort: number | undefined): string {
 	if (listenPort) {
 		const id = parseRedisPorts(env.REDIS_PORTS).get(listenPort);
@@ -2198,6 +2277,24 @@ export default {
 		if (url.pathname.startsWith("/ci/")) {
 			const ci = (env as { CI_WORKER?: Fetcher }).CI_WORKER;
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
+		}
+		// ssh (ssh.ts, off unless SSH_TCP=1), behind RUN_TOKEN: POST /vm/<id>/ssh {authorizedKey} sets the VM's one key and
+		// returns its host key; GET /vm/<id>/tcp/<port> (WebSocket) forwards to guest :22 only, any other port is refused.
+		const sp = /^\/vm\/([A-Za-z0-9_-]{1,64})\/(ssh|tcp\/(\d{1,5}))$/.exec(url.pathname);
+		if (sp) {
+			if (!env.RUN_TOKEN || !sshOn(env)) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const stub = ns.get(ns.idFromName(`run-${sp[1]}`));
+			if (sp[3] !== undefined) {
+				if (Number(sp[3]) !== SSH_GUEST_PORT) return new Response(`port ${sp[3]} is not forwarded (only ${SSH_GUEST_PORT})\n`, { status: 403 });
+				if (req.headers.get("upgrade") !== "websocket") return new Response("websocket upgrade required\n", { status: 426 });
+				return stub.fetch(req);
+			}
+			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+			let b: { authorizedKey?: unknown };
+			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(await stub.sshPrepare(sp[1]!, typeof b.authorizedKey === "string" ? b.authorizedKey : "")));
+			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 400 : 500) : 200 });
 		}
 		// /vm/<id>/web/exec: a command on the web kernel, its output streamed (VM.#webExec). Behind RUN_TOKEN.
 		// /warm/<name> POST {vm}: make warm image <name> from vm's web kernel; /warm/<name>/clone POST {vm}: start vm from it (warm.ts).
@@ -2471,6 +2568,12 @@ export default {
 		const info = await socket.opened.catch(() => ({ localAddress: "", remoteAddress: "" }) as SocketInfo);
 		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
 		const listen = Number(/:(\d+)$/.exec(addr.replace(/\]$/, ""))?.[1] ?? 0) || undefined;
+		// Raw TCP carries no name, so the listen port picks the VM (SSH_PORTS "port:vm"); docs/ssh.md "Routing".
+		const sshVm = sshOn(env) && listen ? parseSshPorts((env as { SSH_PORTS?: string }).SSH_PORTS).get(listen) : undefined;
+		if (sshVm) {
+			try { await ns.get(ns.idFromName(`run-${sshVm}`)).sshPump(socket.readable, socket.writable); } finally { await Promise.allSettled([socket.close()]); }
+			return;
+		}
 		const vmId = redisVmId(env, listen);
 		const stub = ns.get(ns.idFromName(`run-${vmId}`));
 		const t0 = Date.now();
