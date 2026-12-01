@@ -1,0 +1,4 @@
+job j-mx26y8xn-eebcb8 on chunks-local-kill-log4-78035
+killing workerd 86113 of d6 at checkpoints=2 (hop running)
+d6 ready :9176
+kill PASS {'state': 'done', 'rc': 0, 'hops': 7, 'checkpoints': 5, 'rolledBack': [163], 'tail': 'n = 48 ]\nswapped 20655\nswapped 20095\nswapped 19071\nswapped 18952\nverified 48/48\n', 'rows': 2841}

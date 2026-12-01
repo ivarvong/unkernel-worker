@@ -1,0 +1,602 @@
+diff --color -ruN -x node_modules -x .env -x .cloudflare -x .wrangler -x .dev.vars -x kernel-out -x *.wasm memtier-base/cf-worker/src/index.ts memtier/cf-worker/src/index.ts
+--- memtier-base/cf-worker/src/index.ts	2026-11-29 14:08:54
++++ memtier/cf-worker/src/index.ts	2026-11-29 14:33:02
+@@ -14,6 +14,7 @@
+ import { egressPolicy, socketsBackend } from "./net.ts";
+ import { vclock } from "../../js/core/wasi.ts";
+ import { JobRunner, type JobSpec } from "./job.ts";
++import { attachMemTier, type MemTier } from "./memtier.ts";
+ import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
+ 
+ // The release's images. mirror.unkernel.dev (the old default) answers 403 since 2026-11-29; GitHub's release
+@@ -161,6 +162,14 @@
+ 		return disk;
+ 	}
+ 
++	/** memtier: the host-RAM swap disk (/dev/wdc) for a config with swapDev "host". */
++	#swapTier(data: CowDisk, cfg: DiskConfig, restored: boolean): MemTier | undefined {
++		if (cfg.swapDev !== "host") return undefined;
++		const store = this.#diskStore;
++		return attachMemTier(data, { size: (cfg.swapMiB || 1024) << 20, budget: cfg.tierMiB << 20, comp: cfg.tierComp, restored, held: () => data.mem.size * 4096 + (store?.inflightBytes ?? 0), limit: cfg.dirtyBytes,
++			other: () => (data.mem.size + data.ahead.size) * 4096 + (store?.memBytes ?? 0) + goldenCacheBytes().bytes });
++	}
++
+ 	#diskStore: SqlStore | undefined;
+ 	#diskStats = { forcedFlushes: 0, maxDirty: 0, maxDirtyBytes: 0, maxHostBytes: 0 };
+ 
+@@ -256,6 +265,7 @@
+ 			return new BaseDisk(new BytesBase(e.bytes, e.identity));
+ 		},
+ 		dataDisk: (log, opts) => this.#dataDisk(log, { ...opts, cfg: this.#cfg(opts.disk) }),
++		swapTier: (data, disk, restored) => this.#swapTier(data, this.#cfg(disk), restored),
+ 		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
+ 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
+ 		egress: () => this.#egress(),
+@@ -509,9 +519,11 @@
+ 				await this.ctx.storage.sync();
+ 			}
+ 			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true, cfg });
++			const tier = this.#swapTier(data, cfg, false);
++			out.memtierStats = tier?.stats;
+ 			const vm = await createKernelOn(platform, {
+ 				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+-				disks: [data],
++				disks: tier ? [data, tier] : [data],
+ 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
+ 				log: (m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); },
+ 			}) as KernelInstance;
+diff --color -ruN -x node_modules -x .env -x .cloudflare -x .wrangler -x .dev.vars -x kernel-out -x *.wasm memtier-base/cf-worker/src/job.ts memtier/cf-worker/src/job.ts
+--- memtier-base/cf-worker/src/job.ts	2026-11-29 13:20:07
++++ memtier/cf-worker/src/job.ts	2026-11-29 14:20:33
+@@ -13,7 +13,7 @@
+ // memory reset, a deploy) is rolled back to the last checkpoint and replayed
+ // (MAX_RETRIES times; then the job is "lost"). The disk is never opened by
+ // two kernels: one kernel per object, /run/ refuses while a job runs.
+-import type { BaseDisk, CowDisk } from "../../js/core/block.ts";
++import type { BaseDisk, BlockDevice, CowDisk } from "../../js/core/block.ts";
+ import { createKernelOn, type KernelInstance, type Platform } from "../../js/core/instance.ts";
+ import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../../js/core/snapshot.ts";
+ import { starve, vclock, yieldGate } from "../../js/core/wasi.ts";
+@@ -60,6 +60,8 @@
+ 	distro(): Promise<BaseDisk>;
+ 	/** The data disk, journaled; "refuse" a store of another identity (a restore). */
+ 	dataDisk(log: (m: string) => void, opts: { journal: boolean; onMismatch: "clear" | "refuse"; disk?: Record<string, unknown> }): Promise<CowDisk>;
++	/** memtier: the swap disk for the job's config (or none), attached to its data disk. */
++	swapTier?(data: CowDisk, disk: Record<string, unknown> | undefined, restored: boolean): BlockDevice | undefined;
+ 	/** The effective disk config for a job's `disk` (store.ts DiskConfig), recorded with the job. */
+ 	diskConfig?(over?: unknown): Record<string, unknown> & { memoryMiB: number };
+ 	/** The open data disk's store counters (rows, syncs, memory), for the hop record. */
+@@ -399,9 +401,11 @@
+ 			const tb = Date.now();
+ 			if (!j.checkpoints) {
+ 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear", disk: j.disk });
++				const tier = this.#d.swapTier?.(data, j.disk, false);
++				hop.memtier = (tier as { stats?: unknown } | undefined)?.stats;
+ 				vm = await createKernelOn(this.#d.platform, {
+ 					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
+-					disks: [data], onOutput: () => {}, log,
++					disks: tier ? [data, tier] : [data], onOutput: () => {}, log,
+ 				}) as KernelInstance;
+ 				hop.bootMs = Date.now() - tb;
+ 				stage("booted");
+@@ -412,9 +416,11 @@
+ 					for (const r of sql.exec("SELECT d FROM jobsnap WHERE slot = ? ORDER BY i", slot)) yield new Uint8Array(r.d as ArrayBuffer);
+ 				})());
+ 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse", disk: j.disk });
++				const tier = this.#d.swapTier?.(data, j.disk, true);
++				hop.memtier = (tier as { stats?: unknown } | undefined)?.stats;
+ 				vm = await createKernelOn(this.#d.platform, {
+ 					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
+-					disks: [data], onOutput: () => {}, log,
++					disks: tier ? [data, tier] : [data], onOutput: () => {}, log,
+ 				}) as KernelInstance;
+ 				hop.restoreMs = Date.now() - tb;
+ 				stage("restored");
+diff --color -ruN -x node_modules -x .env -x .cloudflare -x .wrangler -x .dev.vars -x kernel-out -x *.wasm memtier-base/cf-worker/src/lz4.ts memtier/cf-worker/src/lz4.ts
+--- memtier-base/cf-worker/src/lz4.ts	1969-12-31 19:00:00
++++ memtier/cf-worker/src/lz4.ts	2026-11-29 14:19:52
+@@ -0,0 +1,69 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// LZ4 block format (no frame), for 4 KiB pages: greedy compressor with a 4096-entry hash table, and a decompressor.
++const HBITS = 12, MINMATCH = 4, LAST_LITERALS = 5, MFLIMIT = 12;
++const table = new Int32Array(1 << HBITS);
++let out = new Uint8Array(4096 + 4096 / 255 + 32);
++
++const hash = (u: number) => (Math.imul(u, 2654435761) >>> (32 - HBITS));
++const rd32 = (s: Uint8Array, i: number) => s[i]! | (s[i + 1]! << 8) | (s[i + 2]! << 16) | (s[i + 3]! << 24);
++
++/** Compress src; returns a fresh Uint8Array (the compressed block). */
++export function lz4Compress(src: Uint8Array): Uint8Array {
++	const n = src.length;
++	if (out.length < n + (n / 255 | 0) + 32) out = new Uint8Array(n + (n / 255 | 0) + 32);
++	table.fill(-1);
++	let ip = 0, anchor = 0, op = 0;
++	const mflimit = n - MFLIMIT, matchlimit = n - LAST_LITERALS;
++	if (n >= MFLIMIT + 1) {
++		while (ip < mflimit) {
++			const seq = rd32(src, ip);
++			const h = hash(seq);
++			const ref = table[h]!;
++			table[h] = ip;
++			if (ref < 0 || ip - ref > 65535 || rd32(src, ref) !== seq) { ip += 1 + ((ip - anchor) >> 5); continue; }
++			// extend backwards
++			let s = ip, r = ref;
++			while (s > anchor && r > 0 && src[s - 1] === src[r - 1]) { s--; r--; }
++			// extend forwards
++			let e = ip + MINMATCH, re = ref + MINMATCH;
++			while (e < matchlimit && src[e] === src[re]) { e++; re++; }
++			const lit = s - anchor, ml = e - s - MINMATCH;
++			const tok = op++;
++			out[tok] = ((lit >= 15 ? 15 : lit) << 4) | (ml >= 15 ? 15 : ml);
++			if (lit >= 15) { let l = lit - 15; while (l >= 255) { out[op++] = 255; l -= 255; } out[op++] = l; }
++			if (lit < 32) for (let k = anchor; k < s; k++) out[op++] = src[k]!; else { out.set(src.subarray(anchor, s), op); op += lit; }
++			const off = s - r;
++			out[op++] = off & 255; out[op++] = off >> 8;
++			if (ml >= 15) { let l = ml - 15; while (l >= 255) { out[op++] = 255; l -= 255; } out[op++] = l; }
++			ip = e; anchor = e;
++			if (ip - 2 >= 0 && ip - 2 < mflimit) table[hash(rd32(src, ip - 2))] = ip - 2;
++		}
++	}
++	const lit = n - anchor;
++	out[op++] = (lit >= 15 ? 15 : lit) << 4;
++	if (lit >= 15) { let l = lit - 15; while (l >= 255) { out[op++] = 255; l -= 255; } out[op++] = l; }
++	out.set(src.subarray(anchor, n), op); op += lit;
++	return out.slice(0, op);
++}
++
++/** Decompress block src into dst (exactly dst.length bytes); throws on a malformed block. */
++export function lz4Decompress(src: Uint8Array, dst: Uint8Array): void {
++	let ip = 0, op = 0;
++	const n = src.length;
++	while (ip < n) {
++		const tok = src[ip++]!;
++		let lit = tok >> 4;
++		if (lit === 15) { let b; do { b = src[ip++]!; lit += b; } while (b === 255); }
++		if (lit < 32) for (let k = 0; k < lit; k++) dst[op++] = src[ip++]!; else { dst.set(src.subarray(ip, ip + lit), op); ip += lit; op += lit; }
++		if (ip >= n) break;
++		const off = src[ip]! | (src[ip + 1]! << 8); ip += 2;
++		let ml = (tok & 15) + MINMATCH;
++		if ((tok & 15) === 15) { let b; do { b = src[ip++]!; ml += b; } while (b === 255); }
++		let m = op - off;
++		if (off === 0 || m < 0) throw new Error("lz4: bad offset");
++		if (off >= ml && ml >= 32) { dst.copyWithin(op, m, m + ml); op += ml; }
++		else for (const end = op + ml; op < end;) dst[op++] = dst[m++]!;
++	}
++	if (op !== dst.length) throw new Error(`lz4: ${op} bytes, want ${dst.length}`);
++}
+diff --color -ruN -x node_modules -x .env -x .cloudflare -x .wrangler -x .dev.vars -x kernel-out -x *.wasm memtier-base/cf-worker/src/memtier.ts memtier/cf-worker/src/memtier.ts
+--- memtier-base/cf-worker/src/memtier.ts	1969-12-31 19:00:00
++++ memtier/cf-worker/src/memtier.ts	2026-11-29 14:33:02
+@@ -0,0 +1,329 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// memtier: a host-RAM swap tier (/dev/wdc), local experiment (memtier agent, 2026-11-29).
++//
++// The guest swaps to a dedicated kwblk disk. Its hot pages live in JS memory (1 MiB slabs outside
++// wasm memory, LRU over 4 KiB slots, optionally LZ4-compressed); a swap-in of a hot page is a
++// synchronous copy inside the block submit (no promise, no IRQ round trip, no iowait). Cold pages
++// (LRU victims) are written to a region of the data disk past the end of its ext4 (CowDisk offsets
++// >= `base`), so they reach the store as ordinary data-disk blocks: log segments, the undo journal,
++// the generation and the snapshot seal all apply unchanged. At a checkpoint (the data disk's
++// snapshotSeal) every dirty hot page is written down first, so the snapshot plus the data disk is
++// the whole swap content; a restored tier starts empty and reads through to the store.
++//
++// Page states: ZERO (never written in this boot, discarded, or written as zeros), RAM (in a slot),
++// STORE (only in the data disk region). A RAM page is dirty unless the store has its content.
++import type { BlockDevice, CowDisk, DiskSnapshotState, MaybePromise } from "../../js/core/block.ts";
++import { lz4Compress, lz4Decompress } from "./lz4.ts";
++
++const PAGE = 4096, SLAB = 1 << 20, PER_SLAB = SLAB / PAGE;
++const ZERO = 0, RAM = 1, STORE = 2;
++const F_FLUSH = 2, F_DISCARD = 4, F_WRITE_ZEROES = 8;
++
++export interface MemTierOptions {
++	/** Swap device size (bytes). */
++	size: number;
++	/** Hot-tier budget (bytes of page data held in JS, compressed or not). */
++	budget: number;
++	/** The data disk and the byte offset of the swap region in it. */
++	data: CowDisk;
++	base: number;
++	/** Bytes the data disk holds in JS memory now (index.ts gate's measure), and the most before evictions wait for a flush. */
++	held: () => number;
++	limit: number;
++	/** Other host-side bytes of this VM (data-disk cache, store buffers, golden cache), for peakHostBytes. */
++	other?: () => number;
++	/** "lz4": compress hot pages (variable-size, one Uint8Array per page); "none": raw slots in slabs. */
++	comp?: "none" | "lz4";
++	/** Restored from a snapshot: every page may be in the store. Fresh boot: the region is garbage, discard it. */
++	restored?: boolean;
++	log?: (m: string) => void;
++}
++
++export interface MemTierStats {
++	writes: number; reads: number; pagesOut: number; pagesIn: number; hitsRam: number; hitsZero: number; missStore: number;
++	zeroPagesWritten: number; evictions: number; evictWrites: number; evictAsync: number; discards: number; discardedPages: number;
++	sealPages: number; sealZeroes: number; regionDiscarded: number; ramPages: number; ramBytes: number; peakRamBytes: number; peakHostBytes: number; peakHostTierBytes: number;
++	compIn: number; compOut: number; compMs: number; decompMs: number; storeReadMs: number; storeReadsAsync: number;
++}
++
++export class MemTier implements BlockDevice {
++	readonly size: number;
++	readonly flags = F_FLUSH | F_DISCARD | F_WRITE_ZEROES;
++	readonly blockSize = 4096;
++	readonly persistent = false;
++	#np: number; #budget: number; #data: CowDisk; #base: number; #held: () => number; #limit: number; #other: () => number; #comp: boolean;
++	#state: Uint8Array; #slotOf: Int32Array;
++	// Raw mode: slots in slabs, an LRU list over slots. Compressed mode: one buffer per page (Map), LRU = Map order.
++	#slabs: Uint8Array[] = []; #maxSlots: number; #free: number[] = []; #nslots = 0;
++	#prev: Int32Array; #next: Int32Array; #pageOfSlot: Int32Array; #dirtySlot: Uint8Array; #head = -1; #tail = -1;
++	#cmap = new Map<number, { b: Uint8Array; dirty: boolean }>(); #cbytes = 0;
++	/** Pages whose store copy must become zeros at the next seal (written as zeros or discarded while the store had them). */
++	#zeroPending = new Set<number>();
++	/** Pages that may have a store copy (written down at some point in this boot, or restored). */
++	#maybeStored: Uint8Array;
++	#log: (m: string) => void;
++	stats: MemTierStats = { writes: 0, reads: 0, pagesOut: 0, pagesIn: 0, hitsRam: 0, hitsZero: 0, missStore: 0, zeroPagesWritten: 0, evictions: 0, evictWrites: 0, evictAsync: 0, discards: 0, discardedPages: 0, sealPages: 0, sealZeroes: 0, regionDiscarded: 0, ramPages: 0, ramBytes: 0, peakRamBytes: 0, peakHostBytes: 0, peakHostTierBytes: 0, compIn: 0, compOut: 0, compMs: 0, decompMs: 0, storeReadMs: 0, storeReadsAsync: 0 };
++
++	constructor(o: MemTierOptions) {
++		this.size = o.size; this.#np = o.size / PAGE; this.#budget = Math.max(0, o.budget); this.#data = o.data; this.#base = o.base; this.#held = o.held; this.#limit = o.limit; this.#other = o.other ?? (() => 0);
++		this.#comp = o.comp === "lz4"; this.#log = o.log ?? (() => {});
++		this.#state = new Uint8Array(this.#np); this.#slotOf = new Int32Array(this.#np).fill(-1);
++		this.#maybeStored = new Uint8Array(this.#np);
++		this.#maxSlots = Math.floor(this.#budget / PAGE);
++		const n = this.#comp ? 0 : this.#maxSlots;
++		this.#prev = new Int32Array(n); this.#next = new Int32Array(n); this.#pageOfSlot = new Int32Array(n); this.#dirtySlot = new Uint8Array(n);
++		if (o.restored) { this.#state.fill(STORE); this.#maybeStored.fill(1); }
++		else this.#discardRegion();
++	}
++
++	/** Fresh boot: blocks a previous boot left in the region are garbage; zero them in the store (dead log space, compacted later). */
++	#discardRegion(): void {
++		const b0 = this.#base / PAGE, b1 = b0 + this.#np;
++		const stored: number[] = [];
++		for (const b of this.#data.stored) if (b >= b0 && b < b1) stored.push(b);
++		for (const b of this.#data.mem.keys()) if (b >= b0 && b < b1 && !this.#data.stored.has(b)) stored.push(b);
++		for (const b of stored) void this.#data.writeZeroes(b * PAGE, PAGE);
++		this.stats.regionDiscarded = stored.length;
++	}
++
++	// --- slots (raw mode) ---
++	#unlink(s: number): void {
++		const p = this.#prev[s]!, n = this.#next[s]!;
++		if (p >= 0) this.#next[p] = n; else this.#head = n;
++		if (n >= 0) this.#prev[n] = p; else this.#tail = p;
++	}
++	#pushFront(s: number): void {
++		this.#prev[s] = -1; this.#next[s] = this.#head;
++		if (this.#head >= 0) this.#prev[this.#head] = s; else this.#tail = s;
++		this.#head = s;
++	}
++	#slotView(s: number): Uint8Array { const sl = this.#slabs[(s / PER_SLAB) | 0]!; const o = (s % PER_SLAB) * PAGE; return sl.subarray(o, o + PAGE); }
++	#allocSlot(pending: Promise<unknown>[]): number {
++		if (this.#free.length) return this.#free.pop()!;
++		if (this.#nslots < this.#maxSlots) {
++			const s = this.#nslots++;
++			if (s % PER_SLAB === 0) this.#slabs.push(new Uint8Array(Math.min(SLAB, (this.#maxSlots - s) * PAGE)));
++			return s;
++		}
++		// Evict the LRU slot.
++		const v = this.#tail;
++		this.#evictSlot(v, pending);
++		return v;
++	}
++	#evictSlot(v: number, pending: Promise<unknown>[]): void {
++		const q = this.#pageOfSlot[v]!;
++		this.#unlink(v);
++		this.stats.evictions++;
++		if (this.#dirtySlot[v]) this.#writeDown(q, this.#slotView(v).slice(), pending);
++		this.#state[q] = STORE; this.#slotOf[q] = -1;
++		this.stats.ramPages--;
++	}
++	#writeDown(q: number, buf: Uint8Array, pending: Promise<unknown>[] | null): void {
++		this.stats.evictWrites++;
++		this.#maybeStored[q] = 1;
++		this.#zeroPending.delete(q);
++		// Straight into the data disk's memory (CowDisk's own write: a full block is a synchronous copy), so a
++		// read of q right after finds it there. Per-page writes through the host's dirty gate made every waiting
++		// write issue its own flush (16,824 rows for 300 MiB of evictions, with tiny log segments).
++		const r = (Object.getPrototypeOf(this.#data) as CowDisk).write.call(this.#data, this.#base + q * PAGE, [buf]);
++		if (r instanceof Promise) { if (!pending) throw new Error("memtier: seal write went async"); pending.push(r); }
++		if (pending) this.#gate(pending);
++	}
++	#flushP: Promise<unknown> | null = null;
++	/** The disk's share of JS memory past the limit: one flush (shared by every write that finds it so), which they wait for. */
++	#gate(pending: Promise<unknown>[]): void {
++		if (this.#held() < this.#limit) return;
++		if (!this.#flushP) {
++			this.stats.evictAsync++;
++			const p = Promise.resolve(this.#data.flush());
++			this.#flushP = p;
++			const clear = () => { if (this.#flushP === p) this.#flushP = null; };
++			p.then(clear, clear);
++		}
++		pending.push(this.#flushP);
++	}
++
++	// --- compressed mode ---
++	#cput(p: number, src: Uint8Array, pending: Promise<unknown>[]): void {
++		const t = performance.now();
++		const c = lz4Compress(src);
++		this.stats.compMs += performance.now() - t;
++		const b = c.length < PAGE - 64 ? c : src.slice(); // incompressible: keep raw (length PAGE marks raw)
++		this.stats.compIn += PAGE; this.stats.compOut += b.length;
++		const old = this.#cmap.get(p);
++		if (old) { this.#cbytes -= old.b.length; this.#cmap.delete(p); } else this.stats.ramPages++;
++		this.#cmap.set(p, { b, dirty: true });
++		this.#cbytes += b.length;
++		this.#state[p] = RAM;
++		while (this.#cbytes > this.#budget && this.#cmap.size) {
++			const [q, e] = this.#cmap.entries().next().value as [number, { b: Uint8Array; dirty: boolean }];
++			this.#cmap.delete(q); this.#cbytes -= e.b.length; this.stats.evictions++; this.stats.ramPages--;
++			if (e.dirty) this.#writeDown(q, this.#cplain(e.b), pending);
++			this.#state[q] = STORE;
++		}
++	}
++	#cplain(b: Uint8Array): Uint8Array {
++		if (b.length === PAGE) return b;
++		const t = performance.now();
++		const out = new Uint8Array(PAGE);
++		lz4Decompress(b, out);
++		this.stats.decompMs += performance.now() - t;
++		return out;
++	}
++
++	#isZero(v: Uint8Array, o: number): boolean {
++		// v.subarray(o, o + PAGE); kernel pages are 8-byte aligned in wasm memory.
++		const a = v.byteOffset + o;
++		if ((a & 7) === 0) {
++			const w = new Float64Array(v.buffer, a, PAGE / 8);
++			for (let i = 0; i < w.length; i++) if (w[i] !== 0 || Object.is(w[i], -0)) return false;
++			return true;
++		}
++		for (let i = o; i < o + PAGE; i++) if (v[i]) return false;
++		return true;
++	}
++
++	#account(): void {
++		const b = this.#comp ? this.#cbytes : this.stats.ramPages * PAGE;
++		this.stats.ramBytes = b;
++		if (b > this.stats.peakRamBytes) this.stats.peakRamBytes = b;
++		// Tier bytes (slab capacity allocated, or compressed bytes) + the rest of the VM's host-side buffers, sampled together.
++		const cap = this.#comp ? this.#cbytes : this.#slabs.reduce((a, x) => a + x.length, 0);
++		const h = cap + this.#other();
++		if (h > this.stats.peakHostBytes) { this.stats.peakHostBytes = h; this.stats.peakHostTierBytes = cap; }
++	}
++
++	#writePage(p: number, v: Uint8Array, o: number, pending: Promise<unknown>[]): void {
++		this.stats.pagesOut++;
++		if (this.#isZero(v, o)) {
++			this.stats.zeroPagesWritten++;
++			this.#drop(p);
++			return;
++		}
++		const src = v.subarray(o, o + PAGE);
++		if (this.#maxSlots === 0 && !this.#comp) { // no hot tier: straight to the store
++			this.#writeDown(p, src.slice(), pending);
++			this.#state[p] = STORE;
++			return;
++		}
++		if (this.#comp) { this.#cput(p, src, pending); return; }
++		let s = this.#state[p] === RAM ? this.#slotOf[p]! : -1;
++		if (s >= 0) this.#unlink(s);
++		else {
++			s = this.#allocSlot(pending);
++			this.#slotOf[p] = s; this.#pageOfSlot[s] = p; this.#state[p] = RAM; this.stats.ramPages++;
++		}
++		this.#slotView(s).set(src);
++		this.#dirtySlot[s] = 1;
++		this.#pushFront(s);
++	}
++
++	/** Page p becomes zeros (written as zeros, or discarded). */
++	#drop(p: number): void {
++		const st = this.#state[p];
++		if (st === RAM) {
++			if (this.#comp) { const e = this.#cmap.get(p)!; this.#cbytes -= e.b.length; this.#cmap.delete(p); }
++			else { const s = this.#slotOf[p]!; this.#unlink(s); this.#free.push(s); this.#slotOf[p] = -1; }
++			this.stats.ramPages--;
++		}
++		this.#state[p] = ZERO;
++		if (this.#maybeStored[p]) this.#zeroPending.add(p);
++	}
++
++	write(off: number, views: Uint8Array[]): MaybePromise<unknown> {
++		this.stats.writes++;
++		const pending: Promise<unknown>[] = [];
++		let p = off / PAGE;
++		for (const v of views) {
++			if (v.length % PAGE) throw new Error(`memtier: write segment of ${v.length} bytes`);
++			for (let o = 0; o < v.length; o += PAGE) this.#writePage(p++, v, o, pending);
++		}
++		this.#account();
++		if (pending.length) return Promise.all(pending);
++	}
++
++	read(off: number, views: Uint8Array[]): MaybePromise<void> {
++		this.stats.reads++;
++		let p = off / PAGE;
++		// Runs of STORE pages are read from the data disk in one call each.
++		const store: Array<{ p: number; v: Uint8Array[] }> = [];
++		for (const v of views) {
++			if (v.length % PAGE) throw new Error(`memtier: read segment of ${v.length} bytes`);
++			for (let o = 0; o < v.length; o += PAGE, p++) {
++				this.stats.pagesIn++;
++				const st = this.#state[p];
++				const dst = v.subarray(o, o + PAGE);
++				if (st === RAM) {
++					this.stats.hitsRam++;
++					if (this.#comp) {
++						const e = this.#cmap.get(p)!;
++						this.#cmap.delete(p); this.#cmap.set(p, e); // MRU
++						if (e.b.length === PAGE) dst.set(e.b);
++						else { const t = performance.now(); lz4Decompress(e.b, dst); this.stats.decompMs += performance.now() - t; }
++					} else {
++						const s = this.#slotOf[p]!;
++						dst.set(this.#slotView(s));
++						this.#unlink(s); this.#pushFront(s);
++					}
++				} else if (st === ZERO) { this.stats.hitsZero++; dst.fill(0); }
++				else {
++					this.stats.missStore++;
++					const last = store.at(-1);
++					if (last && last.p + last.v.length === p) last.v.push(dst); else store.push({ p, v: [dst] });
++				}
++			}
++		}
++		if (!store.length) return;
++		const t = performance.now();
++		const rs: Promise<void>[] = [];
++		for (const r of store) {
++			const x = this.#data.read(this.#base + r.p * PAGE, r.v);
++			if (x instanceof Promise) rs.push(x);
++		}
++		if (!rs.length) { this.stats.storeReadMs += performance.now() - t; return; }
++		this.stats.storeReadsAsync++;
++		return Promise.all(rs).then(() => { this.stats.storeReadMs += performance.now() - t; });
++	}
++
++	discard(off: number, len: number): MaybePromise<unknown> {
++		this.stats.discards++;
++		const p0 = Math.ceil(off / PAGE), p1 = Math.floor((off + len) / PAGE);
++		for (let p = p0; p < p1; p++) { if (this.#state[p] !== ZERO) this.stats.discardedPages++; this.#drop(p); }
++		this.#account();
++		return undefined;
++	}
++	writeZeroes(off: number, len: number): MaybePromise<unknown> { return this.discard(off, len); }
++	flush(): MaybePromise<unknown> { return; }
++
++	/**
++	 * Before the data disk's seal (synchronous, kernel parked): every dirty hot page and every pending zero
++	 * goes into the data disk (its ungated write: the seal takes them in the same save). Pages stay hot and clean.
++	 */
++	sealDown(): void {
++		let n = 0;
++		if (this.#comp) {
++			for (const [q, e] of this.#cmap) if (e.dirty) { this.#writeDown(q, this.#cplain(e.b).slice(), null); e.dirty = false; n++; }
++		} else {
++			for (let s = this.#head; s >= 0; s = this.#next[s]!) if (this.#dirtySlot[s]) { this.#writeDown(this.#pageOfSlot[s]!, this.#slotView(s).slice(), null); this.#dirtySlot[s] = 0; n++; }
++		}
++		this.stats.evictWrites -= n; this.stats.sealPages += n;
++		for (const q of this.#zeroPending) void this.#data.writeZeroes(this.#base + q * PAGE, PAGE);
++		this.stats.sealZeroes += this.#zeroPending.size;
++		this.#zeroPending.clear();
++	}
++
++	/** Its content is the data disk's region plus what sealDown writes there: nothing of its own to check. */
++	snapshotState(): DiskSnapshotState { return { name: "memtier", identity: `memtier ${this.size} @${this.#base}`, gen: 0 }; }
++	snapshotSeal(): { state: DiskSnapshotState; done: Promise<void> } { return { state: this.snapshotState(), done: Promise.resolve() }; }
++	free(): void { this.#slabs = []; this.#cmap.clear(); }
++}
++
++/** Attach a tier to a data disk: the swap region starts at the next MiB past the disk, and the data disk's seal writes the tier down first. */
++export function attachMemTier(data: CowDisk, o: Omit<MemTierOptions, "data" | "base" | "held" | "limit"> & { held?: () => number; limit?: number }): MemTier {
++	const base = Math.ceil(data.size / (1 << 20)) * (1 << 20);
++	const t = new MemTier({ ...o, data, base, held: o.held ?? (() => data.mem.size * PAGE), limit: o.limit ?? (4 << 20) });
++	const seal = data.snapshotSeal.bind(data);
++	data.snapshotSeal = () => { t.sealDown(); return seal(); };
++	return t;
++}
+diff --color -ruN -x node_modules -x .env -x .cloudflare -x .wrangler -x .dev.vars -x kernel-out -x *.wasm memtier-base/cf-worker/src/store.ts memtier/cf-worker/src/store.ts
+--- memtier-base/cf-worker/src/store.ts	2026-11-29 14:08:54
++++ memtier/cf-worker/src/store.ts	2026-11-29 14:20:27
+@@ -567,11 +567,25 @@
+ 	zswapComp: "lz4" | "lzo" | "deflate" | "zstd" | "lz4hc" | "842";
+ 	/** The data disk's size: the kernel bundle's template (4 GiB); other sizes need another template. */
+ 	diskGiB: number;
++	/**
++	 * memtier (memtier.ts): where swap lives. "file": the swapfile on /data (swapMiB). "host": a swap disk
++	 * /dev/wdc of swapMiB (1 GiB if 0) whose hot pages stay in host JS memory (tierMiB), cold ones in the
++	 * data disk's store; tierComp compresses the hot pages (lz4) in JS.
++	 */
++	swapDev: "file" | "host";
++	tierMiB: number;
++	tierComp: "none" | "lz4";
++	/** Guest knobs: vm.page-cluster, vm.swappiness, vm.min_free_kbytes (-1/0 = leave), and extra shell run as root first. */
++	pageCluster: number;
++	swappiness: number;
++	minFreeKb: number;
++	extra: string;
+ }
+ 
+ export const DISK_DEFAULTS: DiskConfig = {
+ 	layout: DEFAULT_LAYOUT, dirtyBytes: 4 << 20, saveBytes: 2 << 20, rowCacheBytes: 4 << 20, goldenCacheBytes: 12 << 20, compactMiB: 64,
+ 	overlay: true, goldenKiB: 0, prefetchMiB: 0, memoryMiB: 96, swapMiB: 1024, zswap: true, zswapPct: 20, zswapComp: "lz4", diskGiB: 4,
++	swapDev: "file", tierMiB: 64, tierComp: "none", pageCluster: -1, swappiness: -1, minFreeKb: 0, extra: "",
+ };
+ 
+ /** A config from defaults, then `base` (the VM Worker's env DISK_CONFIG), then `over` (the request), clamped. */
+@@ -595,15 +609,24 @@
+ 		zswapPct: num(o.zswapPct, 1, 50, D.zswapPct),
+ 		zswapComp: (["lz4", "lzo", "deflate", "zstd", "lz4hc", "842"] as const).includes(o.zswapComp as never) ? o.zswapComp : D.zswapComp,
+ 		diskGiB: 4,
++		swapDev: o.swapDev === "host" ? "host" : "file",
++		tierMiB: num(o.tierMiB, 0, 192, D.tierMiB),
++		tierComp: o.tierComp === "lz4" ? "lz4" : "none",
++		pageCluster: num(o.pageCluster, -1, 8, D.pageCluster),
++		swappiness: num(o.swappiness, -1, 200, D.swappiness),
++		minFreeKb: num(o.minFreeKb, 0, 16384, D.minFreeKb),
++		extra: typeof o.extra === "string" && o.extra.length <= 4000 && !o.extra.includes("'") ? o.extra : "",
+ 	};
+ }
+ 
+ /** The guest commands for a config's swap and zswap (before the job; idempotent). */
+ export function guestPrelude(c: DiskConfig): string {
+ 	const z = `echo ${c.zswap ? 1 : 0} > /sys/module/zswap/parameters/enabled; echo ${c.zswapPct} > /sys/module/zswap/parameters/max_pool_percent; echo ${c.zswapComp} > /sys/module/zswap/parameters/compressor 2>/dev/null`;
+-	if (!c.swapMiB) return `sudo sh -c '${z}'; `;
++	const k = [c.extra, c.pageCluster >= 0 ? `echo ${c.pageCluster} > /proc/sys/vm/page-cluster` : "", c.swappiness >= 0 ? `echo ${c.swappiness} > /proc/sys/vm/swappiness` : "", c.minFreeKb > 0 ? `echo ${c.minFreeKb} > /proc/sys/vm/min_free_kbytes` : ""].filter(Boolean).map((x) => x + "; ").join("");
++	if (c.swapDev === "host") return `sudo sh -c '${k}mkswap /dev/wdc >/dev/null && swapon -d -p 10 /dev/wdc; ${z}'; `;
++	if (!c.swapMiB) return `sudo sh -c '${k}${z}'; `;
+ 	const f = `/data/cfgswap-${c.swapMiB}`;
+-	return `sudo sh -c 'test -f ${f} || { fallocate -l ${c.swapMiB}M ${f} && chmod 600 ${f} && mkswap ${f} >/dev/null; }; swapon ${f} 2>/dev/null; ${z}'; `;
++	return `sudo sh -c '${k}test -f ${f} || { fallocate -l ${c.swapMiB}M ${f} && chmod 600 ${f} && mkswap ${f} >/dev/null; }; swapon ${f} 2>/dev/null; ${z}'; `;
+ }
+ 
+ export interface SqlStoreOptions {
+diff --color -ruN -x node_modules -x .env -x .cloudflare -x .wrangler -x .dev.vars -x kernel-out -x *.wasm memtier-base/test/memtier.test.mts memtier/test/memtier.test.mts
+--- memtier-base/test/memtier.test.mts	1969-12-31 19:00:00
++++ memtier/test/memtier.test.mts	2026-11-29 14:31:02
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: MIT
++import { lz4Compress, lz4Decompress } from "../cf-worker/src/lz4.ts";
++import { MemTier, attachMemTier } from "../cf-worker/src/memtier.ts";
++import { CowDisk, ZeroBase } from "../js/core/block.ts";
++import assert from "node:assert";
++let x = 12345; const r = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; return (x >>>= 0); };
++// lz4 round trips
++for (let t = 0; t < 3000; t++) {
++  const a = new Uint8Array(4096); const kind = t % 4;
++  for (let i = 0; i < 4096; i++) a[i] = kind === 0 ? r() & 255 : kind === 1 ? (i % 37) : kind === 2 ? (r() % 4 === 0 ? r() & 255 : 0) : ((i >> 6) & 3);
++  const c = lz4Compress(a); const b = new Uint8Array(4096); lz4Decompress(c, b); assert.deepStrictEqual(b, a);
++}
++{ const a = new Uint8Array(4096); for (let i=0;i<4096;i++) a[i]=r()&255; const t0=performance.now(); for (let i=0;i<5000;i++) lz4Compress(a); console.log("lz4 random 4K us/page", ((performance.now()-t0)/5000*1000).toFixed(1)); }
++{ const a = new Uint8Array(4096); for (let i=0;i<4096;i++) a[i]=(r()%4===0? r()&255:0); const c=lz4Compress(a); const b=new Uint8Array(4096); const t0=performance.now(); for (let i=0;i<5000;i++) lz4Compress(a); const t1=performance.now(); for (let i=0;i<5000;i++) lz4Decompress(c,b); console.log("lz4 sparse 4K comp us", ((t1-t0)/5).toFixed(1), "decomp us", ((performance.now()-t1)/5).toFixed(1), "ratio", (4096/c.length).toFixed(2)); }
++// memtier model check against a reference map, both modes, with a gate that defers writes
++for (const comp of ["none", "lz4"] as const) for (const budgetPages of [0, 8, 64]) {
++  const data = new CowDisk(new ZeroBase(64 << 20));
++  const gate: Array<() => void> = [];
++  const gw = (off: number, v: Uint8Array[]) => { const copy = v.map((y) => y.slice()); if (r() % 3) return data.write(off, v); return new Promise<void>((res) => gate.push(() => { void data.write(off, copy); res(); })); };
++  const t = attachMemTier(data, { size: 1 << 20 /*256 pages*/, budget: budgetPages * 4096, comp, limit: 16 * 4096 });
++  const ref = new Map<number, Uint8Array>();
++  const mem = new Uint8Array(16 * 4096);
++  for (let step = 0; step < 4000; step++) {
++    const op = r() % 10, p = r() % 256, n = 1 + (r() % 4); if (p + n > 256) continue;
++    if (op < 5) {
++      for (let k = 0; k < n; k++) { const v = mem.subarray(k * 4096, (k + 1) * 4096); const z = r() % 5 === 0; for (let i = 0; i < 4096; i += 64) v.fill(z ? 0 : (r() & 7), i, i + 64); ref.set(p + k, v.slice()); }
++      const w = t.write(p * 4096, [mem.subarray(0, n * 4096)]); if (w instanceof Promise) { while (gate.length) gate.shift()!(); await w; }
++    } else if (op < 9) {
++      const v = mem.subarray(0, n * 4096); const q = t.read(p * 4096, [v]); if (q instanceof Promise) await q;
++      for (let k = 0; k < n; k++) assert.deepStrictEqual(v.subarray(k * 4096, (k + 1) * 4096), ref.get(p + k) ?? new Uint8Array(4096), `${comp} b${budgetPages} step ${step} page ${p + k}`);
++    } else { t.discard(p * 4096, n * 4096); for (let k = 0; k < n; k++) ref.delete(p + k); }
++    // occasionally: seal, then "restore" a new tier over the same data disk and check every page
++    if (step % 997 === 996) {
++      while (gate.length) gate.shift()!(); await new Promise((res) => setTimeout(res, 0));
++      data.snapshotSeal = CowDisk.prototype.snapshotSeal; // in-memory disk: just sealDown
++      t.sealDown();
++      const t2 = new MemTier({ size: 1 << 20, budget: budgetPages * 4096, data, base: 64 << 20, comp, restored: true, held: () => 0, limit: 1 << 30 });
++      for (let pp = 0; pp < 256; pp++) { const v = new Uint8Array(4096); const q = t2.read(pp * 4096, [v]); if (q instanceof Promise) await q; assert.deepStrictEqual(v, ref.get(pp) ?? new Uint8Array(4096), `restore ${comp} b${budgetPages} page ${pp}`); }
++    }
++  }
++  console.log("model ok", comp, budgetPages, JSON.stringify({ hitsRam: t.stats.hitsRam, miss: t.stats.missStore, ev: t.stats.evictions, async: t.stats.evictAsync, ratio: t.stats.compOut ? (t.stats.compIn / t.stats.compOut).toFixed(2) : null }));
++}

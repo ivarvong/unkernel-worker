@@ -1,0 +1,381 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T02:21:00.065Z",
+  "port": 8792,
+  "portNote": "8790 was already bound by sand-host (uid 999) on this box; hillclimb used 127.0.0.1:8792.",
+  "suite": {
+    "hello_gcc": {
+      "guestP50Ms": 1126,
+      "nativeP50Ms": 25.855,
+      "slowdown": 43.6,
+      "bootP50Ms": 131,
+      "elapsedP50Ms": 1384
+    },
+    "multifile_gcc": {
+      "guestP50Ms": 8784,
+      "nativeP50Ms": 152.946,
+      "slowdown": 57.4,
+      "bootP50Ms": 201,
+      "elapsedP50Ms": 9002
+    },
+    "targz": {
+      "guestP50Ms": 4704,
+      "nativeP50Ms": 138.184,
+      "slowdown": 34,
+      "bootP50Ms": 134,
+      "elapsedP50Ms": 4859
+    },
+    "shell_awk_sed": {
+      "guestP50Ms": 11218,
+      "nativeP50Ms": 23.079,
+      "slowdown": 486.1,
+      "bootP50Ms": 206,
+      "elapsedP50Ms": 11443
+    },
+    "shell_gawk_sed": {
+      "guestP50Ms": 10239,
+      "nativeP50Ms": 23.079,
+      "slowdown": 443.7,
+      "bootP50Ms": 128,
+      "elapsedP50Ms": 10369
+    },
+    "jq_ident_1kb": {
+      "guestP50Ms": 302,
+      "nativeP50Ms": 3.976,
+      "slowdown": 76,
+      "bootP50Ms": 90,
+      "elapsedP50Ms": 438
+    },
+    "jq_filter_1kb": {
+      "guestP50Ms": 274,
+      "nativeP50Ms": 3.589,
+      "slowdown": 76.3,
+      "bootP50Ms": 75,
+      "elapsedP50Ms": 372
+    },
+    "jq_ident_100kb": {
+      "guestP50Ms": 656,
+      "nativeP50Ms": 8.569,
+      "slowdown": 76.6,
+      "bootP50Ms": 73,
+      "elapsedP50Ms": 760
+    },
+    "jq_filter_100kb": {
+      "guestP50Ms": 538,
+      "nativeP50Ms": 6.619,
+      "slowdown": 81.3,
+      "bootP50Ms": 63,
+      "elapsedP50Ms": 638
+    },
+    "jq_ident_1mb": {
+      "guestP50Ms": 3285,
+      "nativeP50Ms": 53.115,
+      "slowdown": 61.8,
+      "bootP50Ms": 71,
+      "elapsedP50Ms": 3381
+    },
+    "jq_filter_1mb": {
+      "guestP50Ms": 2626,
+      "nativeP50Ms": 43.307,
+      "slowdown": 60.6,
+      "bootP50Ms": 88,
+      "elapsedP50Ms": 2740
+    }
+  },
+  "nativeHost": "Linux grok-bot-vm-15404602 6.12.113+ #1 SMP PREEMPT_DYNAMIC Mon Nov 23 16:05:51 UTC 2026 x86_64 GNU/Linux",
+  "nativeTools": {
+    "gcc": "/usr/bin/gcc",
+    "tcc": null,
+    "jq": "/usr/bin/jq",
+    "awk": "/usr/bin/awk",
+    "gawk": null,
+    "sed": "/usr/bin/sed",
+    "tar": "/usr/bin/tar",
+    "gzip": "/usr/bin/gzip",
+    "busybox": null
+  },
+  "kprof": {
+    "samples": 14375,
+    "cmdMs": 8979,
+    "inclusiveClass": {
+      "cc1": {
+        "samples": 12741,
+        "pct": 88.63
+      },
+      "anon": {
+        "samples": 9599,
+        "pct": 66.78
+      },
+      "libc_or_alloc": {
+        "samples": 4719,
+        "pct": 32.83
+      },
+      "other": {
+        "samples": 4528,
+        "pct": 31.5
+      },
+      "linker_or_as": {
+        "samples": 1307,
+        "pct": 9.09
+      },
+      "shell": {
+        "samples": 466,
+        "pct": 3.24
+      },
+      "syscall_or_kernel": {
+        "samples": 66,
+        "pct": 0.46
+      },
+      "posix_io": {
+        "samples": 6,
+        "pct": 0.04
+      }
+    },
+    "topInclusive": [
+      {
+        "name": "cc1",
+        "samples": 12741,
+        "pct": 88.63
+      },
+      {
+        "name": "[anon 0x76e920]",
+        "samples": 8077,
+        "pct": 56.19
+      },
+      {
+        "name": "[anon 0x768288]",
+        "samples": 4929,
+        "pct": 34.29
+      },
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 4719,
+        "pct": 32.83
+      },
+      {
+        "name": "[anon 0xdc3898]",
+        "samples": 4594,
+        "pct": 31.96
+      },
+      {
+        "name": "[anon 0x925ce0]",
+        "samples": 4573,
+        "pct": 31.81
+      },
+      {
+        "name": "[anon 0x923774]",
+        "samples": 4547,
+        "pct": 31.63
+      },
+      {
+        "name": "main",
+        "samples": 3705,
+        "pct": 25.77
+      }
+    ],
+    "topLeaf": [
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 549,
+        "pct": 3.82
+      },
+      {
+        "name": "_Z8ira_initv",
+        "samples": 341,
+        "pct": 2.37
+      },
+      {
+        "name": "[anon 0x1156388]",
+        "samples": 303,
+        "pct": 2.11
+      },
+      {
+        "name": "[anon 0x89a120]",
+        "samples": 298,
+        "pct": 2.07
+      },
+      {
+        "name": "[anon 0xbac0d4]",
+        "samples": 285,
+        "pct": 1.98
+      },
+      {
+        "name": "cc1+0xd562a0",
+        "samples": 261,
+        "pct": 1.82
+      },
+      {
+        "name": "[anon 0x1eb5dc0]",
+        "samples": 238,
+        "pct": 1.66
+      },
+      {
+        "name": "_Z8rtx_costP7rtx_def12machine_mode8rtx_codeib",
+        "samples": 228,
+        "pct": 1.59
+      }
+    ]
+  },
+  "snapshot": {
+    "rawBytes": 22153382,
+    "codecs": [
+      {
+        "algo": "gzip",
+        "inBytes": 22153382,
+        "outBytes": 4248603,
+        "ms": 391.81,
+        "ratio": 0.1918
+      },
+      {
+        "algo": "deflate",
+        "inBytes": 22153382,
+        "outBytes": 4248591,
+        "ms": 347.5,
+        "ratio": 0.1918
+      },
+      {
+        "algo": "brotli",
+        "inBytes": 22153382,
+        "outBytes": 2541757,
+        "ms": 25913.58,
+        "ratio": 0.1147
+      }
+    ]
+  },
+  "experiments": {
+    "disk-dirty256-chunk256": {
+      "p50CmdMs": 4034,
+      "p50BootMs": 176,
+      "p50ElapsedMs": 4231,
+      "memoryMiB": 96,
+      "swap": 0
+    },
+    "disk-dirty4096-chunk4096": {
+      "p50CmdMs": 4151.5,
+      "p50BootMs": 137.5,
+      "p50ElapsedMs": 4306.5,
+      "memoryMiB": 96,
+      "swap": 0
+    },
+    "disk-ra-agg": {
+      "p50CmdMs": 4229.5,
+      "p50BootMs": 145,
+      "p50ElapsedMs": 4392.5,
+      "memoryMiB": 96,
+      "swap": 0
+    },
+    "disk-ra0": {
+      "p50CmdMs": 4112,
+      "p50BootMs": 154.5,
+      "p50ElapsedMs": 4287,
+      "memoryMiB": 96,
+      "swap": 0
+    },
+    "fanout-n1-m96-budget110": {
+      "wallMs": 4338,
+      "ok": 1,
+      "n": 1,
+      "jobsPerSec": 0.231,
+      "parallelism": 0.99,
+      "maxElapsedMs": 4289,
+      "sumElapsedMs": 4289,
+      "memoryMiB": 96
+    },
+    "fanout-n1-m96": {
+      "wallMs": 4380,
+      "ok": 1,
+      "n": 1,
+      "jobsPerSec": 0.228,
+      "parallelism": 0.98,
+      "maxElapsedMs": 4312,
+      "sumElapsedMs": 4312,
+      "memoryMiB": 96
+    },
+    "fanout-n2-m64-budget110": {
+      "wallMs": 10685,
+      "ok": 2,
+      "n": 2,
+      "jobsPerSec": 0.187,
+      "parallelism": 0.79,
+      "maxElapsedMs": 4259,
+      "sumElapsedMs": 8471,
+      "memoryMiB": 64
+    },
+    "fanout-n2-m96-budget110": {
+      "wallMs": 11423,
+      "ok": 2,
+      "n": 2,
+      "jobsPerSec": 0.175,
+      "parallelism": 0.8,
+      "maxElapsedMs": 4807,
+      "sumElapsedMs": 9161,
+      "memoryMiB": 96
+    },
+    "fanout-n2-m96": {
+      "wallMs": 8195,
+      "ok": 2,
+      "n": 2,
+      "jobsPerSec": 0.244,
+      "parallelism": 1.97,
+      "maxElapsedMs": 8149,
+      "sumElapsedMs": 16142,
+      "memoryMiB": 96
+    },
+    "fanout-n4-m64": {
+      "wallMs": 16334,
+      "ok": 4,
+      "n": 4,
+      "jobsPerSec": 0.245,
+      "parallelism": 3.87,
+      "maxElapsedMs": 16291,
+      "sumElapsedMs": 63173,
+      "memoryMiB": 64
+    },
+    "fanout-n4-m96": {
+      "wallMs": 16701,
+      "ok": 4,
+      "n": 4,
+      "jobsPerSec": 0.24,
+      "parallelism": 3.89,
+      "maxElapsedMs": 16640,
+      "sumElapsedMs": 65040,
+      "memoryMiB": 96
+    },
+    "mem128-swap0": {
+      "p50CmdMs": 8633.5,
+      "p50BootMs": 150,
+      "p50ElapsedMs": 8802,
+      "memoryMiB": 128,
+      "swap": 0
+    },
+    "mem64-swap0": {
+      "p50CmdMs": 8710.5,
+      "p50BootMs": 146.5,
+      "p50ElapsedMs": 8887,
+      "memoryMiB": 64,
+      "swap": 0
+    },
+    "mem64-swap256": {
+      "p50CmdMs": 8876.5,
+      "p50BootMs": 153.5,
+      "p50ElapsedMs": 9385,
+      "memoryMiB": 64,
+      "swap": 256
+    },
+    "mem96-swap0": {
+      "p50CmdMs": 8685.5,
+      "p50BootMs": 170,
+      "p50ElapsedMs": 8889.5,
+      "memoryMiB": 96,
+      "swap": 0
+    },
+    "mem96-swap256": {
+      "p50CmdMs": 8653.5,
+      "p50BootMs": 153.5,
+      "p50ElapsedMs": 9133,
+      "memoryMiB": 96,
+      "swap": 256
+    },
+    "snapshot-compress": {}
+  }
+}

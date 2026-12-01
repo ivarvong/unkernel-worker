@@ -1,0 +1,1 @@
+{"name": "smoke", "workload": "mpl", "golden": "mpl-8befb5c-v3s", "instances": [2, 5], "jobs": "check:lint|test:title", "points": [{"id": "c64", "disk": {"layout": "c64"}}, {"id": "log", "disk": {"layout": "log"}}], "passes": ["cold", "warm"]}

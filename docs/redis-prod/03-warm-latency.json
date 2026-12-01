@@ -1,0 +1,53 @@
+{
+  "label": "production",
+  "endpoint": "https://unkernel-redis-poc.ivar.workers.dev",
+  "path": "POST /vm/redis96/redis/cmd (HTTP JSON over TLS, keepalive)",
+  "at": "2026-11-29T20:29:46.977396-05:00",
+  "set": {
+    "http_ms": {
+      "n": 100,
+      "p50": 68.771,
+      "p90": 108.419,
+      "p99": 151.023,
+      "min": 27.311,
+      "max": 226.256,
+      "mean": 61.219
+    },
+    "cmd_ms": {
+      "n": 100,
+      "p50": 35.263,
+      "p90": 97.86,
+      "p99": 151.023,
+      "min": 1.0,
+      "max": 226.256,
+      "mean": 52.967
+    }
+  },
+  "get": {
+    "http_ms": {
+      "n": 100,
+      "p50": 68.274,
+      "p90": 92.559,
+      "p99": 134.044,
+      "min": 28.996,
+      "max": 319.314,
+      "mean": 61.088
+    },
+    "cmd_ms": {
+      "n": 100,
+      "p50": 32.908,
+      "p90": 82.679,
+      "p99": 134.044,
+      "min": 1.0,
+      "max": 319.314,
+      "mean": 43.477
+    }
+  },
+  "throughput_set": {
+    "ops": 153,
+    "fails": 0,
+    "seconds": 10.011,
+    "ops_per_sec": 15.28
+  },
+  "note": "http_ms is box-observed request time; cmd_ms is the Durable Object's redisCmd timer (connect+AUTH+command)."
+}

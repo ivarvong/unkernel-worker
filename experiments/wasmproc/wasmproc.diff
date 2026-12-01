@@ -1,0 +1,2438 @@
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./cf-worker/src/index.ts $S/wasmproc/cf-worker/src/index.ts
+--- ./cf-worker/src/index.ts	2026-11-29 16:13:41
++++ $S/wasmproc/cf-worker/src/index.ts	2026-11-29 18:06:13
+@@ -16,6 +16,7 @@
+ import { JobRunner, type JobSpec } from "./job.ts";
+ import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./golden.ts";
+ import { enableSwap, swapMiB } from "./swap.ts";
++import { nativeOptions } from "./native.ts";
+ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+ import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+ import type { TelDecoder } from "../../js/core/kwtel-report.ts";
+@@ -383,7 +384,7 @@
+ 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
+ 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
+ 	 */
+-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
++	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; native?: boolean | "trace" } = {}): Promise<Record<string, unknown>> {
+ 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
+ 		const job = this.#jobs.running();
+ 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
+@@ -402,6 +403,7 @@
+ 		const outMax = Math.max(2000, Math.min(Number(opts.outMax) || 2000, 960000));
+ 		const env = opts.env && typeof opts.env === "object" ? Object.fromEntries(Object.entries(opts.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string" && v.length <= 4096).slice(0, 64)) : undefined;
+ 		const r0 = this.#acct.rows;
++		this.#native = opts.native === "trace" ? "trace" : opts.native !== false;
+ 		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+ 	}
+ 
+@@ -432,6 +434,9 @@
+ 		return out;
+ 	}
+ 
++	/** Wasm-native processes (native.ts) for this /run/ (its `native`, default on). */
++	#native: boolean | "trace" = true;
++
+ 	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0): Promise<Record<string, unknown>> {
+ 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
+ 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
+@@ -480,6 +485,7 @@
+ 			const vm = await createKernelOn(platform, {
+ 				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+ 				disks: [data],
++				native: nativeOptions(this.#native, budgetMiB || isolateBudget(this.env), (m) => { if (logs.length < 40) logs.push(m.slice(0, 300)); }),
+ 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
+ 				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
+ 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
+@@ -513,6 +519,7 @@
+ 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
+ 			}
+ 			if (reset) throw new Error(`storage reset: ${reset}`);
++			out.native = this.#native ? { ...(vm.stats() as unknown as { native: object }).native } : false;
+ 			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+ 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
+ 			await within(vm.exec("/bin/sync"), 60000);
+@@ -809,7 +816,7 @@
+ 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+ 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string } };
++			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; native?: boolean | "trace"; telemetry?: { period?: number; key?: string } };
+ 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
+ 			const call = async (): Promise<Record<string, unknown>> => {
+@@ -818,7 +825,7 @@
+ 				for (let attempt = 0; ; attempt++) {
+ 					const t = Date.now();
+ 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
+-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
++					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.native === false || job.native === "trace" ? { native: job.native } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
+ 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
+ 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
+ 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./cf-worker/src/isolate.ts $S/wasmproc/cf-worker/src/isolate.ts
+--- ./cf-worker/src/isolate.ts	2026-11-29 15:54:15
++++ $S/wasmproc/cf-worker/src/isolate.ts	2026-11-29 17:38:24
+@@ -21,10 +21,19 @@
+ let id: string | undefined;
+ /** A random id for this isolate (made on first use: random values are not allowed at module scope). */
+ export function isolateId(): string { return (id ??= crypto.randomUUID().slice(0, 8)); }
+-const used = () => { let n = 0; for (const l of live.values()) n += l.mib; return n; };
++/** Memory of wasm-native processes (native.ts), outside every guest's RAM (bytes). */
++let nativeBytes = 0;
++const used = () => { let n = nativeBytes / 1048576; for (const l of live.values()) n += l.mib; return n; };
+ 
++/** Account `bytes` of native-process memory (negative: freed); false when the budget has no room for it. */
++export function reserveNative(bytes: number, budgetMiB: number = DEFAULT_BUDGET_MIB): boolean {
++	if (bytes > 0 && used() + bytes / 1048576 > budgetMiB) return false;
++	nativeBytes = Math.max(0, nativeBytes + bytes);
++	return true;
++}
++
+ export function isolateInfo(): Record<string, unknown> {
+-	return { id: isolateId(), kernels: live.size, wasmMiB: used(), live: [...live.values()].map((l) => `${l.kind}:${l.vm}:${l.mib}`), crossObjectPulses: pulseStats.crossObject };
++	return { id: isolateId(), kernels: live.size, wasmMiB: Math.round(used()), nativeMiB: Math.round(nativeBytes / 1048576), live: [...live.values()].map((l) => `${l.kind}:${l.vm}:${l.mib}`), crossObjectPulses: pulseStats.crossObject };
+ }
+ 
+ export class IsolateBusy extends Error {}
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./cf-worker/src/native.ts $S/wasmproc/cf-worker/src/native.ts
+--- ./cf-worker/src/native.ts	1969-12-31 19:00:00
++++ $S/wasmproc/cf-worker/src/native.ts	2026-11-29 18:32:54
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: MIT
++// Wasm-native processes for the Worker's kernels (js/core/native.ts): the bundled precompiled modules, by the GNU
++// build-id of the guest ELF each stands in for. workerd does not compile wasm at run time, so a module must come in
++// the bundle (a CompiledWasm import); the guest's binary stays on its disk and is run by kwemu when no module
++// matches (another package version) or the isolate has no room for the module's memory.
++//
++// Each module's memory is its own, outside guest RAM: it is reserved against the isolate budget (isolate.ts).
++import type { NativeOptions } from "../../js/core/native.ts";
++import { reserveNative } from "./isolate.ts";
++// php-wasm 8.4.27 (Playground's @php-wasm/node-8-4, JSPI build), initial memory cut to its static data
++// (tools/native-prep.mjs).
++import php84 from "./native/php84.wasm";
++
++/** Alpine 3.24 php84 (aarch64) builds that php84.wasm stands in for: 8.4.28-r0 (/usr/bin/php84). */
++const PHP84_IDS = ["0df674ed612c5e829e7cbccebeed272d248e2d6a"];
++/** ... and php84-fpm 8.4.28-r0 (/usr/sbin/php-fpm84): the same module, on its request SAPI behind a FastCGI master. */
++const PHP_FPM84_IDS = ["daf413709f44ecb65990983a242c7089a70c1c3c"];
++
++/** The native-process option for a kernel of this isolate; undefined: none (every ELF runs on kwemu). */
++export function nativeOptions(on: boolean | "trace", budgetMiB: number, log?: (m: string) => void): NativeOptions | undefined {
++	if (!on) return undefined;
++	return {
++		modules: [
++			{ name: "php84", buildIds: PHP84_IDS, module: php84 as WebAssembly.Module, abi: "emscripten", program: { phpIni: "/etc/php84/php.ini" } },
++			{ name: "php-fpm84", buildIds: PHP_FPM84_IDS, module: php84 as WebAssembly.Module, abi: "emscripten", program: { kind: "php-fpm", phpIni: "/etc/php84/php.ini", fpmConf: "/etc/php84/php-fpm.conf" } },
++		],
++		reserve: (bytes) => reserveNative(bytes, budgetMiB),
++		// trace: every syscall of every native task, to the Worker's console (local debugging).
++		...(on === "trace" ? { trace: true, log: (m: string) => console.log(m) } : log ? { log } : {}),
++	};
++}
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./cf-worker/tools/native-prep.mjs $S/wasmproc/cf-worker/tools/native-prep.mjs
+--- ./cf-worker/tools/native-prep.mjs	1969-12-31 19:00:00
++++ $S/wasmproc/cf-worker/tools/native-prep.mjs	2026-11-29 18:11:56
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: MIT
++// native-prep.mjs <in.wasm> <out.wasm>: prepare an Emscripten module for the bundle as a wasm-native process
++// (js/core/native.ts). Its memory's initial size drops to what its static data and stack need (__heap_base,
++// rounded up to 1 MiB): the heap then grows on demand (emscripten_resize_heap), so an instance costs the isolate
++// what it uses rather than the 64 MiB Emscripten reserved at link time. The code is not changed.
++//
++// One data patch: php-wasm's build rewrites mysqlnd's "localhost" to "127.0.0.1" (apply-mysqlnd-patch.sh in
++// wordpress-playground: the browser has no unix sockets), so mysqli would use TCP where the arm64 build uses the
++// socket (DB_HOST localhost:/run/mysqld/mysqld.sock). Its "127.0.0.1" literal, which occurs once, becomes
++// "localhost" (the same length), which turns that rewrite into a no-op.
++//
++// One code patch: in php-wasm 8.4.27's php_mysqlnd_rset_header_read(), an OK packet that ends right after its
++// warning count (MariaDB's reply to "SET NAMES ...") reads its info length as MYSQLND_INVALID_NET_FIELD_LENGTH
++// (-2), which the check that follows does not catch in this build, so mysqli_set_charset() fails with "RSET_HEADER
++// packet additional data length is past 4294967294 bytes" (the arm64 build of 8.4.28 does not). That default
++// becomes 0, an empty info string.
++import { readFileSync, renameSync, writeFileSync } from "node:fs";
++const [inp, out] = process.argv.slice(2);
++const u = readFileSync(inp);
++const m = new WebAssembly.Module(u);
++const stub = {};
++for (const i of WebAssembly.Module.imports(m)) (stub[i.module] ??= {})[i.name] = () => 0;
++const heapBase = Number(new WebAssembly.Instance(m, stub).exports.__heap_base.value);
++const pages = Math.ceil(heapBase / 1048576) * 16;
++const leb = (v) => { const b = []; do { let x = v & 127; v = Math.floor(v / 128); if (v) x |= 128; b.push(x); } while (v); return Buffer.from(b); };
++let p = 8;
++const rd = () => { let r = 0, s = 0, b; do { b = u[p++]; r += (b & 127) * 2 ** s; s += 7; } while (b & 128); return r; };
++const parts = [u.subarray(0, 8)];
++let done = false;
++while (p < u.length) {
++	const start = p, id = u[p++], n = rd(), body = p, end = p + n;
++	if (id === 5 && !done) {
++		p = body;
++		const count = rd();
++		if (count !== 1) throw new Error("one memory expected");
++		const flags = rd(), initial = rd(), max = flags & 1 ? rd() : undefined;
++		if (flags & ~1) throw new Error(`memory flags ${flags} (shared or 64-bit) not handled`);
++		const sec = Buffer.concat([leb(1), leb(flags), leb(Math.min(initial, pages)), ...(max !== undefined ? [leb(max)] : [])]);
++		parts.push(Buffer.from([5]), leb(sec.length), sec);
++		console.log(`memory: ${initial} -> ${Math.min(initial, pages)} pages (heap base ${heapBase}), max ${max ?? "none"}`);
++		done = true;
++	} else parts.push(u.subarray(start, end));
++	p = end;
++}
++let bin = Buffer.concat(parts);
++const from = Buffer.from("\x00127.0.0.1\x00", "latin1"), to = Buffer.from("\x00localhost\x00", "latin1");
++const at = bin.indexOf(from);
++if (at >= 0 && bin.indexOf(from, at + 1) < 0) { to.copy(bin, at); console.log(`mysqlnd: "127.0.0.1" -> "localhost" at ${at + 1}`); }
++else console.log(`mysqlnd: the "127.0.0.1" literal is not unique (${at}); not patched`);
++{
++	// In php_mysqlnd_rset_header_read() (inlined field-length read after warning_count): "i32.const -2;
++	// local.set 0" (len = MYSQLND_INVALID_NET_FIELD_LENGTH when no byte is left) becomes "i32.const 0", preceded
++	// by the two stores of server_status and warning_count, which make the sequence unique.
++	const from = Buffer.from("200120022f00003b011a200120022f00023b0118417e2100", "hex");
++	const at = bin.indexOf(from);
++	if (at >= 0 && bin.indexOf(from, at + 1) < 0) { bin[at + from.length - 3] = 0; console.log(`mysqlnd: rset header's empty info length -2 -> 0 at ${at + from.length - 3}`); }
++	else console.log(`mysqlnd: rset header code not found once (${at}); not patched`);
++}
++// Checked before it replaces `out` (cf dev reloads on the change).
++new WebAssembly.Module(bin);
++writeFileSync(`${out}.tmp`, bin);
++renameSync(`${out}.tmp`, out);
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./js/cli.ts $S/wasmproc/js/cli.ts
+--- ./js/cli.ts	2026-11-28 10:14:24
++++ $S/wasmproc/js/cli.ts	2026-11-29 17:35:51
+@@ -6,6 +6,7 @@
+ // failure), 2 restart, 124 --timeout, 253 panic, 254 wasm trap, 255 fatal.
+ 
+ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
++import type { NativeModule, NativeOptions } from "./core/native.ts";
+ import * as nodeModule from "node:module";
+ import { createServer, type Server, type Socket } from "node:net";
+ import { fileURLToPath } from "node:url";
+@@ -278,6 +279,15 @@
+ const kernelOpt = positional ?? opt("kernel");
+ const kernelPath = kernelOpt ?? fileURLToPath(bundledKernelUrl);
+ const memoryMiB = Number(opt("mem", "2048"));
++// --native MANIFEST: wasm-native processes (core/native.ts), a JSON list of
++// {name, wasm, buildIds, abi, program}; wasm paths are relative to the manifest.
++const nativeArg = opt("native");
++let native: NativeOptions | undefined;
++if (nativeArg) {
++	const list = JSON.parse(readFileSync(nativeArg, "utf8")) as { name: string; wasm: string; buildIds: string[]; abi?: "emscripten"; program?: NativeModule["program"] }[];
++	native = { modules: list.map((e) => ({ name: e.name, buildIds: e.buildIds, abi: e.abi ?? "emscripten", program: e.program,
++		module: new WebAssembly.Module(readFileSync(path.resolve(path.dirname(nativeArg), e.wasm))) })), trace: !!process.env.UNKERNEL_NATIVE_TRACE };
++}
+ const timeout = Number(opt("timeout", "0"));
+ const scripted = opt("input");
+ const rel = (p: string) => path.relative(process.cwd(), p) || p;
+@@ -574,7 +584,7 @@
+ }
+ try {
+ 	const common = {
+-		kernel: module, initrd, cmdline, memoryMiB, consoleSize, log, jit: !flag("no-jit"), cpus: smpCpus, onOutput: (bytes: Uint8Array) => process.stdout.write(bytes),
++		kernel: module, initrd, cmdline, memoryMiB, consoleSize, log, jit: !flag("no-jit"), native, cpus: smpCpus, onOutput: (bytes: Uint8Array) => process.stdout.write(bytes),
+ 		display: displaySize ?? (flag("display") || flag("gpu")),
+ 		gpu: flag("gpu"),
+ 		onDisplay: (m: DisplayMode | null) => log(m ? `[host] display: ${m.width}x${m.height}, stride ${m.stride}` : "[host] display: closed"),
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./js/core/instance.ts $S/wasmproc/js/core/instance.ts
+--- ./js/core/instance.ts	2026-11-29 15:06:28
++++ $S/wasmproc/js/core/instance.ts	2026-11-29 17:33:34
+@@ -11,6 +11,7 @@
+ import type { DisplayFrame, DisplayHost, DisplayMode, DisplayOption, DisplaySize, DisplayStats } from "./display.ts";
+ import type { Evdev, InputHost, InputState, InputStats } from "./input.ts";
+ import type { JitStats, KwemuStats } from "./jit.ts";
++import type { NativeOptions, NativeStats } from "./native.ts";
+ import type { ProfileOptions, ProfileReport, SamplerHandle, SamplerInit } from "./profile.ts";
+ import type { TelemetryOptions, TelemetryStats } from "./telemetry.ts";
+ import type { SoundHost, SoundOption, SoundState, SoundStats } from "./sound.ts";
+@@ -142,6 +143,8 @@
+ 	 * interpreter only.
+ 	 */
+ 	jit?: boolean;
++	/** Wasm-native processes (native.ts): precompiled modules that stand in for ELFs, by build-id. */
++	native?: NativeOptions;
+ 	/**
+ 	 * CPUs to give an SMP kernel (a kernel built with CONFIG_SMP; kernel.md,
+ 	 * SMP): each runs in its own thread on a shared memory, so it needs a
+@@ -367,6 +370,8 @@
+ 	net?: NetStats;
+ 	/** JIT counters, of all CPUs together. */
+ 	jit: JitStats;
++	/** Wasm-native processes (native.ts): execs, syscalls, live instances, module memory. */
++	native: NativeStats;
+ 	/** With more than one CPU: the JIT counters per CPU (CPU 0 first). */
+ 	jitCpus?: JitStats[];
+ 	/** kwemu's counters, only from a -Dkwemu-stats kernel (`kernel/build.sh stats`); CPU 0's. */
+@@ -890,6 +895,7 @@
+ 			compileMs: this.#compileMs,
+ 			block: { ...k.block.stats },
+ 			jit: k.jitStatsAll(),
++			native: { ...k.native.stats },
+ 			jitCpus: k.cpus > 1 ? k.jitStatsPerCpu() : undefined,
+ 			kwemu: k.jit.kwemuStats(),
+ 			kwemuCpus: k.cpus > 1 ? k.kwemuStatsPerCpu() : undefined,
+@@ -1085,6 +1091,7 @@
+ 		memoryFallbackMiB: opts.memoryFallbackMiB ?? platform.defaultMemoryFallbackMiB,
+ 		memory64: opts.memory64,
+ 		jit: opts.jit,
++		native: opts.native,
+ 		cpus: opts.cpus,
+ 		spawnCpu: platform.spawnCpu,
+ 		whyNoCpus: platform.whyNoCpus,
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./js/core/kernel.ts $S/wasmproc/js/core/kernel.ts
+--- ./js/core/kernel.ts	2026-11-29 16:47:19
++++ $S/wasmproc/js/core/kernel.ts	2026-11-29 17:38:35
+@@ -48,6 +48,7 @@
+ import { VsockDevice } from "./vsock.ts";
+ import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, guestPeekMs, stackDropped } from "./wasi.ts";
+ import { errorText } from "./output.ts";
++import { NativeHost, type NativeOptions } from "./native.ts";
+ 
+ const IRQ_CONSOLE = 1;
+ const IRQ_NET = 2;
+@@ -241,6 +242,8 @@
+ 	telemetry?: TelemetryOptions;
+ 	/** Start the time sampler's thread (Platform.spawnSampler). */
+ 	spawnSampler?: (init: SamplerInit) => SamplerHandle;
++	/** Wasm-native processes (native.ts): precompiled modules by the build-id of the ELF they stand in for. */
++	native?: NativeOptions;
+ }
+ 
+ /** Whether the linker's "target_features" section lists `feature`; undefined in a module without the section. */
+@@ -352,6 +355,8 @@
+ 	block: BlockHost;
+ 	/** kwemu's JIT host (kw_host_jit_* imports); counters in jit.stats. */
+ 	jit: JitHost;
++	/** Wasm-native processes (native.ts). */
++	native: NativeHost;
+ 	netRx: Uint8Array[];
+ 	/** kwfb's host side: where the guest's pixels are, if anywhere. */
+ 	display: DisplayHost;
+@@ -441,6 +446,7 @@
+ 			this.conRing?.close();
+ 			this.profiler?.stop();
+ 			this.telemetry?.stop();
++			this.native?.releaseAll();
+ 			this.result = res;
+ 			// A snapshot asked for that never reached its consistent point.
+ 			const w = this.snapshotWaiter;
+@@ -465,6 +471,7 @@
+ 		// the other memory type. Another CPU's host has a JitHost of its own
+ 		// (cpu.ts), which mirrors its counters (jitMirrors).
+ 		this.jit = new JitHost({ enabled: opts.jit, memory: () => this.memory, memory64: () => this.memory64, log: this.log });
++		this.native = new NativeHost(opts.native, () => this.memory, this.log);
+ 		this.netRx = [];
+ 		this.display = new DisplayHost({ enabled: opts.display, memory: () => this.memory, onChange: opts.onDisplay, log: this.log });
+ 		this.evdev = new InputHost({ enabled: !!opts.display, memory: () => this.memory, raise: () => this.raiseIrq(IRQ_INPUT), onChange: opts.onInput });
+@@ -1203,6 +1210,7 @@
+ 		Object.assign(unkernel, this.shm.imports());
+ 		Object.assign(unkernel, this.virtio.imports());
+ 		Object.assign(unkernel, this.jit.imports());
++		Object.assign(unkernel, this.native.imports());
+ 
+ 		const imports: Record<string, Record<string, unknown>> = {
+ 			env: { memory: this.memory },
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./js/core/native-emscripten.ts $S/wasmproc/js/core/native-emscripten.ts
+--- ./js/core/native-emscripten.ts	1969-12-31 19:00:00
++++ $S/wasmproc/js/core/native-emscripten.ts	2026-11-29 18:27:00
+@@ -0,0 +1,1231 @@
++// SPDX-License-Identifier: MIT
++// The Emscripten ABI for wasm-native processes (native.ts): php-wasm's
++// php.wasm, built with JSPI and wasm exceptions, wasm32.
++//
++// Emscripten's JS runtime is not used. Its imports (the __syscall_* family,
++// WASI fd_* and the php-wasm helpers) are implemented here as syscalls of
++// the guest kernel: every file, socket, clock and process call goes through
++// the arm64 syscall table, with Emscripten's wasm32 layouts translated to
++// arm64's (struct stat, statfs, iovec, msghdr, termios, open flags,
++// errnos). Data moves through the task's bounce buffer.
++//
++// Rules for an import:
++// - One that makes a syscall returns a promise and is a
++//   WebAssembly.Suspending import: the module's stack suspends there.
++// - JSPI cannot suspend through a JS frame, so an import never calls back
++//   into the module where that call could make a syscall; it starts it on a
++//   stack of its own (WebAssembly.promising) instead (exit's atexit
++//   handlers, signal handlers).
++
++import { wasiErrno, type NativeHost, type NativeModule, type NativeTask } from "./native.ts";
++
++/** How to start the program (php-wasm's CLI SAPI is the only one). */
++export interface EmscriptenProgram {
++	/** php.ini to load (wasm_set_phpini_path), as the ELF's build would: "/etc/php84". */
++	phpIni?: string;
++	/** Most memory the module may grow to (bytes); default its declared maximum or 1 GiB. */
++	maxMemory?: number;
++	/** The program the ELF is: php's CLI (default) or php-fpm (a FastCGI master and its workers). */
++	kind?: "php-cli" | "php-fpm";
++	/** php-fpm's config when there is no -y. */
++	fpmConf?: string;
++	/** php-fpm workers: PHP's stderr to /dev/console (debugging). */
++	debugStderr?: boolean;
++}
++
++// arm64 (asm-generic) syscall numbers.
++const NR = {
++	getcwd: 17, dup: 23, dup3: 24, fcntl: 25, ioctl: 29, flock: 32, mkdirat: 34, unlinkat: 35, symlinkat: 36,
++	statfs: 43, ftruncate: 46, fallocate: 47, faccessat: 48, chdir: 49, fchmod: 52, fchmodat: 53, fchownat: 54,
++	fchown: 55, openat: 56, close: 57, pipe2: 59, getdents64: 61, lseek: 62, read: 63, write: 64, pread64: 67,
++	pwrite64: 68, ppoll: 73, readlinkat: 78, newfstatat: 79, fstat: 80, fsync: 82, fdatasync: 83, utimensat: 88,
++	exit_group: 94, nanosleep: 101, clock_gettime: 113, kill: 129, rt_sigaction: 134, rt_sigprocmask: 135,
++	setgid: 144, setuid: 146, setsid: 157, setgroups: 159, signalfd4: 74, clone: 220, wait4: 260, memfd_create: 279,
++	socket: 198, bind: 200,
++	listen: 201, connect: 203, getsockname: 204, getpeername: 205, sendto: 206, recvfrom: 207, setsockopt: 208,
++	getsockopt: 209, shutdown: 210, sendmsg: 211, accept4: 242, renameat2: 276, getrandom: 278, faccessat2: 439,
++} as const;
++
++const AT_FDCWD = -100;
++const EINVAL = 28, ENOSYS = 52, ENOTTY = 59, EBADF = 8; // WASI numbering
++
++/** Emscripten (generic) open flags that differ from arm64's. */
++const O_EMS = { DIRECTORY: 0o200000, NOFOLLOW: 0o400000, DIRECT: 0o40000, LARGEFILE: 0o100000 };
++const O_ARM = { DIRECTORY: 0o40000, NOFOLLOW: 0o100000, DIRECT: 0o200000, LARGEFILE: 0o400000 };
++const O_MOVED = O_EMS.DIRECTORY | O_EMS.NOFOLLOW | O_EMS.DIRECT | O_EMS.LARGEFILE;
++function oflagsToArm(f: number): number {
++	let r = f & ~O_MOVED;
++	if (f & O_EMS.DIRECTORY) r |= O_ARM.DIRECTORY;
++	if (f & O_EMS.NOFOLLOW) r |= O_ARM.NOFOLLOW;
++	if (f & O_EMS.DIRECT) r |= O_ARM.DIRECT;
++	return r;
++}
++function oflagsFromArm(f: number): number {
++	const moved = O_ARM.DIRECTORY | O_ARM.NOFOLLOW | O_ARM.DIRECT | O_ARM.LARGEFILE;
++	let r = f & ~moved;
++	if (f & O_ARM.DIRECTORY) r |= O_EMS.DIRECTORY;
++	if (f & O_ARM.NOFOLLOW) r |= O_EMS.NOFOLLOW;
++	if (f & O_ARM.DIRECT) r |= O_EMS.DIRECT;
++	return r;
++}
++
++
++const enc = new TextEncoder();
++const dec = new TextDecoder();
++
++/** Returns the program's main for `task`: instantiate, then run php's CLI. */
++export function emscriptenImports(t: NativeTask, m: NativeModule, host: NativeHost): () => Promise<number> {
++	const prog = m.program ?? {};
++	let ex!: Record<string, any>;
++	let mem!: WebAssembly.Memory;
++	let u8 = new Uint8Array(0), dv = new DataView(new ArrayBuffer(0));
++	const view = () => {
++		if (u8.buffer !== mem.buffer) {
++			u8 = new Uint8Array(mem.buffer);
++			dv = new DataView(mem.buffer);
++		}
++	};
++	let memBytes = 0;
++	let env: string[] = [];
++	let utcName = 0;
++	/** php-wasm's fixed output files: the fd each stands for (-1: none, ENOENT). The CLI's are its stdout and stderr. */
++	const redirects = new Map<string, number>([["/request/stdout", 1], ["/request/stderr", 2], ["/request/headers", -1]]);
++
++	// ---- bounce buffer: one allocation cursor per import call ----
++	let bo = 0;
++	const reset = () => { bo = 0; };
++	const balloc = (n: number, align = 8): number => {
++		bo = (bo + align - 1) & ~(align - 1);
++		const off = bo;
++		bo += n;
++		if (bo > t.bounceBytes) throw new RangeError(`bounce buffer: ${bo} > ${t.bounceBytes}`);
++		return off;
++	};
++	const ua = (off: number) => t.uaddr + off; // user address of a bounce offset
++	const room = () => t.bounceBytes - ((bo + 7) & ~7);
++	/** Module bytes [p, p+n) into the bounce buffer: their bounce offset. */
++	const copyIn = (p: number, n: number): number => {
++		view();
++		const off = balloc(n);
++		t.put(off, u8.subarray(p, p + n));
++		return off;
++	};
++	const copyOut = (off: number, n: number, p: number) => { view(); t.get(off, n, u8, p); };
++	const cstrLen = (p: number): number => { view(); let e = p; while (u8[e]) e++; return e - p; };
++	const cstr = (p: number): string => { view(); return dec.decode(u8.subarray(p, p + cstrLen(p))); };
++	/** A NUL-terminated string at module address p into the bounce buffer: its user address (0 for NULL). */
++	const pathIn = (p: number): number => {
++		if (!p) return 0;
++		if (t.trace) t.log(`[native] ${t.name}[${t.pid}] path "${cstr(p)}"`);
++		return ua(copyIn(p, cstrLen(p) + 1));
++	};
++	const bounceStr = (s: string): number => {
++		const b = enc.encode(s + "\0");
++		const off = balloc(b.length);
++		t.put(off, b);
++		return ua(off);
++	};
++	const bdv = (off: number, n: number) => new DataView(t.bytes(off, n).buffer);
++
++	// ---- results ----
++	const num = (r: bigint) => Number(r);
++	/** A syscall result for an Emscripten __syscall_*: n, or -errno (WASI numbering). */
++	const sret = (r: bigint): number => (r < 0n ? -wasiErrno(-Number(r)) : Number(r));
++	/** For a WASI call: 0, or the errno. */
++	const wret = (r: bigint): number => (r < 0n ? wasiErrno(-Number(r)) : 0);
++	const sys = (nr: number, ...a: (number | bigint)[]) => t.sys(nr, ...a);
++
++	// ---- struct conversions (arm64 -> Emscripten wasm32) ----
++	const STAT_ARM = 128;
++	const putStat = (off: number, p: number) => {
++		const s = bdv(off, STAT_ARM);
++		view();
++		dv.setUint32(p, Number(s.getBigUint64(0, true)), true); // dev
++		dv.setUint32(p + 4, s.getUint32(16, true), true); // mode
++		dv.setUint32(p + 8, s.getUint32(20, true), true); // nlink
++		dv.setUint32(p + 12, s.getUint32(24, true), true); // uid
++		dv.setUint32(p + 16, s.getUint32(28, true), true); // gid
++		dv.setUint32(p + 20, Number(s.getBigUint64(32, true)), true); // rdev
++		dv.setBigInt64(p + 24, s.getBigInt64(48, true), true); // size
++		dv.setInt32(p + 32, s.getInt32(56, true), true); // blksize
++		dv.setInt32(p + 36, Number(s.getBigInt64(64, true)), true); // blocks
++		for (let i = 0; i < 3; i++) {
++			dv.setBigInt64(p + 40 + i * 16, s.getBigInt64(72 + i * 16, true), true);
++			dv.setUint32(p + 48 + i * 16, Number(s.getBigUint64(80 + i * 16, true)), true);
++		}
++		dv.setBigUint64(p + 88, s.getBigUint64(8, true), true); // ino
++	};
++	const doStat = async (nr: number, a: (number | bigint)[], argBuf: number, p: number): Promise<number> => {
++		const r = await sys(nr, ...a.map((v, i) => (i === argBuf ? ua(v as number) : v)));
++		if (r >= 0n) putStat(a[argBuf] as number, p);
++		return sret(r);
++	};
++
++	// ---- I/O through the bounce buffer ----
++	const iovs = (iov: number, cnt: number): [number, number][] => {
++		view();
++		const r: [number, number][] = [];
++		for (let i = 0; i < cnt; i++) r.push([dv.getUint32(iov + i * 8, true), dv.getUint32(iov + i * 8 + 4, true)]);
++		return r;
++	};
++	/** Gather the iovecs into the bounce buffer (as much as fits): [offset, bytes]. */
++	const gather = (v: [number, number][]): [number, number] => {
++		const cap = room();
++		let total = 0;
++		for (const [, l] of v) total += l;
++		const n = Math.min(total, cap);
++		const off = balloc(n);
++		view();
++		let at = 0;
++		for (const [p, l] of v) {
++			if (at >= n) break;
++			const k = Math.min(l, n - at);
++			t.put(off + at, u8.subarray(p, p + k));
++			at += k;
++		}
++		return [off, n];
++	};
++	const scatter = (v: [number, number][], off: number, n: number) => {
++		let at = 0;
++		for (const [p, l] of v) {
++			if (at >= n) break;
++			const k = Math.min(l, n - at);
++			copyOut(off + at, k, p);
++			at += k;
++		}
++	};
++	const writev = async (fd: number, iov: number, cnt: number, pos: bigint | null): Promise<bigint> => {
++		reset();
++		const [off, n] = gather(iovs(iov, cnt));
++		return pos === null ? sys(NR.write, fd, ua(off), n) : sys(NR.pwrite64, fd, ua(off), n, pos);
++	};
++	const readv = async (fd: number, iov: number, cnt: number, pos: bigint | null): Promise<bigint> => {
++		reset();
++		const v = iovs(iov, cnt);
++		let total = 0;
++		for (const [, l] of v) total += l;
++		const n = Math.min(total, room());
++		const off = balloc(n);
++		const r = pos === null ? await sys(NR.read, fd, ua(off), n) : await sys(NR.pread64, fd, ua(off), n, pos);
++		if (r > 0n) scatter(v, off, Number(r));
++		return r;
++	};
++	const setU32 = (p: number, v: number) => { view(); dv.setUint32(p, v >>> 0, true); };
++
++	/** Run `name(...args)` of the module on a stack of its own (it may make syscalls). */
++	const onOwnStack = (fn: unknown, ...args: unknown[]) => (WebAssembly.promising(fn as (...a: unknown[]) => unknown) as (...a: unknown[]) => Promise<unknown>)(...args);
++
++	let exiting: Promise<never> | null = null;
++	const exitProcess = (code: number): Promise<never> => {
++		exiting ??= (async () => {
++			try { if (ex) await onOwnStack(ex.__funcs_on_exit); } catch (e) { t.log(`[native] ${t.name}[${t.pid}]: atexit: ${(e as Error)?.message ?? e}`); }
++			await sys(NR.exit_group, code);
++			return new Promise<never>(() => {});
++		})();
++		return exiting;
++	};
++	const abort = async (why: string): Promise<never> => {
++		reset();
++		const b = enc.encode(`${t.name}: ${why}\n`);
++		const off = balloc(Math.min(b.length, 4096));
++		t.put(off, b.subarray(0, 4096));
++		await sys(NR.write, 2, ua(off), Math.min(b.length, 4096));
++		await sys(NR.kill, t.pid, 6);
++		await sys(NR.exit_group, 134);
++		return new Promise<never>(() => {});
++	};
++
++	const clockMs = async (id: number): Promise<number> => {
++		reset();
++		const off = balloc(16);
++		const r = await sys(NR.clock_gettime, id, ua(off));
++		if (r < 0n) return 0;
++		const s = bdv(off, 16);
++		return Number(s.getBigInt64(0, true)) * 1e3 + Number(s.getBigInt64(8, true)) / 1e6;
++	};
++
++	// Emscripten struct tm: sec min hour mday mon year wday yday isdst gmtoff zone.
++	const putTm = (d: Date, p: number) => {
++		view();
++		const yday = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5);
++		const f = [d.getUTCSeconds(), d.getUTCMinutes(), d.getUTCHours(), d.getUTCDate(), d.getUTCMonth(), d.getUTCFullYear() - 1900, d.getUTCDay(), yday, 0, 0];
++		f.forEach((v, i) => dv.setInt32(p + i * 4, v, true));
++		dv.setUint32(p + 40, utcName, true);
++	};
++
++	const S = (f: (...a: any[]) => Promise<unknown>) => new WebAssembly.Suspending(f);
++
++	const envImports: Record<string, unknown> = {
++		// ---- files ----
++		__syscall_openat: S(async (dirfd: number, path: number, flags: number, varargs: number) => {
++			reset();
++			view();
++			const mode = varargs && flags & 0o20100100 ? dv.getInt32(varargs, true) : 0; // O_CREAT | O_TMPFILE
++			// php-wasm's SAPI sends its output to files its JS reads; here they are the process's own stdout and stderr.
++			const redirect = path ? redirects.get(cstr(path)) : undefined;
++			if (redirect !== undefined) return redirect < 0 ? -44 : sret(await sys(NR.dup, redirect));
++			return sret(await sys(NR.openat, dirfd, pathIn(path), oflagsToArm(flags), mode));
++		}),
++		__syscall_fcntl64: S(async (fd: number, cmd: number, varargs: number) => {
++			reset();
++			view();
++			const arg = varargs ? dv.getInt32(varargs, true) : 0;
++			switch (cmd) {
++				case 0: case 1030: case 1: case 2: case 8: case 9: case 1024: case 1025: case 1031: case 1032:
++					return sret(await sys(NR.fcntl, fd, cmd, arg));
++				case 3: {
++					const r = await sys(NR.fcntl, fd, 3, 0);
++					return r < 0n ? sret(r) : oflagsFromArm(Number(r));
++				}
++				case 4: return sret(await sys(NR.fcntl, fd, 4, oflagsToArm(arg)));
++				case 12: case 13: case 14: { // F_GETLK/SETLK/SETLKW (64-bit flock, same layout as arm64's)
++					const off = copyIn(arg, 32);
++					const r = await sys(NR.fcntl, fd, cmd - 7, ua(off));
++					if (r >= 0n && cmd === 12) copyOut(off, 32, arg);
++					return sret(r);
++				}
++				default: return -EINVAL;
++			}
++		}),
++		__syscall_ioctl: S(async (fd: number, op: number, varargs: number) => {
++			reset();
++			view();
++			const argp = varargs ? dv.getUint32(varargs, true) : 0;
++			switch (op) {
++				case 0x5401: { // TCGETS: kernel termios is 36 bytes, Emscripten's 60
++					const off = balloc(36);
++					const r = await sys(NR.ioctl, fd, op, ua(off));
++					if (r >= 0n && argp) { copyOut(off, 36, argp); view(); u8.fill(0, argp + 36, argp + 60); }
++					return sret(r);
++				}
++				case 0x5402: case 0x5403: case 0x5404: // TCSETS*
++					return sret(await sys(NR.ioctl, fd, op, ua(copyIn(argp, 36))));
++				case 0x5413: case 0x541b: case 0x540f: { // TIOCGWINSZ, FIONREAD, TIOCGPGRP: out
++					const n = op === 0x5413 ? 8 : 4;
++					const off = balloc(n);
++					const r = await sys(NR.ioctl, fd, op, ua(off));
++					if (r >= 0n && argp) copyOut(off, n, argp);
++					return sret(r);
++				}
++				case 0x5414: case 0x5421: case 0x5410: // TIOCSWINSZ, FIONBIO, TIOCSPGRP: in
++					return sret(await sys(NR.ioctl, fd, op, ua(copyIn(argp, op === 0x5414 ? 8 : 4))));
++				case 0x5450: case 0x5451: // FIONCLEX, FIOCLEX
++					return sret(await sys(NR.ioctl, fd, op, 0));
++				default:
++					return -ENOTTY;
++			}
++		}),
++		__syscall_newfstatat: S(async (dirfd: number, path: number, buf: number, flags: number) => {
++			reset();
++			const p = pathIn(path), off = balloc(STAT_ARM);
++			return doStat(NR.newfstatat, [dirfd, p, off, flags], 2, buf).then((r) => r);
++		}),
++		__syscall_stat64: S(async (path: number, buf: number) => {
++			reset();
++			const p = pathIn(path), off = balloc(STAT_ARM);
++			return doStat(NR.newfstatat, [AT_FDCWD, p, off, 0], 2, buf);
++		}),
++		__syscall_lstat64: S(async (path: number, buf: number) => {
++			reset();
++			const p = pathIn(path), off = balloc(STAT_ARM);
++			return doStat(NR.newfstatat, [AT_FDCWD, p, off, 0x100], 2, buf);
++		}),
++		__syscall_fstat64: S(async (fd: number, buf: number) => {
++			reset();
++			const off = balloc(STAT_ARM);
++			return doStat(NR.fstat, [fd, off], 1, buf);
++		}),
++		__syscall_statfs64: S(async (path: number, _size: number, buf: number) => {
++			reset();
++			const p = pathIn(path), off = balloc(120);
++			const r = await sys(NR.statfs, p, ua(off));
++			if (r >= 0n) {
++				const s = bdv(off, 120);
++				view();
++				dv.setUint32(buf, Number(s.getBigInt64(0, true)), true);
++				dv.setUint32(buf + 4, Number(s.getBigInt64(8, true)), true);
++				for (let i = 0; i < 5; i++) dv.setBigUint64(buf + 8 + i * 8, s.getBigUint64(16 + i * 8, true), true);
++				dv.setUint32(buf + 48, s.getUint32(56, true), true);
++				dv.setUint32(buf + 52, s.getUint32(60, true), true);
++				dv.setUint32(buf + 56, Number(s.getBigInt64(64, true)), true);
++				dv.setUint32(buf + 60, Number(s.getBigInt64(72, true)), true);
++				dv.setUint32(buf + 64, Number(s.getBigInt64(80, true)), true);
++			}
++			return sret(r);
++		}),
++		__syscall_getdents64: S(async (fd: number, dirp: number, count: number) => {
++			reset();
++			const n = Math.min(count, room());
++			const off = balloc(n);
++			const r = await sys(NR.getdents64, fd, ua(off), n);
++			if (r > 0n) copyOut(off, Number(r), dirp);
++			return sret(r);
++		}),
++		__syscall_getcwd: S(async (buf: number, size: number) => {
++			reset();
++			const off = balloc(Math.min(size, 4096));
++			const r = await sys(NR.getcwd, ua(off), Math.min(size, 4096));
++			if (r > 0n) copyOut(off, Number(r), buf);
++			return sret(r);
++		}),
++		__syscall_chdir: S(async (path: number) => { reset(); return sret(await sys(NR.chdir, pathIn(path))); }),
++		__syscall_chmod: S(async (path: number, mode: number) => { reset(); return sret(await sys(NR.fchmodat, AT_FDCWD, pathIn(path), mode, 0)); }),
++		__syscall_fchmod: S(async (fd: number, mode: number) => sret(await sys(NR.fchmod, fd, mode))),
++		__syscall_fchown32: S(async (fd: number, u: number, g: number) => sret(await sys(NR.fchown, fd, u, g))),
++		__syscall_fchownat: S(async (dirfd: number, path: number, u: number, g: number, flags: number) => { reset(); return sret(await sys(NR.fchownat, dirfd, pathIn(path), u, g, flags)); }),
++		__syscall_faccessat: S(async (dirfd: number, path: number, amode: number, flags: number) => {
++			reset();
++			return sret(await sys(flags ? NR.faccessat2 : NR.faccessat, dirfd, pathIn(path), amode, flags));
++		}),
++		__syscall_mkdirat: S(async (dirfd: number, path: number, mode: number) => { reset(); return sret(await sys(NR.mkdirat, dirfd, pathIn(path), mode)); }),
++		__syscall_unlinkat: S(async (dirfd: number, path: number, flags: number) => { reset(); return sret(await sys(NR.unlinkat, dirfd, pathIn(path), flags)); }),
++		__syscall_rmdir: S(async (path: number) => { reset(); return sret(await sys(NR.unlinkat, AT_FDCWD, pathIn(path), 0x200)); }),
++		__syscall_renameat: S(async (od: number, op: number, nd: number, np: number) => { reset(); return sret(await sys(NR.renameat2, od, pathIn(op), nd, pathIn(np), 0)); }),
++		__syscall_readlinkat: S(async (dirfd: number, path: number, buf: number, size: number) => {
++			reset();
++			const p = pathIn(path), n = Math.min(size, 4096), off = balloc(n);
++			const r = await sys(NR.readlinkat, dirfd, p, ua(off), n);
++			if (r > 0n) copyOut(off, Number(r), buf);
++			return sret(r);
++		}),
++		__syscall_symlinkat: S(async (target: number, dirfd: number, path: number) => { reset(); return sret(await sys(NR.symlinkat, pathIn(target), dirfd, pathIn(path))); }),
++		__syscall_utimensat: S(async (dirfd: number, path: number, times: number, flags: number) => {
++			reset();
++			const p = pathIn(path);
++			let tp = 0;
++			if (times) {
++				view();
++				const off = balloc(32), b = new DataView(new ArrayBuffer(32));
++				for (let i = 0; i < 2; i++) {
++					b.setBigInt64(i * 16, dv.getBigInt64(times + i * 16, true), true);
++					b.setBigInt64(i * 16 + 8, BigInt(dv.getInt32(times + i * 16 + 8, true)), true);
++				}
++				t.put(off, new Uint8Array(b.buffer));
++				tp = ua(off);
++			}
++			return sret(await sys(NR.utimensat, dirfd, p, tp, flags));
++		}),
++		__syscall_dup: S(async (fd: number) => sret(await sys(NR.dup, fd))),
++		__syscall_dup3: S(async (fd: number, fd2: number, flags: number) => sret(await sys(NR.dup3, fd, fd2, flags))),
++		__syscall_pipe: S(async (fds: number) => {
++			reset();
++			const off = balloc(8);
++			const r = await sys(NR.pipe2, ua(off), 0);
++			if (r >= 0n) copyOut(off, 8, fds);
++			return sret(r);
++		}),
++		__syscall_poll: S(async (fds: number, nfds: number, timeout: number) => {
++			reset();
++			const off = copyIn(fds, nfds * 8);
++			let ts = 0;
++			if (timeout >= 0) {
++				const o = balloc(16), b = new DataView(new ArrayBuffer(16));
++				b.setBigInt64(0, BigInt(Math.floor(timeout / 1000)), true);
++				b.setBigInt64(8, BigInt((timeout % 1000) * 1e6), true);
++				t.put(o, new Uint8Array(b.buffer));
++				ts = ua(o);
++			}
++			const r = await sys(NR.ppoll, ua(off), nfds, ts, 0, 8);
++			if (r >= 0n) copyOut(off, nfds * 8, fds);
++			return sret(r);
++		}),
++		__syscall_ftruncate64: S(async (fd: number, len: bigint) => sret(await sys(NR.ftruncate, fd, len))),
++		__syscall_fdatasync: S(async (fd: number) => sret(await sys(NR.fdatasync, fd))),
++		__syscall_fallocate: S(async (fd: number, mode: number, off: bigint, len: bigint) => sret(await sys(NR.fallocate, fd, mode, off, len))),
++
++		// ---- sockets (sockaddr and the option values are the same bytes on arm64) ----
++		__syscall_socket: S(async (domain: number, type: number, proto: number) => sret(await sys(NR.socket, domain, type, proto))),
++		__syscall_bind: S(async (fd: number, addr: number, len: number) => { reset(); return sret(await sys(NR.bind, fd, ua(copyIn(addr, len)), len)); }),
++		__syscall_connect: S(async (fd: number, addr: number, len: number) => { reset(); return sret(await sys(NR.connect, fd, ua(copyIn(addr, len)), len)); }),
++		__syscall_listen: S(async (fd: number, backlog: number) => sret(await sys(NR.listen, fd, backlog))),
++		__syscall_accept4: S(async (fd: number, addr: number, lenp: number, flags: number) => {
++			reset();
++			view();
++			const len = addr && lenp ? dv.getUint32(lenp, true) : 0;
++			const ao = addr ? balloc(Math.max(len, 1)) : 0, lo = addr ? balloc(4) : 0;
++			if (addr) t.put(lo, new Uint8Array(new Uint32Array([len]).buffer));
++			const r = await sys(NR.accept4, fd, addr ? ua(ao) : 0, addr ? ua(lo) : 0, flags);
++			if (r >= 0n && addr) {
++				const got = bdv(lo, 4).getUint32(0, true);
++				copyOut(ao, Math.min(got, len), addr);
++				setU32(lenp, got);
++			}
++			return sret(r);
++		}),
++		__syscall_getsockname: S(async (fd: number, addr: number, lenp: number) => sockName(NR.getsockname, fd, addr, lenp)),
++		__syscall_getpeername: S(async (fd: number, addr: number, lenp: number) => sockName(NR.getpeername, fd, addr, lenp)),
++		__syscall_sendto: S(async (fd: number, buf: number, len: number, flags: number, addr: number, alen: number) => {
++			reset();
++			const ao = addr ? ua(copyIn(addr, alen)) : 0;
++			const n = Math.min(len, room());
++			const off = copyIn(buf, n);
++			if (t.trace) t.log(`[native] ${t.name}[${t.pid}] send ${Buffer.from(t.bytes(off, Math.min(96, n))).toString("hex")}`);
++			return sret(await sys(NR.sendto, fd, ua(off), n, flags, ao, addr ? alen : 0));
++		}),
++		__syscall_recvfrom: S(async (fd: number, buf: number, len: number, flags: number, addr: number, lenp: number) => {
++			reset();
++			view();
++			const alen = addr && lenp ? dv.getUint32(lenp, true) : 0;
++			const ao = addr ? balloc(Math.max(alen, 1)) : 0, lo = addr ? balloc(4) : 0;
++			if (addr) t.put(lo, new Uint8Array(new Uint32Array([alen]).buffer));
++			const n = Math.min(len, room());
++			const off = balloc(n);
++			const r = await sys(NR.recvfrom, fd, ua(off), n, flags, addr ? ua(ao) : 0, addr ? ua(lo) : 0);
++			if (r > 0n) copyOut(off, Number(r), buf);
++			if (t.trace && r > 0n) t.log(`[native] ${t.name}[${t.pid}] recv ${Buffer.from(t.bytes(off, Math.min(96, Number(r)))).toString("hex")}`);
++			if (r >= 0n && addr) {
++				const got = bdv(lo, 4).getUint32(0, true);
++				copyOut(ao, Math.min(got, alen), addr);
++				setU32(lenp, got);
++			}
++			return sret(r);
++		}),
++		__syscall_sendmsg: S(async (fd: number, msg: number, flags: number) => {
++			reset();
++			view();
++			const name = dv.getUint32(msg, true), namelen = dv.getUint32(msg + 4, true);
++			const iov = dv.getUint32(msg + 8, true), iovlen = dv.getInt32(msg + 12, true);
++			const no = name ? ua(copyIn(name, namelen)) : 0;
++			const h = balloc(56), io = balloc(16);
++			const [doff, n] = gather(iovs(iov, iovlen));
++			const b = new DataView(new ArrayBuffer(56));
++			b.setBigUint64(0, BigInt(no), true);
++			b.setUint32(8, name ? namelen : 0, true);
++			b.setBigUint64(16, BigInt(ua(io)), true);
++			b.setBigUint64(24, 1n, true);
++			t.put(h, new Uint8Array(b.buffer));
++			const v = new DataView(new ArrayBuffer(16));
++			v.setBigUint64(0, BigInt(ua(doff)), true);
++			v.setBigUint64(8, BigInt(n), true);
++			t.put(io, new Uint8Array(v.buffer));
++			return sret(await sys(NR.sendmsg, fd, ua(h), flags));
++		}),
++		__syscall_getsockopt: S(async (fd: number, level: number, name: number, val: number, lenp: number) => {
++			reset();
++			view();
++			const len = lenp ? dv.getUint32(lenp, true) : 0;
++			const vo = balloc(Math.max(len, 16)), lo = balloc(4);
++			t.put(lo, new Uint8Array(new Uint32Array([len]).buffer));
++			const r = await sys(NR.getsockopt, fd, level, name, ua(vo), ua(lo));
++			if (r >= 0n) {
++				const got = bdv(lo, 4).getUint32(0, true);
++				copyOut(vo, Math.min(got, len), val);
++				setU32(lenp, got);
++			}
++			return sret(r);
++		}),
++		wasm_setsockopt: S(async (fd: number, level: number, name: number, val: number, len: number) => {
++			reset();
++			view();
++			if (level === 1 && (name === 66 || name === 67) && len >= 12) {
++				// SO_RCVTIMEO_NEW / SO_SNDTIMEO_NEW: Emscripten's timeval is {i64, i32}, arm64's {i64, i64}.
++				const off = balloc(16), b = new DataView(new ArrayBuffer(16));
++				b.setBigInt64(0, dv.getBigInt64(val, true), true);
++				b.setBigInt64(8, BigInt(dv.getInt32(val + 8, true)), true);
++				t.put(off, new Uint8Array(b.buffer));
++				return sret(await sys(NR.setsockopt, fd, level, name, ua(off), 16));
++			}
++			return sret(await sys(NR.setsockopt, fd, level, name, ua(copyIn(val, len)), len));
++		}),
++		wasm_shutdown: S(async (fd: number, how: number) => sret(await sys(NR.shutdown, fd, how))),
++		// php-wasm closes a socket's connection with this before close(): a shutdown.
++		wasm_close: S(async (fd: number) => { await sys(NR.shutdown, fd, 2); return 0; }),
++		// php-wasm's own wait for one fd (php_pollfd_for, and its select(), which asks POLLIN|POLLOUT for a read set):
++		// 1 when ready, 0 on timeout. A read set's readiness is select(2)'s, POLLIN (and HUP/ERR), not writability, or
++		// select() on a connected socket never blocks and its caller spins.
++		__asyncjs__wasm_poll_socket: S(async (fd: number, events: number, timeout: number) => {
++			reset();
++			const want = events === 5 ? 1 : events;
++			const off = balloc(8), b = new DataView(new ArrayBuffer(8));
++			b.setInt32(0, fd, true);
++			b.setInt16(4, want, true);
++			t.put(off, new Uint8Array(b.buffer));
++			let ts = 0;
++			if (timeout >= 0) {
++				const o = balloc(16), tb = new DataView(new ArrayBuffer(16));
++				tb.setBigInt64(0, BigInt(Math.floor(timeout / 1000)), true);
++				tb.setBigInt64(8, BigInt((timeout % 1000) * 1e6), true);
++				t.put(o, new Uint8Array(tb.buffer));
++				ts = ua(o);
++			}
++			const r = await sys(NR.ppoll, ua(off), 1, ts, 0, 8);
++			return r < 0n ? sret(r) : r > 0n ? 1 : 0;
++		}),
++		// Numeric addresses and /etc/hosts (read through the kernel); no DNS queries yet.
++		getaddrinfo: S(async (node: number, service: number, hint: number, out: number) => {
++			view();
++			const family = hint ? dv.getInt32(hint + 4, true) : 0;
++			const socktype = hint ? dv.getInt32(hint + 8, true) : 0, proto = hint ? dv.getInt32(hint + 12, true) : 0;
++			const flags = hint ? dv.getInt32(hint, true) : 0;
++			const port = service ? Number(cstr(service)) : 0;
++			if (Number.isNaN(port)) return -8; // EAI_SERVICE
++			let name = node ? cstr(node) : (flags & 1 /* AI_PASSIVE */ ? "0.0.0.0" : "127.0.0.1");
++			const v4 = (n: string) => { const q = n.split("."); return q.length === 4 && q.every((x) => /^\d{1,3}$/.test(x) && +x < 256) ? q.map(Number) : null; };
++			let addr = v4(name);
++			if (!addr && name === "::1") addr = [127, 0, 0, 1];
++			if (!addr) {
++				const hosts = dec.decode((await readFile("/etc/hosts")) ?? new Uint8Array());
++				for (const l of hosts.split("\n")) {
++					const f = l.replace(/#.*/, "").trim().split(/\s+/);
++					if (f.length > 1 && f.slice(1).includes(name) && v4(f[0]!)) { addr = v4(f[0]!); break; }
++				}
++			}
++			if (!addr) return -2; // EAI_NONAME
++			if (family !== 0 && family !== 2) return -6; // EAI_FAMILY
++			const types = socktype ? [socktype] : [1, 2];
++			let next = 0;
++			for (const st of types.reverse()) {
++				const sa = ex.malloc(16) as number, ai = ex.malloc(32) as number;
++				view();
++				u8.fill(0, sa, sa + 16);
++				dv.setUint16(sa, 2, true);
++				dv.setUint16(sa + 2, port, false);
++				addr.forEach((b, i) => dv.setUint8(sa + 4 + i, b));
++				u8.fill(0, ai, ai + 32);
++				dv.setInt32(ai + 4, 2, true);
++				dv.setInt32(ai + 8, st, true);
++				dv.setInt32(ai + 12, proto || (st === 1 ? 6 : 17), true);
++				dv.setUint32(ai + 16, 16, true);
++				dv.setUint32(ai + 20, sa, true);
++				dv.setUint32(ai + 28, next, true);
++				next = ai;
++			}
++			setU32(out, next);
++			void name;
++			return 0;
++		}),
++		getnameinfo: () => -4,
++		getprotobyname: () => 0,
++		getprotobynumber: () => 0,
++		_emscripten_lookup_name: (name: number) => {
++			const s = cstr(name);
++			if (s === "localhost") return 0x0100007f;
++			const q = s.split(".").map(Number);
++			return q.length === 4 && q.every((x) => x >= 0 && x < 256) ? (q[0]! | (q[1]! << 8) | (q[2]! << 16) | (q[3]! << 24)) >>> 0 : 0;
++		},
++
++		// ---- process ----
++		exit: S(async (code: number) => exitProcess(code)),
++		_abort_js: S(async () => abort("abort()")),
++		__assert_fail: S(async (cond: number, file: number, line: number, fn: number) => abort(`${cstr(file)}:${line}: ${fn ? cstr(fn) : "?"}: assertion "${cstr(cond)}" failed`)),
++		js_getpid: () => t.pid,
++		js_flock: S(async (fd: number, op: number) => sret(await sys(NR.flock, fd, op))),
++		getdtablesize: () => 1024,
++		emscripten_sleep: S(async (ms: number) => {
++			// php-wasm yields to its JS event loop with sleep(0) (before every select()); here there is none to yield to.
++			if (!(ms > 0)) return;
++			reset();
++			const o = balloc(16), b = new DataView(new ArrayBuffer(16));
++			b.setBigInt64(0, BigInt(Math.floor(ms / 1000)), true);
++			b.setBigInt64(8, BigInt((ms % 1000) * 1e6), true);
++			t.put(o, new Uint8Array(b.buffer));
++			await sys(NR.nanosleep, ua(o), 0);
++		}),
++		_setitimer_js: () => 0, // max_execution_time: not yet (needs signal delivery into the module)
++		__call_sighandler: S(async (fp: number, sig: number) => { await onOwnStack((ex.__indirect_function_table as WebAssembly.Table).get(fp), sig); }),
++		_emscripten_runtime_keepalive_clear: () => {},
++		_emscripten_system: (cmd: number) => (cmd ? -1 : 0),
++		_dlopen_js: () => 0,
++		_dlsym_js: () => 0,
++		js_open_process: () => -1,
++		js_waitpid: () => -1,
++		js_process_status: () => -1,
++		js_popen_get_pid_for_fd: () => -1,
++		js_popen_set_pid_for_fd: () => {},
++		js_popen_clear_pid_for_fd: () => {},
++		__asyncjs__js_popen_to_file: () => -1,
++		__asyncjs__js_module_onMessage: () => 0,
++		js_release_file_locks: () => {},
++		js_wasm_trace: () => {},
++		js_fd_read: S(async (fd: number, iov: number, cnt: number, pnum: number) => {
++			const r = await readv(fd, iov, cnt, null);
++			if (r >= 0n) setU32(pnum, Number(r));
++			return wret(r);
++		}),
++		swapcontext: () => -1,
++		makecontext: () => {},
++		getcontext: () => -1,
++		strptime: () => 0,
++
++		// ---- memory ----
++		emscripten_resize_heap: (want: number) => {
++			const cur = mem.buffer.byteLength, max = maxMemory();
++			want >>>= 0;
++			if (want <= cur) return 1;
++			if (want > max) return 0;
++			// Grow geometrically (as Emscripten's runtime does), up to the maximum.
++			const target = Math.min(max, Math.max(want, Math.ceil(cur * 1.2 / 65536) * 65536));
++			const delta = Math.ceil((target - cur) / 65536);
++			if (!host.reserve(delta * 65536)) return 0;
++			try { mem.grow(delta); } catch { host.reserve(-delta * 65536); return 0; }
++			memBytes += delta * 65536;
++			return 1;
++		},
++		emscripten_get_heap_max: () => maxMemory(),
++
++		// ---- time: the guest's clocks (UTC: the guest has no zone of its own) ----
++		emscripten_get_now: S(async () => clockMs(1)),
++		emscripten_date_now: S(async () => clockMs(0)),
++		_tzset_js: (tz: number, daylight: number, std: number, dst: number) => {
++			view();
++			dv.setUint32(tz, 0, true);
++			dv.setInt32(daylight, 0, true);
++			u8.set(enc.encode("UTC\0"), std);
++			u8.set(enc.encode("UTC\0"), dst);
++		},
++		_localtime_js: (time: bigint, p: number) => putTm(new Date(Number(time) * 1000), p),
++		_gmtime_js: (time: bigint, p: number) => putTm(new Date(Number(time) * 1000), p),
++		_mktime_js: (p: number): bigint => {
++			view();
++			const f = [0, 1, 2, 3, 4, 5].map((i) => dv.getInt32(p + i * 4, true));
++			const ms = Date.UTC(f[5]! + 1900, f[4]!, f[3]!, f[2]!, f[1]!, f[0]!);
++			if (Number.isNaN(ms)) return -1n;
++			putTm(new Date(ms), p);
++			return BigInt(Math.floor(ms / 1000));
++		},
++		_mmap_js: S(async (len: number, _prot: number, flags: number, fd: number, offset: bigint, allocated: number, addr: number) => {
++			// A file mapping: a private copy in the module's heap (MAP_SHARED writes are not written back).
++			const p = ex.emscripten_builtin_memalign(65536, len) as number;
++			if (!p) return -48; // ENOMEM
++			view();
++			u8.fill(0, p, p + len);
++			let at = 0;
++			while (at < len) {
++				reset();
++				const n = Math.min(len - at, room());
++				const off = balloc(n);
++				const r = await sys(NR.pread64, fd, ua(off), n, offset + BigInt(at));
++				if (r < 0n) { ex.free(p); return sret(r); }
++				if (r === 0n) break;
++				copyOut(off, Number(r), p + at);
++				at += Number(r);
++			}
++			setU32(allocated, 1);
++			setU32(addr, p);
++			void flags;
++			return 0;
++		}),
++		_munmap_js: () => 0,
++	};
++
++	const sockName = async (nr: number, fd: number, addr: number, lenp: number): Promise<number> => {
++		reset();
++		view();
++		const len = dv.getUint32(lenp, true);
++		const ao = balloc(Math.max(len, 1)), lo = balloc(4);
++		t.put(lo, new Uint8Array(new Uint32Array([len]).buffer));
++		const r = await sys(nr, fd, ua(ao), ua(lo));
++		if (r >= 0n) {
++			const got = bdv(lo, 4).getUint32(0, true);
++			copyOut(ao, Math.min(got, len), addr);
++			setU32(lenp, got);
++		}
++		return sret(r);
++	};
++
++	const wasi: Record<string, unknown> = {
++		fd_write: S(async (fd: number, iov: number, cnt: number, pnum: number) => {
++			const r = await writev(fd, iov, cnt, null);
++			if (r >= 0n) setU32(pnum, Number(r));
++			return wret(r);
++		}),
++		fd_read: S(async (fd: number, iov: number, cnt: number, pnum: number) => {
++			const r = await readv(fd, iov, cnt, null);
++			if (r >= 0n) setU32(pnum, Number(r));
++			return wret(r);
++		}),
++		fd_pwrite: S(async (fd: number, iov: number, cnt: number, off: bigint, pnum: number) => {
++			const r = await writev(fd, iov, cnt, off);
++			if (r >= 0n) setU32(pnum, Number(r));
++			return wret(r);
++		}),
++		fd_pread: S(async (fd: number, iov: number, cnt: number, off: bigint, pnum: number) => {
++			const r = await readv(fd, iov, cnt, off);
++			if (r >= 0n) setU32(pnum, Number(r));
++			return wret(r);
++		}),
++		fd_seek: S(async (fd: number, off: bigint, whence: number, newp: number) => {
++			const r = await sys(NR.lseek, fd, off, whence);
++			if (r >= 0n) { view(); dv.setBigInt64(newp, r, true); }
++			return wret(r);
++		}),
++		fd_close: S(async (fd: number) => wret(await sys(NR.close, fd))),
++		fd_sync: S(async (fd: number) => wret(await sys(NR.fsync, fd))),
++		fd_fdstat_get: S(async (fd: number, buf: number) => {
++			reset();
++			const so = balloc(STAT_ARM);
++			const r = await sys(NR.fstat, fd, ua(so));
++			if (r < 0n) return wret(r);
++			const mode = bdv(so, STAT_ARM).getUint32(16, true) & 0o170000;
++			const type = ({ 0o060000: 1, 0o020000: 2, 0o040000: 3, 0o100000: 4, 0o140000: 6, 0o120000: 7 } as Record<number, number>)[mode] ?? 0;
++			const fl = Number(await sys(NR.fcntl, fd, 3, 0));
++			let flags = 0;
++			if (fl >= 0) {
++				if (fl & 0o2000) flags |= 1; // APPEND
++				if (fl & 0o10000) flags |= 2; // DSYNC
++				if (fl & 0o4000) flags |= 4; // NONBLOCK
++				if (fl & 0o4010000) flags |= 16; // SYNC
++			}
++			let rights = 0xffffffffffffffffn;
++			if (type === 2) {
++				// A terminal has no seek or tell rights (isatty() in wasi-libc's style).
++				reset();
++				const to = balloc(36);
++				if ((await sys(NR.ioctl, fd, 0x5401, ua(to))) >= 0n) rights &= ~((1n << 2n) | (1n << 5n));
++			}
++			view();
++			u8.fill(0, buf, buf + 24);
++			dv.setUint8(buf, type);
++			dv.setUint16(buf + 2, flags, true);
++			dv.setBigUint64(buf + 8, rights, true);
++			dv.setBigUint64(buf + 16, rights, true);
++			return 0;
++		}),
++		environ_sizes_get: (countp: number, sizep: number) => {
++			setU32(countp, env.length);
++			setU32(sizep, env.reduce((n, s) => n + enc.encode(s).length + 1, 0));
++			return 0;
++		},
++		environ_get: (ptrs: number, buf: number) => {
++			view();
++			let at = buf;
++			env.forEach((s, i) => {
++				const b = enc.encode(s + "\0");
++				u8.set(b, at);
++				dv.setUint32(ptrs + i * 4, at, true);
++				at += b.length;
++			});
++			return 0;
++		},
++		clock_time_get: S(async (id: number, _prec: bigint, p: number) => {
++			reset();
++			const off = balloc(16);
++			const r = await sys(NR.clock_gettime, id, ua(off));
++			if (r < 0n) return wret(r);
++			const s = bdv(off, 16);
++			view();
++			dv.setBigUint64(p, s.getBigUint64(0, true) * 1000000000n + s.getBigUint64(8, true), true);
++			return 0;
++		}),
++		random_get: S(async (buf: number, len: number) => {
++			for (let at = 0; at < len;) {
++				reset();
++				const n = Math.min(len - at, room()), off = balloc(n);
++				const r = await sys(NR.getrandom, ua(off), n, 0);
++				if (r < 0n) return wret(r);
++				copyOut(off, Number(r), buf + at);
++				at += Number(r);
++			}
++			return 0;
++		}),
++		proc_exit: S(async (code: number) => exitProcess(code)),
++	};
++
++	let maxMem = 0;
++	const maxMemory = () => maxMem;
++
++	/** Instantiate the module (once): a process that never runs PHP (fpm's master) never pays for it. */
++	const instantiate = () => {
++		if (ex) return;
++		const missing: string[] = [];
++		const imports: Record<string, Record<string, unknown>> = { env: envImports, wasi_snapshot_preview1: wasi };
++		for (const imp of WebAssembly.Module.imports(m.module)) {
++			const mod = (imports[imp.module] ??= {});
++			if (imp.kind === "function" && !(imp.name in mod)) {
++				missing.push(`${imp.module}.${imp.name}`);
++				mod[imp.name] = () => { throw new Error(`${m.name}: unimplemented import ${imp.module}.${imp.name}`); };
++			}
++		}
++		if (missing.length) t.log(`[native] ${m.name}: unimplemented imports: ${missing.join(", ")}`);
++		const instance = new WebAssembly.Instance(m.module, imports as WebAssembly.Imports);
++		const e = instance.exports as Record<string, any>;
++		const bytes = (e.memory as WebAssembly.Memory).buffer.byteLength;
++		if (!host.reserve(bytes)) throw new Error(`no room in the isolate budget for ${bytes >> 20} MiB of module memory`);
++		ex = e;
++		mem = ex.memory as WebAssembly.Memory;
++		memBytes = bytes;
++		maxMem = prog.maxMemory ?? 1024 * 1048576;
++	};
++	(t as unknown as { onRelease?: () => void }).onRelease = () => { host.reserve(-memBytes); memBytes = 0; };
++
++	/** A NUL-terminated copy of `s` in the module's heap. */
++	const strdup = (s: string): number => {
++		const b = enc.encode(s + "\0");
++		const p = ex.malloc(b.length) as number;
++		view();
++		u8.set(b, p);
++		return p;
++	};
++	/** A whole file, read through the kernel (null: cannot open). */
++	const readFile = async (path: string): Promise<Uint8Array | null> => {
++		reset();
++		const fd = num(await sys(NR.openat, AT_FDCWD, bounceStr(path), 0o2000000, 0));
++		if (fd < 0) return null;
++		const parts: Uint8Array[] = [];
++		for (;;) {
++			reset();
++			const n = room(), off = balloc(n);
++			const r = num(await sys(NR.read, fd, ua(off), n));
++			if (r <= 0) break;
++			parts.push(t.bytes(off, r));
++		}
++		await sys(NR.close, fd);
++		const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
++		let at = 0;
++		for (const p of parts) { all.set(p, at); at += p.length; }
++		return all;
++	};
++	/** A NUL-separated /proc file: its fields. */
++	const procList = async (path: string): Promise<string[]> => {
++		const b = await readFile(path);
++		if (!b) return [];
++		const s = dec.decode(b);
++		return (s.endsWith("\0") ? s.slice(0, -1) : s).split("\0");
++	};
++	/** Write all of `b` to fd (looping on short writes): false on an error. */
++	const writeAll = async (fd: number, b: Uint8Array): Promise<boolean> => {
++		for (let at = 0; at < b.length;) {
++			reset();
++			const n = Math.min(b.length - at, room()), off = balloc(n);
++			t.put(off, b.subarray(at, at + n));
++			const r = await sys(NR.write, fd, ua(off), n);
++			if (r <= 0n) return false;
++			at += Number(r);
++		}
++		return true;
++	};
++	const sigaction = async (sig: number, handler: bigint) => {
++		reset();
++		const off = balloc(32), b = new DataView(new ArrayBuffer(32));
++		b.setBigUint64(0, handler, true);
++		t.put(off, new Uint8Array(b.buffer));
++		await sys(NR.rt_sigaction, sig, ua(off), 0, 8);
++	};
++	const sigmask = async (how: number, mask: bigint) => {
++		reset();
++		const off = balloc(8), b = new DataView(new ArrayBuffer(8));
++		b.setBigUint64(0, mask, true);
++		t.put(off, new Uint8Array(b.buffer));
++		await sys(NR.rt_sigprocmask, how, ua(off), 0, 8);
++	};
++	/** fork(): the child is a new instance of this module, which runs `role` (the kernel's kwnative.c). */
++	const fork = async (role: NativeRole): Promise<number> => {
++		t.forkRole = role;
++		const pid = num(await sys(NR.clone, 17 /* SIGCHLD */, 0, 0, 0, 0));
++		if (pid > 0) host.noteChild(pid, role);
++		return pid;
++	};
++
++	/** php-wasm's CLI (php -r, php script.php): run_cli. */
++	const phpCli = async (): Promise<number> => {
++		const argv = await procList("/proc/self/cmdline");
++		env = await procList("/proc/self/environ");
++		instantiate();
++		// As php-cli does: a closed connection does not kill the process (SIGPIPE ignored).
++		await sigaction(13, 1n);
++		await onOwnStack(ex.__wasm_call_ctors);
++		utcName = strdup("UTC");
++		if (prog.phpIni && ex.wasm_set_phpini_path) ex.wasm_set_phpini_path(strdup(prog.phpIni));
++		for (const a of argv.length ? argv : [m.name]) ex.wasm_add_cli_arg(strdup(a));
++		const code = (await onOwnStack(ex.run_cli)) as number;
++		return exitProcess(code | 0);
++	};
++
++	// ---- php-fpm: the master in this glue, the workers on php-wasm's request SAPI ----
++
++	/** php-fpm's command line and config (-y FILE, -c INI, -F, -D; [global] and one pool). */
++	const fpmConfig = async (argv: string[]): Promise<FpmConfig> => {
++		let conf = prog.fpmConf ?? "/etc/php84/php-fpm.conf", ini = prog.phpIni, fg = false;
++		for (let i = 1; i < argv.length; i++) {
++			const a = argv[i]!;
++			if (a === "-y" || a === "--fpm-config") conf = argv[++i]!;
++			else if (a === "-c" || a === "--php-ini") ini = argv[++i]!;
++			else if (a === "-F" || a === "--nodaemonize") fg = true;
++		}
++		const text = dec.decode((await readFile(conf)) ?? new Uint8Array());
++		const g: Record<string, string> = {}, pool: Record<string, string> = {};
++		let sec = "";
++		for (const raw of text.split("\n")) {
++			const line = raw.replace(/[;#].*$/, "").trim();
++			const h = /^\[(.+)\]$/.exec(line);
++			if (h) { sec = h[1]!; continue; }
++			const kv = /^([^=]+?)\s*=\s*(.*)$/.exec(line);
++			if (!kv) continue;
++			(sec === "global" ? g : pool)[kv[1]!] = kv[2]!.replace(/^"(.*)"$/, "$1");
++		}
++		const daemonize = !fg && (g.daemonize ?? "yes") !== "no";
++		return { daemonize, pid: g.pid, listen: pool.listen ?? "127.0.0.1:9000", owner: pool["listen.owner"], group: pool["listen.group"], mode: parseInt(pool["listen.mode"] ?? "0660", 8),
++			user: pool.user, poolGroup: pool.group, children: Math.max(1, parseInt(pool["pm.max_children"] ?? "1", 10) || 1), ini };
++	};
++	const idOf = async (file: string, name: string | undefined): Promise<number> => {
++		if (!name) return -1;
++		if (/^\d+$/.test(name)) return Number(name);
++		for (const l of dec.decode((await readFile(file)) ?? new Uint8Array()).split("\n")) {
++			const f = l.split(":");
++			if (f[0] === name) return Number(f[2]);
++		}
++		return -1;
++	};
++
++	const fpmMain = async (): Promise<number> => {
++		const argv = await procList("/proc/self/cmdline");
++		const c = await fpmConfig(argv);
++		if (c.daemonize) {
++			// The caller (an init script) gets its exit status once the master runs.
++			const pid = await fork({ kind: "fpm-master", conf: c });
++			return exitProcess(pid > 0 ? 0 : 1);
++		}
++		return fpmMaster(c);
++	};
++
++	const fpmMaster = async (c: FpmConfig): Promise<number> => {
++		await sys(NR.setsid);
++		reset();
++		const devnull = num(await sys(NR.openat, AT_FDCWD, bounceStr("/dev/null"), 2, 0));
++		if (devnull >= 0) for (const fd of [0, 1, 2]) await sys(NR.dup3, devnull, fd, 0);
++		if (devnull > 2) await sys(NR.close, devnull);
++		// The listening socket (unix path, or host:port).
++		let fd: number;
++		const unix = !/^[\d.]*:?\d+$/.test(c.listen) && !c.listen.includes(":");
++		if (unix) {
++			fd = num(await sys(NR.socket, 1, 1, 0));
++			reset();
++			await sys(NR.unlinkat, AT_FDCWD, bounceStr(c.listen), 0);
++			reset();
++			const p = enc.encode(c.listen), off = balloc(110), b = new Uint8Array(110);
++			b[0] = 1; b.set(p.subarray(0, 107), 2);
++			t.put(off, b);
++			if (num(await sys(NR.bind, fd, ua(off), 2 + p.length + 1)) < 0) return exitProcess(78);
++			const uid = await idOf("/etc/passwd", c.owner), gid = await idOf("/etc/group", c.group ?? c.owner);
++			reset();
++			await sys(NR.fchownat, AT_FDCWD, bounceStr(c.listen), uid, gid, 0);
++			reset();
++			await sys(NR.fchmodat, AT_FDCWD, bounceStr(c.listen), c.mode, 0);
++		} else {
++			const [hostPart, port] = c.listen.includes(":") ? c.listen.split(":") : ["127.0.0.1", c.listen];
++			fd = num(await sys(NR.socket, 2, 1, 0));
++			reset();
++			const one = balloc(4);
++			t.put(one, new Uint8Array([1, 0, 0, 0]));
++			await sys(NR.setsockopt, fd, 1, 2, ua(one), 4); // SO_REUSEADDR
++			const off = balloc(16), b = new DataView(new ArrayBuffer(16));
++			b.setUint16(0, 2, true);
++			b.setUint16(2, Number(port), false);
++			(hostPart || "127.0.0.1").split(".").forEach((x, i) => b.setUint8(4 + i, Number(x)));
++			t.put(off, new Uint8Array(b.buffer));
++			if (num(await sys(NR.bind, fd, ua(off), 16)) < 0) return exitProcess(78);
++		}
++		await sys(NR.listen, fd, 511);
++		if (c.pid) await writeFileAt(c.pid, `${t.pid}\n`);
++		const uid = await idOf("/etc/passwd", c.user), gid = await idOf("/etc/group", c.poolGroup ?? c.user);
++		// Signals by signalfd: the module has no handlers in the kernel.
++		const sigs = (1n << 2n) | (1n << 1n) | (1n << 14n) | (1n << 16n) | (1n << 9n); // INT, QUIT, TERM, CHLD, USR1 (bit = sig - 1)
++		await sigmask(0 /* SIG_BLOCK */, sigs);
++		const workers = new Set<number>();
++		const spawn = async () => {
++			const pid = await fork({ kind: "fpm-worker", fd, uid, gid, ini: c.ini });
++			if (pid > 0) workers.add(pid);
++		};
++		for (let i = 0; i < c.children; i++) await spawn();
++		reset();
++		const mo = balloc(8), mb = new DataView(new ArrayBuffer(8));
++		mb.setBigUint64(0, sigs, true);
++		t.put(mo, new Uint8Array(mb.buffer));
++		const sfd = num(await sys(NR.signalfd4, -1, ua(mo), 8, 0o2000000));
++		let stopping = false;
++		for (;;) {
++			reset();
++			const off = balloc(128);
++			const r = num(await sys(NR.read, sfd, ua(off), 128));
++			if (r < 128) continue;
++			const sig = bdv(off, 4).getUint32(0, true);
++			if (sig === 17) {
++				for (;;) {
++					const pid = num(await sys(NR.wait4, -1, 0, 1 /* WNOHANG */, 0));
++					if (pid <= 0) break;
++					workers.delete(pid);
++					if (!stopping) await spawn();
++				}
++				if (stopping && !workers.size) break;
++			} else if (sig === 2 || sig === 3 || sig === 15) {
++				stopping = true;
++				for (const pid of workers) await sys(NR.kill, pid, 9);
++				if (!workers.size) break;
++			}
++		}
++		if (unix) { reset(); await sys(NR.unlinkat, AT_FDCWD, bounceStr(c.listen), 0); }
++		if (c.pid) { reset(); await sys(NR.unlinkat, AT_FDCWD, bounceStr(c.pid), 0); }
++		return exitProcess(0);
++	};
++	const writeFileAt = async (path: string, text: string) => {
++		reset();
++		const fd = num(await sys(NR.openat, AT_FDCWD, bounceStr(path), 0o1101 | 0o2000000, 0o644)); // O_WRONLY|O_CREAT|O_TRUNC
++		if (fd < 0) return;
++		await writeAll(fd, enc.encode(text));
++		await sys(NR.close, fd);
++	};
++
++	const fpmWorker = async (r: Extract<NativeRole, { kind: "fpm-worker" }>): Promise<number> => {
++		await sigmask(2 /* SIG_SETMASK */, 0n);
++		await sigaction(13, 1n);
++		// PHP's own stderr (startup errors, errors with no error_log): the console when debugging, else nowhere.
++		reset();
++		const nullFd = num(await sys(NR.openat, AT_FDCWD, bounceStr(t.trace || prog.debugStderr ? "/dev/console" : "/dev/null"), 0o2000001, 0));
++		if (r.gid >= 0) { await sys(NR.setgroups, 0, 0); await sys(NR.setgid, r.gid); }
++		if (r.uid >= 0) await sys(NR.setuid, r.uid);
++		env = await procList("/proc/self/environ");
++		instantiate();
++		// php-wasm's SAPI writes the response to these files; here they are memfds this side reads back.
++		reset();
++		const memfd = async (name: string) => { reset(); return num(await sys(NR.memfd_create, bounceStr(name), 1 /* MFD_CLOEXEC */)); };
++		const outFd = await memfd("fpm-stdout"), hdrFd = await memfd("fpm-headers");
++		redirects.set("/request/stdout", outFd);
++		redirects.set("/request/headers", hdrFd);
++		redirects.set("/request/stderr", nullFd);
++		await onOwnStack(ex.__wasm_call_ctors);
++		utcName = strdup("UTC");
++		ex.wasm_set_sapi_name(strdup("fpm-fcgi"));
++		if (r.ini && ex.wasm_set_phpini_path) ex.wasm_set_phpini_path(strdup(r.ini));
++		await onOwnStack(ex.php_wasm_init);
++		for (;;) {
++			const conn = num(await sys(NR.accept4, r.fd, 0, 0, 0o2000000));
++			if (conn < 0) continue;
++			try { await fcgiServe(conn, outFd, hdrFd); } catch (e) { t.log(`[native] ${t.name}[${t.pid}]: request: ${(e as Error)?.stack ?? e}`); }
++			await sys(NR.close, conn);
++		}
++	};
++
++	/** Take the whole of a memfd's content, and empty it. */
++	const drain = async (fd: number): Promise<Uint8Array> => {
++		const size = num(await sys(NR.lseek, fd, 0, 2));
++		await sys(NR.lseek, fd, 0, 0);
++		const out = new Uint8Array(Math.max(0, size));
++		for (let at = 0; at < out.length;) {
++			reset();
++			const n = Math.min(out.length - at, room()), off = balloc(n);
++			const r = num(await sys(NR.read, fd, ua(off), n));
++			if (r <= 0) break;
++			t.get(off, r, out, at);
++			at += r;
++		}
++		await sys(NR.ftruncate, fd, 0);
++		await sys(NR.lseek, fd, 0, 0);
++		return out;
++	};
++
++	/** One FastCGI request on `conn` (the responder role), run by php-wasm's request SAPI. */
++	const fcgiServe = async (conn: number, outFd: number, hdrFd: number) => {
++		let buf = new Uint8Array(0);
++		const fill = async (n: number): Promise<boolean> => {
++			while (buf.length < n) {
++				reset();
++				const cap = room(), off = balloc(cap);
++				const r = num(await sys(NR.read, conn, ua(off), cap));
++				if (r <= 0) return false;
++				const nb = new Uint8Array(buf.length + r);
++				nb.set(buf);
++				t.get(off, r, nb, buf.length);
++				buf = nb;
++			}
++			return true;
++		};
++		const params: [string, string][] = [];
++		let pbuf = new Uint8Array(0);
++		const body: Uint8Array[] = [];
++		let reqId = 1;
++		for (;;) {
++			if (!(await fill(8))) return;
++			const type = buf[1]!, id = (buf[2]! << 8) | buf[3]!, len = (buf[4]! << 8) | buf[5]!, pad = buf[6]!;
++			if (!(await fill(8 + len + pad))) return;
++			const content = buf.slice(8, 8 + len);
++			buf = buf.slice(8 + len + pad);
++			reqId = id;
++			if (type === 4) { // PARAMS
++				if (len) { const nb = new Uint8Array(pbuf.length + len); nb.set(pbuf); nb.set(content, pbuf.length); pbuf = nb; }
++			} else if (type === 5) { // STDIN
++				if (!len) break;
++				body.push(content);
++			} else if (type === 2) return; // ABORT
++		}
++		for (let p = 0; p < pbuf.length;) {
++			const ln = () => { const b = pbuf[p]!; if (b < 128) { p += 1; return b; } const v = ((b & 127) << 24) | (pbuf[p + 1]! << 16) | (pbuf[p + 2]! << 8) | pbuf[p + 3]!; p += 4; return v; };
++			const nl = ln(), vl = ln();
++			params.push([dec.decode(pbuf.subarray(p, p + nl)), dec.decode(pbuf.subarray(p + nl, p + nl + vl))]);
++			p += nl + vl;
++		}
++		const P = new Map(params);
++		const owned: number[] = [];
++		const s = (v: string) => { const q = strdup(v); owned.push(q); return q; };
++		const uri = P.get("REQUEST_URI") ?? "/";
++		ex.wasm_set_request_uri(s(uri));
++		ex.wasm_set_query_string(s(P.get("QUERY_STRING") ?? ""));
++		ex.wasm_set_request_method(s(P.get("REQUEST_METHOD") ?? "GET"));
++		ex.wasm_set_request_host(s(P.get("HTTP_HOST") ?? P.get("SERVER_NAME") ?? "localhost"));
++		ex.wasm_set_request_port(Number(P.get("SERVER_PORT") ?? 80) || 80);
++		if (P.get("HTTP_COOKIE")) ex.wasm_set_cookies(s(P.get("HTTP_COOKIE")!));
++		if (P.get("CONTENT_TYPE")) ex.wasm_set_content_type(s(P.get("CONTENT_TYPE")!));
++		const blen = body.reduce((n, b) => n + b.length, 0);
++		if (blen) {
++			const bp = ex.malloc(blen + 1) as number;
++			owned.push(bp);
++			view();
++			let at = bp;
++			for (const b of body) { u8.set(b, at); at += b.length; }
++			u8[at] = 0;
++			ex.wasm_set_request_body(bp);
++		}
++		ex.wasm_set_content_length(blen || Number(P.get("CONTENT_LENGTH") ?? 0) || 0);
++		ex.wasm_set_path_translated(s(P.get("SCRIPT_FILENAME") ?? ""));
++		for (const [k, v] of params) ex.wasm_add_SERVER_entry(s(k), s(v));
++		await onOwnStack(ex.wasm_sapi_handle_request);
++		for (const q of owned) ex.free(q);
++		const out = await drain(outFd), hdr = dec.decode(await drain(hdrFd));
++		let status = 200, headers: string[] = [];
++		try { const h = JSON.parse(hdr) as { status?: number; headers?: string[] }; status = h.status ?? 200; headers = h.headers ?? []; } catch {}
++		const head = enc.encode(`Status: ${status}\r\n${headers.filter((h) => /^[^:\s]+: /.test(h) && !/^(status|__terminator__):/i.test(h)).map((h) => `${h}\r\n`).join("")}\r\n`);
++		const resp = new Uint8Array(head.length + out.length);
++		resp.set(head);
++		resp.set(out, head.length);
++		// FastCGI records: STDOUT (at most 65535 bytes each), an empty one, END_REQUEST.
++		const recs: Uint8Array[] = [];
++		const rec = (type: number, content: Uint8Array) => {
++			const pad = (8 - (content.length % 8)) % 8, r = new Uint8Array(8 + content.length + pad);
++			r.set([1, type, reqId >> 8, reqId & 255, content.length >> 8, content.length & 255, pad, 0]);
++			r.set(content, 8);
++			recs.push(r);
++		};
++		for (let at = 0; at < resp.length; at += 65528) rec(6, resp.subarray(at, Math.min(resp.length, at + 65528)));
++		rec(6, new Uint8Array(0));
++		rec(3, new Uint8Array(8));
++		const all = new Uint8Array(recs.reduce((n, r) => n + r.length, 0));
++		let at = 0;
++		for (const r of recs) { all.set(r, at); at += r.length; }
++		await writeAll(conn, all);
++	};
++
++	const role = host.takeRole(t);
++	return async (): Promise<number> => {
++		if (role?.kind === "fpm-master") return fpmMaster(role.conf);
++		if (role?.kind === "fpm-worker") return fpmWorker(role);
++		if (role) return exitProcess(127);
++		return prog.kind === "php-fpm" ? fpmMain() : phpCli();
++	};
++}
++
++interface FpmConfig {
++	daemonize: boolean;
++	pid?: string;
++	listen: string;
++	owner?: string;
++	group?: string;
++	mode: number;
++	user?: string;
++	poolGroup?: string;
++	children: number;
++	ini?: string;
++}
++
++/** What a fork of a native task runs (the child is a new instance of the module). */
++export type NativeRole =
++	| { kind: "fpm-master"; conf: FpmConfig }
++	| { kind: "fpm-worker"; fd: number; uid: number; gid: number; ini?: string };
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./js/core/native.ts $S/wasmproc/js/core/native.ts
+--- ./js/core/native.ts	1969-12-31 19:00:00
++++ $S/wasmproc/js/core/native.ts	2026-11-29 18:25:04
+@@ -0,0 +1,404 @@
++// SPDX-License-Identifier: MIT
++// Wasm-native processes: the host side of the kernel's kwnative.c.
++//
++// When the guest execs an ELF whose GNU build-id the registry knows, the
++// kernel asks this host to run the matching precompiled WebAssembly.Module
++// instead of interpreting the arm64 code. The task stays an ordinary task
++// (pid, mm, files, credentials, signals); only "run user code" changes.
++//
++//   wasm_native_lookup(id, len) -> handle        is there a module for this build-id?
++//   wasm_native_start(handle, pid, uaddr, phys, npages, parent) -> id
++//                                                 a new instance for the task, with its
++//                                                 bounce buffer (user address, page list);
++//                                                 parent: the task is a fork of that instance's
++//                                                 (it runs the role the parent gave its fork)
++//   wasm_native_run(id, regs) -> KW_EV_*          (JSPI) run until the next syscall
++//   wasm_native_release(id)                       the task exited or exec'd
++//
++// The module runs on a stack of its own (WebAssembly.promising). A syscall
++// from it (an import of its ABI glue, native-emscripten.ts) is handed to the
++// kernel as kwemu would: x8 and x0-x5 in the task's pt_regs, then
++// KW_EV_SYSCALL; the kernel runs it through the arm64 table, and the next
++// wasm_native_run() reads x0 and resumes the module. So each syscall costs
++// two stack switches and the kernel's own work, nothing else: the kernel's
++// VFS, page cache, sockets, futexes and /proc serve native and arm64 tasks
++// alike.
++//
++// Pointer arguments point into the task's bounce buffer: pinned anonymous
++// pages in its address space, which this side addresses by physical
++// address (an offset into the kernel's memory). The glue copies between the
++// module's memory and the buffer and translates its ABI's layouts to
++// arm64's.
++//
++// workerd does not compile wasm at run time, so modules come precompiled
++// with the bundle (a CompiledWasm import), keyed by build-id. A module's
++// memory is outside guest RAM: `reserve` accounts for it (isolate budget).
++
++import { emscriptenImports, type EmscriptenProgram, type NativeRole } from "./native-emscripten.ts";
++
++export const KW_EV_SYSCALL = 1;
++export const KW_EV_FAULT = 2;
++export const KW_EV_ILLEGAL = 3;
++
++/** pc while the kernel runs a native task's syscall: a restart moves it back by 4. */
++const SYSCALL_PC = 0x1000n;
++const PC_OFF = 31 * 8 + 8; // struct kw_regs: x[31], sp, pc
++
++/** One registered program: a module and how to run it. */
++export interface NativeModule {
++	/** For logs: "php84". */
++	name: string;
++	/** GNU build-ids (hex) of the arm64 ELFs this module stands in for. */
++	buildIds: string[];
++	module: WebAssembly.Module;
++	/** The module's ABI: only Emscripten (php-wasm) so far. */
++	abi: "emscripten";
++	/** ABI options (native-emscripten.ts). */
++	program?: EmscriptenProgram;
++}
++
++export interface NativeOptions {
++	modules: NativeModule[];
++	/**
++	 * Account `bytes` more (positive) or fewer of module memory; false refuses
++	 * the growth (the module then sees ENOMEM from its allocator).
++	 */
++	reserve?: (bytes: number) => boolean;
++	log?: (m: string) => void;
++	/** Log every syscall of native tasks (debugging). */
++	trace?: boolean;
++}
++
++export interface NativeStats {
++	execs: number;
++	syscalls: number;
++	instances: number;
++	memoryBytes: number;
++	/** Most module memory at once (bytes). */
++	peakBytes: number;
++	/** Wall ms from a syscall's hand-off to its result (the kernel, and whatever ran meanwhile). */
++	kernelMs: number;
++	/** Wall ms in the modules between syscalls. */
++	moduleMs: number;
++	/** Syscalls by number. */
++	byNr: Record<number, number>;
++}
++
++/** Linux errno to WASI errno (Emscripten's numbering). */
++const LINUX_TO_WASI: Record<number, number> = {
++	1: 63, 2: 44, 3: 71, 4: 27, 5: 29, 6: 60, 7: 1, 8: 45, 9: 8, 10: 12, 11: 6, 12: 48, 13: 2, 14: 21, 16: 10,
++	17: 20, 18: 75, 19: 43, 20: 54, 21: 31, 22: 28, 23: 41, 24: 33, 25: 59, 26: 74, 27: 22, 28: 51, 29: 70,
++	30: 69, 31: 34, 32: 64, 33: 18, 34: 68, 35: 16, 36: 37, 37: 46, 38: 52, 39: 55, 40: 32, 42: 49, 43: 24,
++	61: 61, 67: 47, 71: 65, 72: 36, 74: 9, 75: 61, 84: 25, 88: 57, 89: 17, 90: 35, 91: 67, 92: 50, 93: 66,
++	94: 66, 95: 58, 96: 5, 97: 5, 98: 3, 99: 4, 100: 38, 101: 40, 102: 39, 103: 13, 104: 15, 105: 42, 106: 30,
++	107: 53, 108: 64, 110: 73, 111: 14, 112: 23, 113: 23, 114: 7, 115: 26, 116: 72, 122: 19, 125: 11, 130: 62,
++	131: 56,
++};
++export function wasiErrno(linux: number): number {
++	return LINUX_TO_WASI[linux] ?? 29; // EIO
++}
++
++/**
++ * The kernel side of one native task: its pending syscall, the waits on
++ * both sides, and its bounce buffer.
++ */
++export class NativeTask {
++	readonly id: number;
++	readonly pid: number;
++	readonly uaddr: number;
++	readonly bounceBytes: number;
++	readonly name: string;
++	#phys: number[];
++	#contig: boolean;
++	#kmem: () => WebAssembly.Memory;
++	#k8: Uint8Array | null = null;
++	#regs = 0;
++	#pending: { nr: number; a: bigint[] } | null = null;
++	#result: ((r: bigint) => void) | null = null;
++	#kernelWait: ((ev: number) => void) | null = null;
++	#ended: number = 0; // a KW_EV_* trap to report, or -1: exited
++	#started = false;
++	#main: () => Promise<number>;
++	#onSyscall: (nr: number, kernelMs: number, moduleMs: number) => void;
++	#tIssue = 0;
++	#tResume = 0;
++	released = false;
++	log: (m: string) => void;
++	/** What the next fork of this task runs (native-emscripten.ts fork()). */
++	forkRole: NativeRole | null = null;
++	/** Set at start: the fork's parent instance. */
++	parent = 0;
++
++	constructor(o: { id: number; pid: number; uaddr: number; phys: number[]; kmem: () => WebAssembly.Memory; name: string; log: (m: string) => void; onSyscall: (nr: number, kernelMs: number, moduleMs: number) => void; main: (t: NativeTask) => () => Promise<number> }) {
++		this.id = o.id;
++		this.pid = o.pid;
++		this.uaddr = o.uaddr;
++		this.#phys = o.phys;
++		this.bounceBytes = o.phys.length * 4096;
++		this.#contig = o.phys.every((p, i) => i === 0 || p === o.phys[i - 1]! + 4096);
++		this.#kmem = o.kmem;
++		this.name = o.name;
++		this.log = o.log;
++		this.#onSyscall = o.onSyscall;
++		this.#main = o.main(this);
++	}
++
++	#kernel8(): Uint8Array {
++		const b = this.#kmem().buffer;
++		if (!this.#k8 || this.#k8.buffer !== b) this.#k8 = new Uint8Array(b);
++		return this.#k8;
++	}
++
++	/** Copy `src` into the bounce buffer at `off`. */
++	put(off: number, src: Uint8Array): void {
++		const k = this.#kernel8();
++		if (off < 0 || off + src.length > this.bounceBytes) throw new RangeError("bounce overflow");
++		if (this.#contig) {
++			k.set(src, this.#phys[0]! + off);
++			return;
++		}
++		for (let i = 0; i < src.length;) {
++			const o = off + i, po = o & 4095, n = Math.min(4096 - po, src.length - i);
++			k.set(src.subarray(i, i + n), this.#phys[o >>> 12]! + po);
++			i += n;
++		}
++	}
++
++	/** Copy `len` bytes at bounce offset `off` into `dst` at `at`. */
++	get(off: number, len: number, dst: Uint8Array, at: number): void {
++		const k = this.#kernel8();
++		if (off < 0 || off + len > this.bounceBytes) throw new RangeError("bounce overflow");
++		if (this.#contig) {
++			const p = this.#phys[0]! + off;
++			dst.set(k.subarray(p, p + len), at);
++			return;
++		}
++		for (let i = 0; i < len;) {
++			const o = off + i, po = o & 4095, n = Math.min(4096 - po, len - i);
++			const p = this.#phys[o >>> 12]! + po;
++			dst.set(k.subarray(p, p + n), at + i);
++			i += n;
++		}
++	}
++
++	/** A copy of `len` bytes at bounce offset `off`. */
++	bytes(off: number, len: number): Uint8Array {
++		const b = new Uint8Array(len);
++		this.get(off, len, b, 0);
++		return b;
++	}
++
++	/**
++	 * Hand syscall `nr` to the kernel; resolves with its result (x0, signed;
++	 * negative: -errno). Never resolves for exit and exit_group.
++	 */
++	trace = false;
++
++	sys(nr: number, ...a: (number | bigint)[]): Promise<bigint> {
++		if (this.trace) {
++			const p = this.#sys(nr, ...a);
++			p.then((r) => this.log(`[native] ${this.name}[${this.pid}] ${nr}(${a.map((v) => typeof v === "bigint" ? `0x${BigInt.asUintN(64, v).toString(16)}` : v).join(", ")}) = ${r}`));
++			return p;
++		}
++		return this.#sys(nr, ...a);
++	}
++
++	#sys(nr: number, ...a: (number | bigint)[]): Promise<bigint> {
++		if (this.#result) throw new Error(`native ${this.name}[${this.pid}]: syscall ${nr} while syscall ${this.#pending?.nr} is pending`);
++		return new Promise<bigint>((resolve) => {
++			this.#result = resolve;
++			this.#pending = { nr, a: a.map((v) => BigInt.asUintN(64, BigInt(v))) };
++			const w = this.#kernelWait;
++			if (w) {
++				this.#kernelWait = null;
++				w(this.#issue());
++			}
++		});
++	}
++
++	#issue(): number {
++		const p = this.#pending!;
++		this.#pending = null;
++		const dv = new DataView(this.#kmem().buffer);
++		const r = this.#regs;
++		for (let i = 0; i < 6; i++) dv.setBigUint64(r + i * 8, p.a[i] ?? 0n, true);
++		dv.setBigUint64(r + 8 * 8, BigInt(p.nr), true);
++		dv.setBigUint64(r + PC_OFF, SYSCALL_PC, true);
++		const now = performance.now();
++		this.#onSyscall(p.nr, 0, this.#tResume ? now - this.#tResume : 0);
++		this.#tIssue = now;
++		return KW_EV_SYSCALL;
++	}
++
++	/** wasm_native_run(): the last syscall's result in, the next syscall out. */
++	run(regs: number): number | Promise<number> {
++		this.#regs = regs;
++		if (!this.#started) {
++			this.#started = true;
++			this.#main().then(
++				(code) => this.#end(-1, code),
++				(e) => this.#trap(e));
++		} else if (this.#result) {
++			const dv = new DataView(this.#kmem().buffer);
++			if (dv.getBigUint64(regs + PC_OFF, true) !== SYSCALL_PC) {
++				// The kernel restarts the syscall (a signal without a handler
++				// interrupted it): as an SVC re-executed, with the registers it set.
++				dv.setBigUint64(regs + PC_OFF, SYSCALL_PC, true);
++				return KW_EV_SYSCALL;
++			}
++			const r = this.#result;
++			this.#result = null;
++			this.#tResume = performance.now();
++			this.#onSyscall(-1, this.#tResume - this.#tIssue, 0);
++			r(dv.getBigInt64(regs, true));
++		}
++		if (this.#pending) return this.#issue();
++		if (this.#ended) return this.#endEvent();
++		return new Promise<number>((resolve) => (this.#kernelWait = resolve));
++	}
++
++	#endEvent(): number {
++		if (this.#ended > 0) {
++			const ev = this.#ended;
++			this.#ended = -1; // reported: if the kernel comes back, make it exit
++			return ev;
++		}
++		// Exited without exit_group (main returned), or after a reported trap.
++		this.#pending = { nr: 94, a: [BigInt(this.#exitCode)] };
++		this.#result = () => {};
++		return this.#issue();
++	}
++
++	#exitCode = 0;
++
++	#end(ev: number, code = 0): void {
++		this.#exitCode = code & 255;
++		this.#ended = ev;
++		this.#result = null;
++		const w = this.#kernelWait;
++		if (w) {
++			this.#kernelWait = null;
++			w(this.#endEvent());
++		}
++	}
++
++	#trap(e: unknown): void {
++		const msg = (e as Error)?.message ?? String(e);
++		this.log(`[native] ${this.name}[${this.pid}]: ${(e as Error)?.name ?? "error"}: ${msg}`);
++		if ((e as Error)?.stack) this.log(String((e as Error).stack).split("\n").slice(0, 8).join("\n"));
++		this.#exitCode = 128 + 4;
++		this.#end(/out of bounds/i.test(msg) ? KW_EV_FAULT : KW_EV_ILLEGAL);
++	}
++}
++
++/** The registry and the kernel's four imports. */
++export class NativeHost {
++	#opts: NativeOptions;
++	#kmem: () => WebAssembly.Memory;
++	#byId = new Map<string, number>();
++	#tasks = new Map<number, NativeTask>();
++	#next = 1;
++	/** Roles of forked children that have not started yet, by pid. */
++	#childRoles = new Map<number, NativeRole>();
++	log: (m: string) => void;
++	stats: NativeStats = { execs: 0, syscalls: 0, instances: 0, memoryBytes: 0, peakBytes: 0, kernelMs: 0, moduleMs: 0, byNr: {} };
++
++	constructor(opts: NativeOptions | undefined, kmem: () => WebAssembly.Memory, log: (m: string) => void) {
++		this.#opts = opts ?? { modules: [] };
++		this.#kmem = kmem;
++		this.log = this.#opts.log ?? log;
++		this.#opts.modules.forEach((m, i) => {
++			for (const id of m.buildIds) this.#byId.set(id.toLowerCase(), i + 1);
++		});
++	}
++
++	/** Account module memory (isolate budget): false refuses. */
++	reserve(bytes: number): boolean {
++		if (bytes > 0 && this.#opts.reserve && !this.#opts.reserve(bytes)) return false;
++		if (bytes < 0) this.#opts.reserve?.(bytes);
++		this.stats.memoryBytes += bytes;
++		if (this.stats.memoryBytes > this.stats.peakBytes) this.stats.peakBytes = this.stats.memoryBytes;
++		return true;
++	}
++
++	/** The parent's fork returned `pid`: the role it runs, if it has not started yet. */
++	noteChild(pid: number, role: NativeRole): void {
++		if (![...this.#tasks.values()].some((t) => t.pid === pid && t.parent)) this.#childRoles.set(pid, role);
++	}
++
++	/** At a fork's start: the role its parent gave it. */
++	takeRole(t: NativeTask): NativeRole | null {
++		if (!t.parent) return null;
++		const r = this.#childRoles.get(t.pid);
++		if (r) { this.#childRoles.delete(t.pid); return r; }
++		return this.#tasks.get(t.parent)?.forkRole ?? null;
++	}
++
++	/** The kernel has ended: drop every instance (and its memory's reservation). */
++	releaseAll(): void {
++		for (const t of this.#tasks.values()) {
++			t.released = true;
++			(t as unknown as { onRelease?: () => void }).onRelease?.();
++		}
++		this.#tasks.clear();
++		this.stats.instances = 0;
++	}
++
++	imports(): Record<string, unknown> {
++		const h = this;
++		const mem = () => new Uint8Array(this.#kmem().buffer);
++		return {
++			wasm_native_lookup(id: bigint, len: bigint): number {
++				if (!h.#byId.size) return 0;
++				const b = mem().subarray(Number(id), Number(id) + Number(len));
++				const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
++				return h.#byId.get(hex) ?? 0;
++			},
++			wasm_native_start(handle: number, pid: number, uaddr: bigint, phys: bigint, npages: bigint, parent: number): number {
++				const m = h.#opts.modules[handle - 1];
++				if (!m) return 0;
++				const dv = new DataView(h.#kmem().buffer);
++				const pages: number[] = [];
++				for (let i = 0; i < Number(npages); i++) pages.push(Number(dv.getBigUint64(Number(phys) + i * 8, true)));
++				const id = h.#next++;
++				try {
++					const t = new NativeTask({
++						id, pid, uaddr: Number(uaddr), phys: pages, kmem: h.#kmem, name: m.name, log: h.log,
++						onSyscall: (nr, km, mm) => {
++							const st = h.stats;
++							if (nr >= 0) { st.syscalls++; st.byNr[nr] = (st.byNr[nr] ?? 0) + 1; }
++							st.kernelMs += km;
++							st.moduleMs += mm;
++						},
++						main: (task) => { task.parent = parent | 0; return emscriptenImports(task, m, h); },
++					});
++					t.trace = !!h.#opts.trace;
++					h.#tasks.set(id, t);
++					if (t.trace) h.log(`[native] ${m.name}[${pid}]: instance ${id}, bounce 0x${t.uaddr.toString(16)} (${pages.length} pages)`);
++				} catch (e) {
++					h.log(`[native] ${m.name}[${pid}]: cannot start (${(e as Error)?.message ?? e}); running the arm64 ELF`);
++					return 0;
++				}
++				h.stats.execs++;
++				h.stats.instances = h.#tasks.size;
++				return id;
++			},
++			wasm_native_run: new WebAssembly.Suspending((id: number, regs: bigint): number | Promise<number> => {
++				const t = h.#tasks.get(id);
++				if (!t) {
++					h.log(`[native] run of unknown instance ${id}`);
++					return KW_EV_ILLEGAL;
++				}
++				return t.run(Number(regs));
++			}),
++			wasm_native_release(id: number): void {
++				const t = h.#tasks.get(id);
++				if (!t) return;
++				t.released = true;
++				h.#tasks.delete(id);
++				h.stats.instances = h.#tasks.size;
++				(t as unknown as { onRelease?: () => void }).onRelease?.();
++			},
++		};
++	}
++}
+diff --color -ruN -x node_modules -x .cloudflare -x .env -x .dev.vars -x .wrangler -x *.wasm ./kernel/patches/linux/0060-wasm-run-wasm-native-processes.patch $S/wasmproc/kernel/patches/linux/0060-wasm-run-wasm-native-processes.patch
+--- ./kernel/patches/linux/0060-wasm-run-wasm-native-processes.patch	1969-12-31 19:00:00
++++ $S/wasmproc/kernel/patches/linux/0060-wasm-run-wasm-native-processes.patch	2026-11-29 18:34:32
+@@ -0,0 +1,459 @@
++From de92fa0b0765ee9443b67ba495d7d9e36262e5cc Mon Sep 17 00:00:00 2001
++From: Ivar Vong <kernel-wasm@localhost>
++Date: Sun, 29 Nov 2026 22:24:08 +0000
++Subject: [PATCH] wasm: run wasm-native processes
++
++An exec whose ELF carries a GNU build-id for which the host holds a
++precompiled wasm module runs that module instead of interpreting the
++arm64 code. The task keeps the mm load_elf_binary() built, its
++credentials, files and signals; only the step of user_mode_loop() that
++runs user code changes. The host runs the module until its next syscall,
++which it writes into pt_regs as kwemu would (x8, x0-x5), and the syscall
++then runs through the arm64 table as one from kwemu.
++
++The module's memory is its own WebAssembly.Memory in the host. Pointer
++arguments point into a bounce buffer, anonymous memory mapped into the
++task at exec and pinned, which the host addresses by physical address,
++so uaccess and the syscalls stay as they are.
++
++A fork of a native task (not vfork, not a thread) starts a new instance
++of the module, which the host tells it is the parent's child; a wasm
++stack cannot be copied.
++exec from a native task drops the instance.
++---
++ arch/wasm/include/asm/kwnative.h  |  19 +++
++ arch/wasm/include/asm/processor.h |   8 ++
++ arch/wasm/kernel/Makefile         |   1 +
++ arch/wasm/kernel/kwnative.c       | 232 ++++++++++++++++++++++++++++++
++ arch/wasm/kernel/process.c        |  20 +++
++ arch/wasm/kernel/traps.c          |  46 ++++++
++ 6 files changed, 326 insertions(+)
++ create mode 100644 arch/wasm/include/asm/kwnative.h
++ create mode 100644 arch/wasm/kernel/kwnative.c
++
++diff --git a/arch/wasm/include/asm/kwnative.h b/arch/wasm/include/asm/kwnative.h
++new file mode 100644
++index 000000000..5f84555d2
++--- /dev/null
+++++ b/arch/wasm/include/asm/kwnative.h
++@@ -0,0 +1,19 @@
+++/* SPDX-License-Identifier: GPL-2.0-only */
+++/* Wasm-native processes (kernel/kwnative.c). */
+++
+++#ifndef _ASM_WASM_KWNATIVE_H
+++#define _ASM_WASM_KWNATIVE_H
+++
+++struct pt_regs;
+++struct task_struct;
+++
+++/* After an exec (thread.native_check): run the new image as a wasm module? */
+++void kw_native_exec(void);
+++/* (JSPI) Run current's module until its next syscall: a KW_EV_*. */
+++unsigned int kw_native_run(struct pt_regs *regs);
+++/* @t's host instance id, or 0. */
+++int kw_native_id(struct task_struct *t);
+++/* Drop @t's instance, if any (exit, exec). */
+++void kw_native_release(struct task_struct *t);
+++
+++#endif /* _ASM_WASM_KWNATIVE_H */
++diff --git a/arch/wasm/include/asm/processor.h b/arch/wasm/include/asm/processor.h
++index 91d4825df..3c8bda104 100644
++--- a/arch/wasm/include/asm/processor.h
+++++ b/arch/wasm/include/asm/processor.h
++@@ -48,6 +48,8 @@ void kw_cpu_relax(void);
++ void kw_cond_resched_poll(void);
++ #define arch_cond_resched_poll kw_cond_resched_poll
++ 
+++struct kw_native;
+++
++ struct thread_struct {
++ 	int (*fn)(void *);	/* kernel thread entry (until first run) */
++ 	void *fn_arg;
++@@ -57,6 +59,12 @@ struct thread_struct {
++ 	int park_state;		/* KW_PARK_* (asm/park.h) */
++ 	/* Forced telemetry (kwtel.c): shadow call stack, counters. */
++ 	struct kw_tel_task tel;
+++	/* Wasm-native process (kwnative.c): its host instance, or NULL. */
+++	struct kw_native *native;
+++	/* Set by exec: look the new image up at the first entry to user mode. */
+++	int native_check;
+++	/* A fork of a native task: its parent's instance (the child starts a new one). */
+++	int native_parent;
++ #ifdef CONFIG_SMP
++ 	/* The CPU whose host thread holds the task's wasm stack (process.c). */
++ 	int stack_cpu;
++diff --git a/arch/wasm/kernel/Makefile b/arch/wasm/kernel/Makefile
++index 7c9137050..3ae9aa401 100644
++--- a/arch/wasm/kernel/Makefile
+++++ b/arch/wasm/kernel/Makefile
++@@ -11,6 +11,7 @@ obj-$(CONFIG_KW_PARK) += park.o
++ obj-y += process.o
++ obj-y += prof.o
++ obj-y += kwtel.o
+++obj-y += kwnative.o
++ obj-y += ptrace.o
++ obj-y += random.o
++ obj-y += reboot.o
++diff --git a/arch/wasm/kernel/kwnative.c b/arch/wasm/kernel/kwnative.c
++new file mode 100644
++index 000000000..2a6e00298
++--- /dev/null
+++++ b/arch/wasm/kernel/kwnative.c
++@@ -0,0 +1,232 @@
+++// SPDX-License-Identifier: GPL-2.0-only
+++/*
+++ * Wasm-native processes.
+++ *
+++ * An exec whose ELF carries a GNU build-id for which the host holds a
+++ * precompiled wasm module runs that module instead of interpreting the arm64
+++ * code. Everything else stays: the task keeps the mm that load_elf_binary()
+++ * built (the ELF's mappings, the stack with argv, envp and auxv), its
+++ * credentials, files, signals and its place in the scheduler. Only the
+++ * "run user code" step of user_mode_loop() changes: instead of kw_run(), the
+++ * host runs the module until it makes a syscall, writes the syscall into
+++ * pt_regs as kwemu would (x8, x0-x5) and returns KW_EV_SYSCALL; the kernel
+++ * runs it through the normal arm64 syscall table and the next
+++ * wasm_native_run() hands the result (x0) back.
+++ *
+++ * The module's memory is its own WebAssembly.Memory in the host, outside
+++ * guest RAM, so the kernel never addresses it. Pointer arguments point into
+++ * a bounce buffer: anonymous memory mapped into the task at exec and pinned,
+++ * whose pages the host reads and writes by physical address (here, the
+++ * offset in the kernel's memory). uaccess, the syscalls and their arm64
+++ * layouts stay as they are; the host's glue translates the module's ABI to
+++ * arm64's and copies through the buffer.
+++ *
+++ * A native task's state is a wasm stack in the host, which cannot be copied:
+++ * its fork (not vfork, not a thread) gets a copy of the mm as usual and
+++ * starts a new instance of the module, which the host tells is the child of
+++ * the parent's (the glue forks only at points where it can start over). exec
+++ * from it drops the instance and loads the new image as usual.
+++ */
+++
+++#include <linux/elf.h>
+++#include <linux/file.h>
+++#include <linux/fs.h>
+++#include <linux/mm.h>
+++#include <linux/mman.h>
+++#include <linux/sched.h>
+++#include <linux/sched/mm.h>
+++#include <linux/sched/signal.h>
+++#include <linux/slab.h>
+++#include <asm/kwnative.h>
+++#include <asm/wasm.h>
+++
+++#define KW_NOTE_GNU_BUILD_ID	3
+++#define KW_BUILD_ID_MAX		20
+++#define KW_NOTE_MAX		4096
+++
+++/* 256 KiB: one syscall moves at most this much (the glue splits larger I/O). */
+++#define KW_NATIVE_BOUNCE_PAGES	64
+++
+++struct kw_native {
+++	int id;
+++	unsigned int npages;
+++	unsigned long uaddr;
+++	struct page *pages[KW_NATIVE_BOUNCE_PAGES];
+++	u64 phys[KW_NATIVE_BOUNCE_PAGES];
+++};
+++
+++/* A module for this build-id: its handle (> 0), or 0. */
+++int wasm_native_lookup(const u8 *id, unsigned long len)
+++	__unkernel_import(wasm_native_lookup);
+++/*
+++ * A new instance of @module for current, with its bounce buffer: its id
+++ * (> 0), or 0. @parent: current is a fork of that instance's task.
+++ */
+++int wasm_native_start(int module, int pid, unsigned long uaddr,
+++		      const u64 *phys, unsigned long npages, int parent)
+++	__unkernel_import(wasm_native_start);
+++/* (JSPI) Run instance @id until its next syscall (x8, x0-x5 in *regs): a KW_EV_*. */
+++unsigned int wasm_native_run(int id, struct pt_regs *regs)
+++	__unkernel_import(wasm_native_run);
+++/* The instance's task exited or exec'd: drop it. */
+++void wasm_native_release(int id)
+++	__unkernel_import(wasm_native_release);
+++
+++/* The ELF's NT_GNU_BUILD_ID: its length, or 0. */
+++static int kw_build_id(struct file *f, u8 *id)
+++{
+++	Elf64_Ehdr eh;
+++	Elf64_Phdr *ph = NULL;
+++	u8 *note = NULL;
+++	loff_t pos = 0;
+++	int i, len = 0;
+++
+++	if (kernel_read(f, &eh, sizeof(eh), &pos) != sizeof(eh))
+++		return 0;
+++	if (memcmp(eh.e_ident, ELFMAG, SELFMAG) ||
+++	    eh.e_ident[EI_CLASS] != ELFCLASS64 ||
+++	    eh.e_phentsize != sizeof(Elf64_Phdr) ||
+++	    !eh.e_phnum || eh.e_phnum > 64)
+++		return 0;
+++	ph = kmalloc_array(eh.e_phnum, sizeof(*ph), GFP_KERNEL);
+++	note = kmalloc(KW_NOTE_MAX, GFP_KERNEL);
+++	if (!ph || !note)
+++		goto out;
+++	pos = eh.e_phoff;
+++	if (kernel_read(f, ph, eh.e_phnum * sizeof(*ph), &pos) !=
+++	    eh.e_phnum * sizeof(*ph))
+++		goto out;
+++	for (i = 0; i < eh.e_phnum && !len; i++) {
+++		size_t sz = ph[i].p_filesz, off = 0;
+++
+++		if (ph[i].p_type != PT_NOTE || sz < sizeof(Elf64_Nhdr) ||
+++		    sz > KW_NOTE_MAX)
+++			continue;
+++		pos = ph[i].p_offset;
+++		if (kernel_read(f, note, sz, &pos) != sz)
+++			continue;
+++		while (off + sizeof(Elf64_Nhdr) <= sz) {
+++			Elf64_Nhdr *n = (Elf64_Nhdr *)(note + off);
+++			size_t name = off + sizeof(*n);
+++			size_t desc = name + ALIGN(n->n_namesz, 4);
+++			size_t next = desc + ALIGN(n->n_descsz, 4);
+++
+++			if (n->n_namesz > sz || n->n_descsz > sz || next > sz)
+++				break;
+++			if (n->n_type == KW_NOTE_GNU_BUILD_ID &&
+++			    n->n_namesz == 4 && !memcmp(note + name, "GNU", 4) &&
+++			    n->n_descsz && n->n_descsz <= KW_BUILD_ID_MAX) {
+++				memcpy(id, note + desc, n->n_descsz);
+++				len = n->n_descsz;
+++				break;
+++			}
+++			off = next;
+++		}
+++	}
+++out:
+++	kfree(note);
+++	kfree(ph);
+++	return len;
+++}
+++
+++static void kw_native_free(struct kw_native *n)
+++{
+++	unpin_user_pages(n->pages, n->npages);
+++	kfree(n);
+++}
+++
+++/* The bounce buffer in current's (new) mm, pinned. */
+++static struct kw_native *kw_native_bounce(void)
+++{
+++	unsigned long len = KW_NATIVE_BOUNCE_PAGES << PAGE_SHIFT, addr;
+++	struct kw_native *n;
+++	long got;
+++	int i;
+++
+++	n = kzalloc(sizeof(*n), GFP_KERNEL);
+++	if (!n)
+++		return NULL;
+++	addr = vm_mmap(NULL, 0, len, PROT_READ | PROT_WRITE,
+++		       MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE, 0);
+++	if (IS_ERR_VALUE(addr))
+++		goto fail;
+++	got = pin_user_pages_fast(addr, KW_NATIVE_BOUNCE_PAGES,
+++				  FOLL_WRITE | FOLL_LONGTERM, n->pages);
+++	if (got != KW_NATIVE_BOUNCE_PAGES) {
+++		if (got > 0)
+++			unpin_user_pages(n->pages, got);
+++		vm_munmap(addr, len);
+++		goto fail;
+++	}
+++	n->npages = KW_NATIVE_BOUNCE_PAGES;
+++	n->uaddr = addr;
+++	for (i = 0; i < KW_NATIVE_BOUNCE_PAGES; i++)
+++		n->phys[i] = __pa(page_address(n->pages[i]));
+++	return n;
+++fail:
+++	kfree(n);
+++	return NULL;
+++}
+++
+++/*
+++ * The first entry to user mode after an exec (start_thread() asked for the
+++ * check): is the new image one the host runs natively?
+++ */
+++void kw_native_exec(void)
+++{
+++	struct kw_native *n = NULL;
+++	struct file *exe;
+++	u8 id[KW_BUILD_ID_MAX];
+++	int len, module = 0, parent = current->thread.native_parent;
+++
+++	current->thread.native_check = 0;
+++	current->thread.native_parent = 0;
+++	exe = get_task_exe_file(current);
+++	if (exe) {
+++		len = kw_build_id(exe, id);
+++		fput(exe);
+++		if (len)
+++			module = wasm_native_lookup(id, len);
+++	}
+++	if (module > 0) {
+++		n = kw_native_bounce();
+++		if (!n)
+++			pr_warn_ratelimited("%s[%d]: no bounce buffer for its wasm module, running it as arm64\n",
+++					    current->comm, task_pid_nr(current));
+++	}
+++	if (n) {
+++		n->id = wasm_native_start(module, task_pid_nr(current), n->uaddr,
+++					  n->phys, n->npages, parent);
+++		if (n->id > 0) {
+++			current->thread.native = n;
+++			return;
+++		}
+++		vm_munmap(n->uaddr, n->npages << PAGE_SHIFT);
+++		kw_native_free(n);
+++	}
+++	/* A native task's fork has no arm64 state to go on with. */
+++	if (parent)
+++		force_sig(SIGKILL);
+++}
+++
+++int kw_native_id(struct task_struct *t)
+++{
+++	return t->thread.native ? t->thread.native->id : 0;
+++}
+++
+++unsigned int kw_native_run(struct pt_regs *regs)
+++{
+++	return wasm_native_run(current->thread.native->id, regs);
+++}
+++
+++/* exit_thread(), or start_thread() of an exec that replaced a native image. */
+++void kw_native_release(struct task_struct *t)
+++{
+++	struct kw_native *n = t->thread.native;
+++
+++	if (!n)
+++		return;
+++	t->thread.native = NULL;
+++	wasm_native_release(n->id);
+++	kw_native_free(n);
+++}
++diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
++index 00b403a73..d5735cf64 100644
++--- a/arch/wasm/kernel/process.c
+++++ b/arch/wasm/kernel/process.c
++@@ -24,6 +24,7 @@
++ #include <asm/entry.h>
++ #include <asm/kw_emu.h>
++ #include <asm/kwcpu.h>
+++#include <asm/kwnative.h>
++ #include <asm/kwtel.h>
++ #include <asm/park.h>
++ #include <asm/wasm.h>
++@@ -421,12 +422,27 @@ void flush_thread(void)
++ void exit_thread(struct task_struct *tsk)
++ {
++ 	kw_tel_exit(tsk);
+++	kw_native_release(tsk);
++ }
++ 
++ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
++ {
++ 	struct pt_regs *childregs = task_pt_regs(p);
++ 
+++	p->thread.native = NULL;
+++	p->thread.native_check = 0;
+++	p->thread.native_parent = 0;
+++	/*
+++	 * A native task's user state is a wasm stack in the host, which cannot
+++	 * be copied: its fork starts a new instance of the same module, which
+++	 * the host tells it is the child (kwnative.c). No threads, no vfork.
+++	 */
+++	if (unlikely(current->thread.native) && !args->fn) {
+++		if (args->flags & (CLONE_VM | CLONE_THREAD))
+++			return -ENOSYS;
+++		p->thread.native_check = 1;
+++		p->thread.native_parent = kw_native_id(current);
+++	}
++ 	task_thread_info(p)->flags |= _TIF_NEVER_RUN;
++ 	kw_tel_copy(p, args);
++ 
++@@ -478,6 +494,10 @@ void start_thread(struct pt_regs *regs, unsigned long pc, unsigned long sp)
++ 	regs->user.pc = pc;
++ 	regs->user.sp = sp;
++ 	regs->kernel = 0;
+++	/* An exec from a native image drops its instance; is the new one native? */
+++	kw_native_release(current);
+++	current->thread.native_check = 1;
+++	current->thread.native_parent = 0;
++ 	if (unlikely(kw_tel_active()))
++ 		kw_tel_exec();
++ }
++diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
++index b9462002e..c49c104f4 100644
++--- a/arch/wasm/kernel/traps.c
+++++ b/arch/wasm/kernel/traps.c
++@@ -17,6 +17,7 @@
++ #include <asm/irq.h>
++ #include <asm/kw_emu.h>
++ #include <asm/kwcpu.h>
+++#include <asm/kwnative.h>
++ #include <asm/kwprof.h>
++ #include <asm/kwtel.h>
++ #include <asm/park.h>
++@@ -155,6 +156,43 @@ static void do_user_interrupt(struct pt_regs *regs)
++ 	}
++ }
++ 
+++/*
+++ * One step of a native task: the module runs until its next syscall, which
+++ * then runs as one from kwemu. The module does not poll interrupts; as
+++ * kwemu's, its steps are charged KW_ENTRY_COST of the slice, and pending host
+++ * interrupts and the slice's end (the timer, the host yield) are taken
+++ * between steps. Not after every step: that reads the clock, and the guest
+++ * clock steps forward on every read (wasi.ts, vclock).
+++ */
+++static void native_user_mode(struct pt_regs *regs)
+++{
+++	struct kw_cpu *cpu = wasm_kw_cpu;
+++	unsigned int ev;
+++
+++	local_irq_enable();
+++	ev = kw_native_run(regs);
+++	local_irq_disable();
+++
+++	switch (ev) {
+++	case KW_EV_SYSCALL:
+++		do_syscall(regs);
+++		break;
+++	case KW_EV_FAULT:
+++		/* A wasm trap out of bounds of its memory. */
+++		do_user_trap(regs, SIGSEGV, SEGV_MAPERR, 0);
+++		break;
+++	default:
+++		/* Any other wasm trap (unreachable, a bad indirect call, ...). */
+++		do_user_trap(regs, SIGILL, ILL_ILLTRP, 0);
+++		break;
+++	}
+++	cpu->budget -= min(cpu->budget, KW_ENTRY_COST);
+++	if (IS_ENABLED(CONFIG_SMP) || READ_ONCE(wasm_host_irqs) || !cpu->budget) {
+++		do_user_interrupt(regs);
+++		cpu->budget = KW_SLICE;
+++	}
+++}
+++
++ void __noreturn user_mode_loop(struct pt_regs *regs)
++ {
++ 	struct kw_cpu *cpu = wasm_kw_cpu;
++@@ -173,6 +211,14 @@ void __noreturn user_mode_loop(struct pt_regs *regs)
++ 		if (unlikely(READ_ONCE(kw_park_users)))
++ 			kw_park_user();
++ 
+++		/* Wasm-native processes (kwnative.c): the host runs the module. */
+++		if (unlikely(current->thread.native_check))
+++			kw_native_exec();
+++		if (unlikely(current->thread.native)) {
+++			native_user_mode(regs);
+++			continue;
+++		}
+++
++ 		/*
++ 		 * Each entry to user mode is an exception return, and on arm64
++ 		 * ERET clears the local exclusive monitor (qemu-user does the
++-- 
++2.43.0
++

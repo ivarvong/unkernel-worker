@@ -5,3 +5,59 @@ node_modules/
 .dev.vars
 src/unkernel.wasm
 src/unkernel.wasm.part
+
+src/unkernel.wasm.orig
+src/unkernel.wasm.patched
+
+# hillclimb local state (not results JSON)
+hillclimb/state/
+hillclimb/logs/
+hillclimb/.dev.vars
+hillclimb/tokens.env
+.dev.vars
+dev-local/.dev.vars
+dev-local/.cloudflare/
+dev-local/.wrangler/
+# local deps in this worktree
+dev-local/node_modules/
+
+# hillclimb: generated / local-only
+hillclimb/state/
+hillclimb/logs/
+hillclimb/registry/
+hillclimb/tokens.env
+hillclimb/out/kprof/
+hillclimb/out/experiments/snaps/
+hillclimb/workloads/tree/
+hillclimb/workloads/access.log
+hillclimb/workloads/payload-100kb.json
+hillclimb/workloads/payload-1mb.json
+hillclimb/workloads/hello
+hillclimb/out/hostprof/
+hillclimb/out/wasm-func-names.json
+
+# redis-poc local secrets and probe output (results that belong in git live under docs/)
+secrets/
+tokens.env
+out/
+
+# wp / kotel local dev state
+dev/.cloudflare/
+dev/.wrangler/
+dev/.dev.vars
+dev/registry/
+dev/dev.pid
+dev/port
+dev/dev.log
+scripts/__pycache__/
+
+# native functions (tools/nativefn/build.sh): downloaded sources, guest git, host wasm
+build/
+src/nativefn.wasm
+
+# fastapi PoC local state
+dev/env.local
+dev/provision-*.log
+dev/node_modules
+dev/env.prod
+dev/deploy.log

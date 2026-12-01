@@ -1,0 +1,1752 @@
+{
+ "grid": {
+  "workload": "hog",
+  "golden": "mpl-8befb5c-v3s",
+  "instances": [
+   5,
+   6
+  ],
+  "seed": 7,
+  "base": {
+   "memoryMiB": 96,
+   "swapMiB": 1024,
+   "zswap": true
+  },
+  "points": [
+   {
+    "id": "c64-ws40",
+    "disk": {
+     "layout": "c64"
+    },
+    "params": {
+     "ws": 40,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "c64-ws80",
+    "disk": {
+     "layout": "c64"
+    },
+    "params": {
+     "ws": 80,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "c64-ws160",
+    "disk": {
+     "layout": "c64"
+    },
+    "params": {
+     "ws": 160,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "c64-ws320",
+    "disk": {
+     "layout": "c64"
+    },
+    "params": {
+     "ws": 320,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "c64-ws640",
+    "disk": {
+     "layout": "c64"
+    },
+    "params": {
+     "ws": 640,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "log-ws40",
+    "disk": {
+     "layout": "log"
+    },
+    "params": {
+     "ws": 40,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "log-ws80",
+    "disk": {
+     "layout": "log"
+    },
+    "params": {
+     "ws": 80,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "log-ws160",
+    "disk": {
+     "layout": "log"
+    },
+    "params": {
+     "ws": 160,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "log-ws320",
+    "disk": {
+     "layout": "log"
+    },
+    "params": {
+     "ws": 320,
+     "touches": 40000
+    }
+   },
+   {
+    "id": "log-ws640",
+    "disk": {
+     "layout": "log"
+    },
+    "params": {
+     "ws": 640,
+     "touches": 40000
+    }
+   }
+  ],
+  "name": "hog-ws"
+ },
+ "runId": "27i8wj",
+ "startedAt": "2026-11-29T19:02:48.212Z",
+ "wallS": 308.321,
+ "local": true,
+ "rows": [
+  {
+   "point": "c64-ws40",
+   "pass": "cold",
+   "layout": "c64",
+   "wall_s": 6,
+   "busy_s": 6,
+   "rows_written": 133,
+   "rows_prepare": 53,
+   "rows_read": 4972,
+   "golden_gets": 1527,
+   "golden_mb": 99.2,
+   "stored_mb": 1,
+   "usd": 0.0007,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 448,
+   "rss_delta_mb": 288,
+   "host_over_guest_mb": 192,
+   "host_disk_peak_mb": 17.7,
+   "swap_out_gib": 0,
+   "swap_in_gib": 0,
+   "rows_per_gib_swapout": null,
+   "read_p50_ms": 2,
+   "read_p99_ms": 24,
+   "sync_p50_ms": 2,
+   "sync_p99_ms": 5,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": "RSS>128MB headroom"
+  },
+  {
+   "point": "c64-ws80",
+   "pass": "cold",
+   "layout": "c64",
+   "wall_s": 15,
+   "busy_s": 15,
+   "rows_written": 11291,
+   "rows_prepare": 53,
+   "rows_read": 73921,
+   "golden_gets": 2796,
+   "golden_mb": 182.3,
+   "stored_mb": 95.1,
+   "usd": 0.0124,
+   "usd_rows": 0.0113,
+   "rss_peak_mb": 699,
+   "rss_delta_mb": 547,
+   "host_over_guest_mb": 451,
+   "host_disk_peak_mb": 27.3,
+   "swap_out_gib": 0.106,
+   "swap_in_gib": 0.081,
+   "rows_per_gib_swapout": 106016,
+   "read_p50_ms": 0,
+   "read_p99_ms": 17,
+   "sync_p50_ms": 4,
+   "sync_p99_ms": 35,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": "RSS>128MB headroom"
+  },
+  {
+   "point": "c64-ws160",
+   "pass": "cold",
+   "layout": "c64",
+   "wall_s": 32,
+   "busy_s": 30,
+   "rows_written": 29489,
+   "rows_prepare": 53,
+   "rows_read": 195923,
+   "golden_gets": 3584,
+   "golden_mb": 234,
+   "stored_mb": 182.8,
+   "usd": 0.031,
+   "usd_rows": 0.0295,
+   "rss_peak_mb": 813,
+   "rss_delta_mb": 364,
+   "host_over_guest_mb": 268,
+   "host_disk_peak_mb": 27.5,
+   "swap_out_gib": 0.253,
+   "swap_in_gib": 0.239,
+   "rows_per_gib_swapout": 116396,
+   "read_p50_ms": 0,
+   "read_p99_ms": 16,
+   "sync_p50_ms": 6,
+   "sync_p99_ms": 42,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": "RSS>128MB headroom"
+  },
+  {
+   "point": "c64-ws320",
+   "pass": "cold",
+   "layout": "c64",
+   "wall_s": 52,
+   "busy_s": 49,
+   "rows_written": 44931,
+   "rows_prepare": 53,
+   "rows_read": 269659,
+   "golden_gets": 3766,
+   "golden_mb": 245.8,
+   "stored_mb": 352.4,
+   "usd": 0.0466,
+   "usd_rows": 0.0449,
+   "rss_peak_mb": 832,
+   "rss_delta_mb": 132,
+   "host_over_guest_mb": 36,
+   "host_disk_peak_mb": 27.7,
+   "swap_out_gib": 0.439,
+   "swap_in_gib": 0.431,
+   "rows_per_gib_swapout": 102156,
+   "read_p50_ms": 0,
+   "read_p99_ms": 10,
+   "sync_p50_ms": 7,
+   "sync_p99_ms": 98,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log-ws40",
+   "pass": "cold",
+   "layout": "log",
+   "wall_s": 11,
+   "busy_s": 11,
+   "rows_written": 72,
+   "rows_prepare": 53,
+   "rows_read": 48,
+   "golden_gets": 318,
+   "golden_mb": 331.5,
+   "stored_mb": 0.4,
+   "usd": 0.0002,
+   "usd_rows": 0.0001,
+   "rss_peak_mb": 825,
+   "rss_delta_mb": 0,
+   "host_over_guest_mb": -96,
+   "host_disk_peak_mb": 16.9,
+   "swap_out_gib": 0,
+   "swap_in_gib": 0,
+   "rows_per_gib_swapout": null,
+   "read_p50_ms": 0,
+   "read_p99_ms": 22,
+   "sync_p50_ms": 1,
+   "sync_p99_ms": 64,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log-ws80",
+   "pass": "cold",
+   "layout": "log",
+   "wall_s": 13,
+   "busy_s": 13,
+   "rows_written": 547,
+   "rows_prepare": 53,
+   "rows_read": 23326,
+   "golden_gets": 780,
+   "golden_mb": 810.7,
+   "stored_mb": 112,
+   "usd": 0.0009,
+   "usd_rows": 0.0005,
+   "rss_peak_mb": 848,
+   "rss_delta_mb": 39,
+   "host_over_guest_mb": -57,
+   "host_disk_peak_mb": 23.2,
+   "swap_out_gib": 0.103,
+   "swap_in_gib": 0.08,
+   "rows_per_gib_swapout": 4774,
+   "read_p50_ms": 0,
+   "read_p99_ms": 18,
+   "sync_p50_ms": 1,
+   "sync_p99_ms": 75,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log-ws160",
+   "pass": "cold",
+   "layout": "log",
+   "wall_s": 42,
+   "busy_s": 42,
+   "rows_written": 1554,
+   "rows_prepare": 53,
+   "rows_read": 102706,
+   "golden_gets": 1041,
+   "golden_mb": 1080,
+   "stored_mb": 222.7,
+   "usd": 0.0021,
+   "usd_rows": 0.0016,
+   "rss_peak_mb": 862,
+   "rss_delta_mb": 15,
+   "host_over_guest_mb": -81,
+   "host_disk_peak_mb": 23.5,
+   "swap_out_gib": 0.251,
+   "swap_in_gib": 0.235,
+   "rows_per_gib_swapout": 5978,
+   "read_p50_ms": 0,
+   "read_p99_ms": 20,
+   "sync_p50_ms": 2,
+   "sync_p99_ms": 121,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "c64-ws640",
+   "pass": "cold",
+   "layout": "c64",
+   "wall_s": 132,
+   "busy_s": 132,
+   "rows_written": 100674,
+   "rows_prepare": 53,
+   "rows_read": 602841,
+   "golden_gets": 4736,
+   "golden_mb": 309.2,
+   "stored_mb": 663.9,
+   "usd": 0.1032,
+   "usd_rows": 0.1007,
+   "rss_peak_mb": 850,
+   "rss_delta_mb": 63,
+   "host_over_guest_mb": -34,
+   "host_disk_peak_mb": 27.6,
+   "swap_out_gib": 1.371,
+   "swap_in_gib": 0.777,
+   "rows_per_gib_swapout": 73404,
+   "read_p50_ms": 0,
+   "read_p99_ms": 20,
+   "sync_p50_ms": 6,
+   "sync_p99_ms": 65,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log-ws320",
+   "pass": "cold",
+   "layout": "log",
+   "wall_s": 49,
+   "busy_s": 49,
+   "rows_written": 1439,
+   "rows_prepare": 53,
+   "rows_read": 122042,
+   "golden_gets": 914,
+   "golden_mb": 949.6,
+   "stored_mb": 468.9,
+   "usd": 0.002,
+   "usd_rows": 0.0014,
+   "rss_peak_mb": 895,
+   "rss_delta_mb": 33,
+   "host_over_guest_mb": -63,
+   "host_disk_peak_mb": 23.5,
+   "swap_out_gib": 0.436,
+   "swap_in_gib": 0.427,
+   "rows_per_gib_swapout": 3177,
+   "read_p50_ms": 0,
+   "read_p99_ms": 14,
+   "sync_p50_ms": 5,
+   "sync_p99_ms": 131,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  },
+  {
+   "point": "log-ws640",
+   "pass": "cold",
+   "layout": "log",
+   "wall_s": 132,
+   "busy_s": 129,
+   "rows_written": 6727,
+   "rows_prepare": 53,
+   "rows_read": 341693,
+   "golden_gets": 1635,
+   "golden_mb": 1685.7,
+   "stored_mb": 666.6,
+   "usd": 0.0079,
+   "usd_rows": 0.0067,
+   "rss_peak_mb": 967,
+   "rss_delta_mb": 117,
+   "host_over_guest_mb": 21,
+   "host_disk_peak_mb": 23.5,
+   "swap_out_gib": 1.367,
+   "swap_in_gib": 0.775,
+   "rows_per_gib_swapout": 4881,
+   "read_p50_ms": 0,
+   "read_p99_ms": 11,
+   "sync_p50_ms": 20,
+   "sync_p99_ms": 135,
+   "jobs": 1,
+   "passed": 1,
+   "failed": "",
+   "resets": 0,
+   "hops": 0,
+   "flag": ""
+  }
+ ],
+ "points": [
+  {
+   "pt": {
+    "id": "c64-ws40",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "c64"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 6403,
+      "results": [
+       {
+        "name": "hog-40",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 6354,
+        "busyMs": 6294,
+        "rows": 80,
+        "reads": 4972,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 8,
+          "p50": 2,
+          "p99": 5,
+          "max": 5
+         }
+        ],
+        "read": [
+         {
+          "n": 1094,
+          "p50": 2,
+          "p99": 24,
+          "max": 34
+         }
+        ],
+        "host": 17682432,
+        "golden": {
+         "fetches": 718,
+         "chunks": 1527,
+         "bytes": 99151872,
+         "ms": 2953,
+         "maxMs": 33,
+         "hits": 899,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12558336,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 8,
+          "chunks": 8,
+          "rows": 35,
+          "blocks": 72,
+          "maxSaveRows": 13,
+          "syncMs": 17,
+          "maxSyncMs": 5,
+          "journaled": 35,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 18,
+          "reads": 1094,
+          "rowReads": 0,
+          "legacyReads": 0,
+          "goldenReads": 2532,
+          "zeroReads": 0,
+          "cacheHits": 29,
+          "peakBytes": 1654784,
+          "segs": 0,
+          "logEntries": 0,
+          "r2Chunks": 1527,
+          "r2Bytes": 99151872
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":40,\"pages\":10240,\"touches\":40000,\"fillMs\":523,\"touchMs\":1100,\"bad\":0,\"ok\":10240,\"okAll\":true}}\npswpin 0 pswpout 0",
+        "config": {
+         "layout": "c64",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s5-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 5
+       }
+      ],
+      "stored": 1024000,
+      "info": [
+       {
+        "databaseSize": 1024000,
+        "blocks": 0,
+        "chunkRows": 19,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c64-ws80",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "c64"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 15271,
+      "results": [
+       {
+        "name": "hog-80",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 15229,
+        "busyMs": 14931,
+        "rows": 11238,
+        "reads": 73921,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 635,
+          "p50": 4,
+          "p99": 35,
+          "max": 46
+         }
+        ],
+        "read": [
+         {
+          "n": 14101,
+          "p50": 0,
+          "p99": 17,
+          "max": 379
+         }
+        ],
+        "host": 27308032,
+        "golden": {
+         "fetches": 1362,
+         "chunks": 2796,
+         "bytes": 182317056,
+         "ms": 11510,
+         "maxMs": 379,
+         "hits": 3099,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12525568,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 416,
+          "chunks": 635,
+          "rows": 8284,
+          "blocks": 27860,
+          "maxSaveRows": 573,
+          "syncMs": 4484,
+          "maxSyncMs": 46,
+          "journaled": 8284,
+          "rmwRows": 6573,
+          "rmwLegacy": 0,
+          "rmwGolden": 18,
+          "reads": 14101,
+          "rowReads": 14603,
+          "legacyReads": 0,
+          "goldenReads": 6108,
+          "zeroReads": 704,
+          "cacheHits": 2799,
+          "peakBytes": 6291456,
+          "segs": 0,
+          "logEntries": 0,
+          "r2Chunks": 2796,
+          "r2Bytes": 182317056
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":80,\"pages\":20480,\"touches\":40000,\"fillMs\":1689,\"touchMs\":14047,\"bad\":0,\"ok\":20480,\"okAll\":true}}\npswpin 21152 pswpout 27788",
+        "config": {
+         "layout": "c64",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s6-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 10
+       }
+      ],
+      "stored": 95105024,
+      "info": [
+       {
+        "databaseSize": 95105024,
+        "blocks": 0,
+        "chunkRows": 1457,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c64-ws160",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "c64"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 31683,
+      "results": [
+       {
+        "name": "hog-160",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 31644,
+        "busyMs": 30293,
+        "rows": 29436,
+        "reads": 195923,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 1445,
+          "p50": 6,
+          "p99": 42,
+          "max": 2299
+         }
+        ],
+        "read": [
+         {
+          "n": 31432,
+          "p50": 0,
+          "p99": 16,
+          "max": 524
+         }
+        ],
+        "host": 27529216,
+        "golden": {
+         "fetches": 2522,
+         "chunks": 5111,
+         "bytes": 333115392,
+         "ms": 25564,
+         "maxMs": 524,
+         "hits": 6271,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12525568,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 794,
+          "chunks": 1445,
+          "rows": 23788,
+          "blocks": 66367,
+          "maxSaveRows": 840,
+          "syncMs": 16115,
+          "maxSyncMs": 2299,
+          "journaled": 23788,
+          "rmwRows": 20614,
+          "rmwLegacy": 0,
+          "rmwGolden": 18,
+          "reads": 31432,
+          "rowReads": 39278,
+          "legacyReads": 0,
+          "goldenReads": 9220,
+          "zeroReads": 773,
+          "cacheHits": 3367,
+          "peakBytes": 6291456,
+          "segs": 0,
+          "logEntries": 0,
+          "r2Chunks": 3584,
+          "r2Bytes": 233963520
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":160,\"pages\":40960,\"touches\":40000,\"fillMs\":3082,\"touchMs\":31690,\"bad\":0,\"ok\":40960,\"okAll\":true}}\npswpin 62538 pswpout 66295",
+        "config": {
+         "layout": "c64",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s5-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 4
+       }
+      ],
+      "stored": 182804480,
+      "info": [
+       {
+        "databaseSize": 182804480,
+        "blocks": 0,
+        "chunkRows": 2772,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c64-ws320",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "c64"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 51753,
+      "results": [
+       {
+        "name": "hog-320",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 51717,
+        "busyMs": 49167,
+        "rows": 44878,
+        "reads": 269659,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 1887,
+          "p50": 7,
+          "p99": 98,
+          "max": 1626
+         }
+        ],
+        "read": [
+         {
+          "n": 40349,
+          "p50": 0,
+          "p99": 10,
+          "max": 632
+         }
+        ],
+        "host": 27680768,
+        "golden": {
+         "fetches": 3201,
+         "chunks": 6562,
+         "bytes": 428163072,
+         "ms": 37210,
+         "maxMs": 632,
+         "hits": 8457,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12525568,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 953,
+          "chunks": 1887,
+          "rows": 34059,
+          "blocks": 115234,
+          "maxSaveRows": 923,
+          "syncMs": 24557,
+          "maxSyncMs": 1626,
+          "journaled": 34059,
+          "rmwRows": 28274,
+          "rmwLegacy": 0,
+          "rmwGolden": 18,
+          "reads": 40349,
+          "rowReads": 54943,
+          "legacyReads": 0,
+          "goldenReads": 9369,
+          "zeroReads": 809,
+          "cacheHits": 3682,
+          "peakBytes": 6291456,
+          "segs": 0,
+          "logEntries": 0,
+          "r2Chunks": 3766,
+          "r2Bytes": 245846016
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":320,\"pages\":81920,\"touches\":40000,\"fillMs\":3059,\"touchMs\":42170,\"bad\":0,\"ok\":81920,\"okAll\":true}}\npswpin 112904 pswpout 115162",
+        "config": {
+         "layout": "c64",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s6-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 4
+       }
+      ],
+      "stored": 352423936,
+      "info": [
+       {
+        "databaseSize": 352423936,
+        "blocks": 0,
+        "chunkRows": 5338,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log-ws40",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "log"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 10907,
+      "results": [
+       {
+        "name": "hog-40",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 10863,
+        "busyMs": 10851,
+        "rows": 19,
+        "reads": 48,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 8,
+          "p50": 1,
+          "p99": 64,
+          "max": 64
+         }
+        ],
+        "read": [
+         {
+          "n": 1010,
+          "p50": 0,
+          "p99": 22,
+          "max": 27
+         }
+        ],
+        "host": 16879616,
+        "golden": {
+         "fetches": 3504,
+         "chunks": 6880,
+         "bytes": 759660544,
+         "ms": 38249,
+         "maxMs": 632,
+         "hits": 9171,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12193792,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 8,
+          "chunks": 8,
+          "rows": 8,
+          "blocks": 72,
+          "maxSaveRows": 1,
+          "syncMs": 71,
+          "maxSyncMs": 64,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 1010,
+          "rowReads": 4,
+          "legacyReads": 0,
+          "goldenReads": 1089,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 118784,
+          "segs": 8,
+          "logEntries": 72,
+          "r2Chunks": 318,
+          "r2Bytes": 331497472
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":40,\"pages\":10240,\"touches\":40000,\"fillMs\":324,\"touchMs\":724,\"bad\":0,\"ok\":10240,\"okAll\":true}}\npswpin 0 pswpout 0",
+        "config": {
+         "layout": "log",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 0,
+         "freed": 0,
+         "segs": 0,
+         "rows": 0
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s6-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 10
+       }
+      ],
+      "stored": 364544,
+      "info": [
+       {
+        "databaseSize": 364544,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 8,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log-ws80",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "log"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 13463,
+      "results": [
+       {
+        "name": "hog-80",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 13423,
+        "busyMs": 13195,
+        "rows": 494,
+        "reads": 23326,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 416,
+          "p50": 1,
+          "p99": 75,
+          "max": 144
+         }
+        ],
+        "read": [
+         {
+          "n": 13560,
+          "p50": 0,
+          "p99": 18,
+          "max": 626
+         }
+        ],
+        "host": 23150592,
+        "golden": {
+         "fetches": 4252,
+         "chunks": 7660,
+         "bytes": 1570402304,
+         "ms": 45865,
+         "maxMs": 632,
+         "hits": 11011,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12193792,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 391,
+          "chunks": 416,
+          "rows": 463,
+          "blocks": 27196,
+          "maxSaveRows": 5,
+          "syncMs": 3299,
+          "maxSyncMs": 144,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 13560,
+          "rowReads": 22808,
+          "legacyReads": 0,
+          "goldenReads": 2935,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 2097152,
+          "segs": 463,
+          "logEntries": 27196,
+          "r2Chunks": 780,
+          "r2Bytes": 810741760
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":80,\"pages\":20480,\"touches\":40000,\"fillMs\":1510,\"touchMs\":13483,\"bad\":0,\"ok\":20480,\"okAll\":true}}\npswpin 20969 pswpout 27124",
+        "config": {
+         "layout": "log",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 0,
+         "freed": 0,
+         "segs": 0,
+         "rows": 0
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s6-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 6
+       }
+      ],
+      "stored": 111984640,
+      "info": [
+       {
+        "databaseSize": 111984640,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 463,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log-ws160",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "log"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 42234,
+      "results": [
+       {
+        "name": "hog-160",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 42160,
+        "busyMs": 41951,
+        "rows": 1501,
+        "reads": 102706,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 920,
+          "p50": 2,
+          "p99": 121,
+          "max": 1356
+         }
+        ],
+        "read": [
+         {
+          "n": 31063,
+          "p50": 0,
+          "p99": 20,
+          "max": 627
+         }
+        ],
+        "host": 23453696,
+        "golden": {
+         "fetches": 5236,
+         "chunks": 8701,
+         "bytes": 2650370048,
+         "ms": 62184,
+         "maxMs": 632,
+         "hits": 13461,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12386304,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 852,
+          "chunks": 920,
+          "rows": 1029,
+          "blocks": 65891,
+          "maxSaveRows": 5,
+          "syncMs": 16927,
+          "maxSyncMs": 1356,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 31063,
+          "rowReads": 91065,
+          "legacyReads": 0,
+          "goldenReads": 3909,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 2097152,
+          "segs": 1029,
+          "logEntries": 65891,
+          "r2Chunks": 1041,
+          "r2Bytes": 1079967744
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":160,\"pages\":40960,\"touches\":40000,\"fillMs\":3021,\"touchMs\":31313,\"bad\":0,\"ok\":40960,\"okAll\":true}}\npswpin 61631 pswpout 65819",
+        "config": {
+         "layout": "log",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 9130,
+         "freed": 276,
+         "segs": 42,
+         "rows": 360
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s6-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 26
+       }
+      ],
+      "stored": 222683136,
+      "info": [
+       {
+        "databaseSize": 222683136,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 795,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "c64-ws640",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "c64"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 132097,
+      "results": [
+       {
+        "name": "hog-640",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 132061,
+        "busyMs": 132014,
+        "rows": 100621,
+        "reads": 602841,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 4685,
+          "p50": 6,
+          "p99": 65,
+          "max": 3393
+         }
+        ],
+        "read": [
+         {
+          "n": 50000,
+          "p50": 0,
+          "p99": 20,
+          "max": 1794
+         }
+        ],
+        "host": 27623424,
+        "golden": {
+         "fetches": 4905,
+         "chunks": 9847,
+         "bytes": 642359296,
+         "ms": 93411,
+         "maxMs": 2473,
+         "hits": 14260,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12525568,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 2559,
+          "chunks": 4685,
+          "rows": 80229,
+          "blocks": 359408,
+          "maxSaveRows": 773,
+          "syncMs": 68951,
+          "maxSyncMs": 3393,
+          "journaled": 80229,
+          "rmwRows": 68651,
+          "rmwLegacy": 0,
+          "rmwGolden": 18,
+          "reads": 97136,
+          "rowReads": 123808,
+          "legacyReads": 0,
+          "goldenReads": 13085,
+          "zeroReads": 1014,
+          "cacheHits": 16650,
+          "peakBytes": 6291456,
+          "segs": 0,
+          "logEntries": 0,
+          "r2Chunks": 4736,
+          "r2Bytes": 309243904
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":640,\"pages\":163840,\"touches\":40000,\"fillMs\":10411,\"touchMs\":109655,\"bad\":0,\"ok\":163840,\"okAll\":true}}\npswpin 203600 pswpout 359342",
+        "config": {
+         "layout": "c64",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": null
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s5-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 4
+       }
+      ],
+      "stored": 663908352,
+      "info": [
+       {
+        "databaseSize": 663908352,
+        "blocks": 0,
+        "chunkRows": 10051,
+        "segRows": 0,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log-ws320",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "log"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 48754,
+      "results": [
+       {
+        "name": "hog-320",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 48679,
+        "busyMs": 48667,
+        "rows": 1386,
+        "reads": 122042,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 1038,
+          "p50": 5,
+          "p99": 131,
+          "max": 1026
+         }
+        ],
+        "read": [
+         {
+          "n": 38352,
+          "p50": 0,
+          "p99": 14,
+          "max": 1153
+         }
+        ],
+        "host": 23482368,
+        "golden": {
+         "fetches": 6095,
+         "chunks": 9615,
+         "bytes": 3599921152,
+         "ms": 81712,
+         "maxMs": 1153,
+         "hits": 15635,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12386304,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 903,
+          "chunks": 1038,
+          "rows": 1233,
+          "blocks": 114441,
+          "maxSaveRows": 5,
+          "syncMs": 21984,
+          "maxSyncMs": 1026,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 38352,
+          "rowReads": 119135,
+          "legacyReads": 0,
+          "goldenReads": 3324,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 2097152,
+          "segs": 1233,
+          "logEntries": 114441,
+          "r2Chunks": 914,
+          "r2Bytes": 949551104
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":320,\"pages\":81920,\"touches\":40000,\"fillMs\":7919,\"touchMs\":41634,\"bad\":0,\"ok\":81920,\"okAll\":true}}\npswpin 112012 pswpout 114369",
+        "config": {
+         "layout": "log",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 267,
+         "freed": 53,
+         "segs": 2,
+         "rows": 57
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s6-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 27
+       }
+      ],
+      "stored": 468926464,
+      "info": [
+       {
+        "databaseSize": 468926464,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 1182,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  },
+  {
+   "pt": {
+    "id": "log-ws640",
+    "disk": {
+     "memoryMiB": 96,
+     "swapMiB": 1024,
+     "zswap": true,
+     "layout": "log"
+    },
+    "passes": [
+     {
+      "pass": "cold",
+      "wallMs": 131521,
+      "results": [
+       {
+        "name": "hog-640",
+        "mode": "run",
+        "pass": true,
+        "rc": 0,
+        "wallMs": 131482,
+        "busyMs": 128565,
+        "rows": 6674,
+        "reads": 341693,
+        "recycles": 0,
+        "sync": [
+         {
+          "n": 3851,
+          "p50": 20,
+          "p99": 135,
+          "max": 3123
+         }
+        ],
+        "read": [
+         {
+          "n": 50000,
+          "p50": 0,
+          "p99": 11,
+          "max": 1650
+         }
+        ],
+        "host": 23506944,
+        "golden": {
+         "fetches": 6428,
+         "chunks": 11482,
+         "bytes": 2328064000,
+         "ms": 233050,
+         "maxMs": 3497,
+         "hits": 18565,
+         "rpcs": 0,
+         "cache": {
+          "bytes": 12386304,
+          "peak": 12582912,
+          "cap": 12582912
+         }
+        },
+        "store": [
+         {
+          "saves": 3445,
+          "chunks": 3851,
+          "rows": 4470,
+          "blocks": 358520,
+          "maxSaveRows": 5,
+          "syncMs": 101567,
+          "maxSyncMs": 3123,
+          "journaled": 0,
+          "rmwRows": 0,
+          "rmwLegacy": 0,
+          "rmwGolden": 0,
+          "reads": 97868,
+          "rowReads": 325561,
+          "legacyReads": 0,
+          "goldenReads": 6586,
+          "zeroReads": 0,
+          "cacheHits": 0,
+          "peakBytes": 2097152,
+          "segs": 4470,
+          "logEntries": 358520,
+          "r2Chunks": 1635,
+          "r2Bytes": 1685704704
+         }
+        ],
+        "tail": "{\"hog\":{\"ws\":640,\"pages\":163840,\"touches\":40000,\"fillMs\":11619,\"touchMs\":111377,\"bad\":0,\"ok\":163840,\"okAll\":true}}\npswpin 203052 pswpout 358450",
+        "config": {
+         "layout": "log",
+         "dirtyBytes": 4194304,
+         "saveBytes": 2097152,
+         "rowCacheBytes": 4194304,
+         "goldenCacheBytes": 12582912,
+         "compactMiB": 64,
+         "overlay": true,
+         "prefetchMiB": 0,
+         "memoryMiB": 96,
+         "swapMiB": 1024,
+         "zswap": true,
+         "zswapPct": 20,
+         "zswapComp": "lz4",
+         "diskGiB": 4
+        },
+        "compact": {
+         "moved": 4987,
+         "freed": 1896,
+         "segs": 22,
+         "rows": 1940
+        }
+       }
+      ],
+      "prep": [
+       {
+        "vm": "chunks-local-hog-ws-27i8wj-s5-0",
+        "rows": 53,
+        "reused": false,
+        "ms": 6
+       }
+      ],
+      "stored": 666578944,
+      "info": [
+       {
+        "databaseSize": 666578944,
+        "blocks": 0,
+        "chunkRows": 0,
+        "segRows": 2596,
+        "gen": "51",
+        "golden": "mpl-8befb5c-v3s",
+        "identity": "kwdata:4294967296",
+        "running": false
+       }
+      ]
+     }
+    ]
+   },
+   "rss": {},
+   "base": {}
+  }
+ ]
+}

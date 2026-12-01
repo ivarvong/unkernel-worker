@@ -1,0 +1,460 @@
+--- a/js/core/block.ts
++++ b/js/core/block.ts
+@@ -45,6 +45,7 @@
+ // differs, since the restored kernel's caches would not match it.
+ 
+ import type { Kernel } from "./kernel.ts";
++import { bump, kperf } from "./kperf.ts";
+ import { isZeroBlock, kwsparseHeader, type KwsparseImage } from "./kwsparse.ts";
+ 
+ export const IRQ_BLOCK = 3;
+@@ -262,7 +263,13 @@
+ 			this.k.log(`[host] block: wd${String.fromCharCode(97 + dev)} op ${op} @${off}+${bytes}: ${(e as Error)?.message ?? e}`);
+ 			return -EIO;
+ 		}
+-		if (!(r instanceof Promise)) return 0;
++		const opn = op === OP_READ ? "read" : op === OP_WRITE ? "write" : op === OP_FLUSH ? "flush" : op === OP_DISCARD ? "discard" : "other";
++		if (!(r instanceof Promise)) {
++			if (kperf.on) { bump(kperf.c.blk, `wd${String.fromCharCode(97 + dev)}.${opn}.sync`); bump(kperf.c.blk, `wd${String.fromCharCode(97 + dev)}.${opn}.syncBytes`, bytes); }
++			return 0;
++		}
++		const ta = kperf.on ? performance.now() : 0;
++		if (kperf.on) { bump(kperf.c.blk, `wd${String.fromCharCode(97 + dev)}.${opn}.async`); bump(kperf.c.blk, `wd${String.fromCharCode(97 + dev)}.${opn}.asyncBytes`, bytes); }
+ 
+ 		this.stats.async++;
+ 		this.inflight++;
+@@ -271,6 +278,7 @@
+ 			return -EIO;
+ 		}).then((status) => {
+ 			this.inflight--;
++			if (kperf.on) bump(kperf.c.blkAsyncMs, `wd${String.fromCharCode(97 + dev)}.${opn}`, performance.now() - ta);
+ 			if (this.k.disposed) return; // the kernel and its memory are gone (Kernel.dispose)
+ 			this.k.dv().setInt32(p + REQ_STATUS, status, true);
+ 			this.done.push(BigInt(p));
+@@ -368,6 +376,12 @@
+ 	open(identity: string, opts?: { onMismatch?: "clear" | "refuse"; write?: boolean }): Promise<StoreIndex>;
+ 	/** The records of these blocks (absent ones are missing from the map). */
+ 	getBlocks(blocks: number[]): Promise<Map<number, Uint8Array>>;
++	/**
++	 * The same, synchronously, for a store that can read without waiting (a Durable Object's SQLite).
++	 * With it a read the store serves completes inside the guest's submit: no completion interrupt,
++	 * no idle wait.
++	 */
++	getBlocksSync?(blocks: number[]): Map<number, Uint8Array>;
+ 	/** One atomic transaction: put these records, delete those, and record `meta.gen` (the disk's write generation) if given. */
+ 	save(puts: Array<[number, Uint8Array]>, dels: number[], meta?: { gen: number }): Promise<void>;
+ 	/** Delete everything. */
+@@ -599,7 +613,13 @@
+ 			else fromBase.push(b);
+ 		}
+ 		const waits: Promise<void>[] = [];
+-		if (fromStore.length) {
++		const sync = fromStore.length ? this.#loadAheadSync(fromStore) : undefined;
++		if (sync) {
++			for (const b of fromStore) {
++				const s = Math.max(off, b * BLOCK), e = Math.min(off + len, (b + 1) * BLOCK);
++				copyPart(out, off, sync.get(b)!, b, s, e);
++			}
++		} else if (fromStore.length) {
+ 			waits.push(this.#loadAhead(fromStore).then((m) => {
+ 				for (const b of fromStore) {
+ 					const s = Math.max(off, b * BLOCK), e = Math.min(off + len, (b + 1) * BLOCK);
+@@ -646,6 +666,43 @@
+ 		return Promise.all(blocks.map((b) => this.loading.get(b)!)).then((vals) => new Map(blocks.map((b, i) => [b, vals[i]!])));
+ 	}
+ 
++	/**
++	 * #loadAhead(blocks) without waiting, for a store with getBlocksSync: undefined (take the
++	 * asynchronous path) if there is none or one of the blocks is being loaded asynchronously already.
++	 * The readahead window is the same; the blocks after go straight into the readahead buffer.
++	 */
++	#loadAheadSync(blocks: number[]): Map<number, Uint8Array> | undefined {
++		const st = this.store;
++		if (!st?.getBlocksSync || blocks.some((b) => this.loading.has(b))) return undefined;
++		const first = blocks[0]!, last = blocks.at(-1)!;
++		const seq = first > this.#raEnd - this.#raSize && first <= this.#raEnd + 1;
++		this.#raSize = seq ? Math.min(this.#raSize * 2, CowDisk.RA_MAX) : CowDisk.RA_MIN;
++		this.#raEnd = Math.min(last + this.#raSize, Math.ceil(this.size / BLOCK) - 1);
++		const extra: number[] = [];
++		for (let b = last + 1; b <= this.#raEnd; b++) {
++			if (this.stored.has(b) && !this.mem.has(b) && !this.ahead.has(b) && !this.aheadPending.has(b) && !this.loading.has(b)) extra.push(b);
++		}
++		this.stats.storeReads++;
++		this.stats.storeBlocksRead += blocks.length + extra.length;
++		this.stats.aheadBlocks += extra.length;
++		const m = st.getBlocksSync([...blocks, ...extra]);
++		const out = new Map<number, Uint8Array>();
++		for (const b of blocks) {
++			const v = m.get(b);
++			if (v === undefined) throw new Error(`block ${b} is missing from the store`);
++			out.set(b, v.length ? v : ZERO);
++		}
++		for (const b of extra) {
++			const v = m.get(b);
++			if (v !== undefined) this.ahead.set(b, v.length ? v : ZERO);
++		}
++		for (const b of this.ahead.keys()) {
++			if (this.ahead.size <= CowDisk.AHEAD_MAX) break;
++			this.ahead.delete(b);
++		}
++		return out;
++	}
++
+ 	static readonly RA_MIN = 8;
+ 	static readonly RA_MAX = 128;
+ 	/** Most blocks kept ahead (4 MiB); the oldest go first. */
+--- a/js/core/kernel.ts
++++ b/js/core/kernel.ts
+@@ -48,6 +48,7 @@
+ import { VsockDevice } from "./vsock.ts";
+ import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, guestPeekMs, stackDropped } from "./wasi.ts";
+ import { errorText } from "./output.ts";
++import { countImports, kperf } from "./kperf.ts";
+ 
+ const IRQ_CONSOLE = 1;
+ const IRQ_NET = 2;
+@@ -1162,13 +1163,14 @@
+ 				dropStack(k.resumers, task);
+ 			},
+ 			// (JSPI) Suspends only for snapshot({ commit }), which holds the kernel at its consistent point.
+-			wasm_snapshot_point: new WebAssembly.Suspending((result: number, blocker: bigint, freeMap: bigint, freeBits: bigint) => k.snapshotPoint(result, blocker, freeMap, freeBits)),
++			wasm_snapshot_point: new WebAssembly.Suspending((result: number, blocker: bigint, freeMap: bigint, freeBits: bigint) => { if (kperf.on) kperf.c.snapshotPoints++; return k.snapshotPoint(result, blocker, freeMap, freeBits); }),
+ 
+ 			// (JSPI) Park prev, run next. Resolves with the task that later
+ 			// switches back to prev.
+ 			wasm_switch_to: new WebAssembly.Suspending((prev: bigint, next: bigint, isNew: unknown, prevDead: unknown) => {
+ 				if (k.result) return k.park(); // exited or stopped: park for good
+ 				k.stats.switches++;
++				if (kperf.on) kperf.c.switches++;
+ 				const parked = prevDead
+ 					? stackDropped()
+ 					: new Promise<bigint>((r) => k.resumers.set(prev, r));
+@@ -1209,6 +1211,7 @@
+ 			unkernel,
+ 			wasi_snapshot_preview1: this.wasi.imports(),
+ 		};
++		if (kperf.on) { countImports(unkernel); countImports(imports.wasi_snapshot_preview1!); }
+ 
+ 		// Any other import is a kernel bug (undefined symbol); fail loudly.
+ 		const missing: string[] = [];
+--- a/js/core/wasi.ts
++++ b/js/core/wasi.ts
+@@ -22,6 +22,7 @@
+ // Once the kernel has exited (Kernel.result is set, e.g. by Kernel.stop()),
+ // the suspending imports park it for good instead of letting it run on.
+ 
++import { bump, kperf, wakeKind } from "./kperf.ts";
+ import type { Kernel } from "./kernel.ts";
+ 
+ export const ERRNO = {
+@@ -647,12 +648,14 @@
+ 				const now = w.ready(subs);
+ 				if (now.length) {
+ 					starve.note("pollReady");
++					if (kperf.on) kperf.c.pollReady++;
+ 					w.writeEvents(out, nevents, now);
+ 					return ERRNO.SUCCESS;
+ 				}
+ 				// Events that arrived through a poller: handled, so do not wait (maybe no event at all, as after a wake).
+ 				if (k.poller?.idle()) {
+ 					starve.note("pollPoller");
++					if (kperf.on) kperf.c.pollPoller++;
+ 					w.writeEvents(out, nevents, w.ready(subs));
+ 					return ERRNO.SUCCESS;
+ 				}
+@@ -663,9 +666,17 @@
+ 				return new Promise<number>((resolve, reject) => {
+ 					let timer: ReturnType<typeof setTimeout> | null = null;
+ 					let settled = false;
++					const t0 = kperf.on ? performance.now() : 0;
+ 					const done = (byTimer?: unknown) => {
+ 						if (settled) return;
+ 						settled = true;
++						if (kperf.on) {
++							let bits = 0;
++							try { if (k.irqAddr !== undefined) bits = k.dv().getUint32(k.irqAddr, true); } catch { /* gone */ }
++							const kind = wakeKind(byTimer === true, bits);
++							bump(kperf.c.idle, kind);
++							bump(kperf.c.idleMs, kind, performance.now() - t0);
++						}
+ 						starve.note(byTimer === true ? "idleTimer" : "idleWake");
+ 						if (timer !== null) clearTimeout(timer);
+ 						k.idleWake = null;
+@@ -687,6 +698,7 @@
+ 			sched_yield: new WebAssembly.Suspending(() => {
+ 				if (k.result) return k.park();
+ 				k.stats.yields++;
++				if (kperf.on) kperf.c.yields++;
+ 				starve.note(yieldGate.pending ? "yieldGated" : "yield");
+ 				return yieldToEventLoop().then(() => (k.result ? k.park() : ERRNO.SUCCESS));
+ 			}),
+--- a/cf-worker/src/store.ts
++++ b/cf-worker/src/store.ts
+@@ -186,12 +186,16 @@
+ 	return n;
+ }
+ 
++/** LOCAL A/B only (kperf): false hides getBlocksSync from stores opened after, so reads take the asynchronous path. */
++export const storeSyncReads = { on: true };
++
+ export class SqlStore implements OverlayStore {
+ 	readonly name = "do-sqlite:kwdata";
+ 	#storage: DurableObjectStorage;
+ 	#seed: () => Map<number, Uint8Array>;
+ 	#journal: boolean;
+ 	constructor(storage: DurableObjectStorage, seed: () => Map<number, Uint8Array>, { journal = false }: { journal?: boolean } = {}) {
++		if (!storeSyncReads.on) (this as { getBlocksSync?: unknown }).getBlocksSync = undefined;
+ 		this.#storage = storage;
+ 		this.#seed = seed;
+ 		this.#journal = journal;
+@@ -228,6 +232,13 @@
+ 		return { keys, initialized: true, cleared, gen: meta.has("gen") ? Number(meta.get("gen")) : undefined };
+ 	}
+ 	async getBlocks(blocks: number[]): Promise<Map<number, Uint8Array>> {
++		return this.#read(blocks);
++	}
++	/** SQLite reads do not wait: CowDisk serves stored blocks inside the guest's submit (no completion IRQ). */
++	getBlocksSync(blocks: number[]): Map<number, Uint8Array> {
++		return this.#read(blocks);
++	}
++	#read(blocks: number[]): Map<number, Uint8Array> {
+ 		const out = new Map<number, Uint8Array>();
+ 		const sql = this.#storage.sql;
+ 		for (let i = 0; i < blocks.length; i += 64) {
+--- a/cf-worker/src/index.ts
++++ b/cf-worker/src/index.ts
+@@ -3,13 +3,15 @@
+ // instantiated inside a Durable Object; its hvc0 console is bridged to
+ // WebSockets. workerd cannot compile wasm from bytes at run time, so the
+ // kernel is a module import (compiled at upload) and the aarch64 JIT is off.
++import { kperf, kperfDelta, kperfReset, kperfSnap } from "../../js/core/kperf.ts";
++import { kwemuDelta, kwemuStatsOf } from "./kperf-stats.ts";
+ import { DurableObject } from "cloudflare:workers";
+ import kernelModule from "./unkernel.wasm";
+ import { createKernelOn, type KernelInstance, type Platform } from "../../js/core/instance.ts";
+ import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../../js/core/block.ts";
+ import { bundledBoot } from "../../js/core/kernel.ts";
+ import { decodeKwsparse, gunzipIfNeeded } from "../../js/core/kwsparse.ts";
+-import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows } from "./store.ts";
++import { SqlStore, storeSyncReads, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows } from "./store.ts";
+ import { coreDevices } from "../../js/core/devices.ts";
+ import { egressPolicy, socketsBackend } from "./net.ts";
+ import { vclock } from "../../js/core/wasi.ts";
+@@ -383,7 +385,7 @@
+ 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
+ 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
+ 	 */
+-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
++	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; kperf?: boolean; syncReads?: boolean } = {}): Promise<Record<string, unknown>> {
+ 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
+ 		const job = this.#jobs.running();
+ 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
+@@ -402,7 +404,7 @@
+ 		const outMax = Math.max(2000, Math.min(Number(opts.outMax) || 2000, 960000));
+ 		const env = opts.env && typeof opts.env === "object" ? Object.fromEntries(Object.entries(opts.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string" && v.length <= 4096).slice(0, 64)) : undefined;
+ 		const r0 = this.#acct.rows;
+-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
++		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, opts.kperf === true, opts.syncReads !== false); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+ 	}
+ 
+ 	/** LOCAL kprof only: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
+@@ -432,7 +434,7 @@
+ 		return out;
+ 	}
+ 
+-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0): Promise<Record<string, unknown>> {
++	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, perf = false, syncReads = true): Promise<Record<string, unknown>> {
+ 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
+ 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
+ 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
+@@ -461,6 +463,7 @@
+ 			// A save that fails with the platform's reset stops the kernel at once (no EIO for the guest to act on);
+ 			// the reply says storageReset and the Worker replays the run, which rolls the disk back first (#settleRun).
+ 			let reset: string | undefined;
++			storeSyncReads.on = syncReads;
+ 			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true, onSaveError: (e) => {
+ 				const msg = String((e as Error)?.message ?? e);
+ 				if (reset || !STORAGE_RESET.test(msg)) return;
+@@ -477,6 +480,9 @@
+ 			out.isolate = adm.isolate;
+ 			if (adm.evicted.length) out.evicted = adm.evicted;
+ 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
++			// LOCAL kperf only: host counters (js/core/kperf.ts) and kwemu's (a -Dkwemu-stats kernel), per command.
++			kperf.on = perf;
++			kperfReset();
+ 			const vm = await createKernelOn(platform, {
+ 				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+ 				disks: [data],
+@@ -494,6 +500,7 @@
+ 			out.swap = await within(enableSwap(vm, swap), 60000) ?? { mib: swap, ok: false, out: "timed out" };
+ 			for (const cmd of cmds) {
+ 				const t = Date.now(), i0 = icount(vm);
++				const p0 = perf ? kperfSnap() : undefined, s0 = perf ? kwemuStatsOf(vm) : undefined;
+ 				const entry: Record<string, unknown> = { cmd, state: "running" };
+ 				(out.results as unknown[]).push(entry);
+ 				// A guest that waits on nothing (a socket that never answers) uses no CPU, so no limit
+@@ -511,6 +518,8 @@
+ 				}
+ 				const i1 = icount(vm), insns = i0 !== null && i1 !== null ? i1 - i0 : null;
+ 				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-outMax), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
++				if (p0) entry.kperf = kperfDelta(kperfSnap(), p0);
++				if (s0) { const s1 = kwemuStatsOf(vm); if (s1) entry.kwemu = kwemuDelta(s1, s0); }
+ 			}
+ 			if (reset) throw new Error(`storage reset: ${reset}`);
+ 			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
+@@ -809,7 +818,7 @@
+ 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+ 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string } };
++			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; kperf?: boolean; syncReads?: boolean };
+ 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
+ 			const call = async (): Promise<Record<string, unknown>> => {
+@@ -818,7 +827,7 @@
+ 				for (let attempt = 0; ; attempt++) {
+ 					const t = Date.now();
+ 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
+-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
++					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}), ...(job.kperf === true && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { kperf: true } : {}), ...(job.syncReads === false && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { syncReads: false } : {}) })) as Record<string, unknown>;
+ 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
+ 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
+ 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
+--- a/js/core/kperf.ts
++++ b/js/core/kperf.ts
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// kperf: host-side counters for performance work, off unless a host sets `kperf.on` before it
++// creates the kernel. One per process (unkernel runs one kernel per isolate where this is used).
++//
++// What is counted:
++//   * suspends: every JSPI suspension of the kernel, by kind: idle waits (poll_oneoff that found
++//     nothing ready) by what ended them (the timer, or a wake with these host IRQ bits pending:
++//     block, net, vsock, console, other), yields (sched_yield, the 20 ms turns), task switches
++//     (wasm_switch_to) and snapshot points;
++//   * block requests by op and by whether the backend answered synchronously (a cache hit in the
++//     host) or with a promise (async: the guest sleeps until the completion IRQ), with the async
++//     ones' wall time;
++//   * calls of every synchronous host import (`imports`, by name) and guest clock reads.
++// Snapshot with `kperfSnap()` and subtract with `kperfDelta()` around a window.
++
++export interface KperfCounters {
++	idle: Record<string, number>;
++	idleMs: Record<string, number>;
++	yields: number;
++	switches: number;
++	snapshotPoints: number;
++	pollReady: number;
++	pollPoller: number;
++	blk: Record<string, number>;
++	blkAsyncMs: Record<string, number>;
++	imports: Record<string, number>;
++}
++
++export const kperf: { on: boolean; c: KperfCounters } = {
++	on: false,
++	c: fresh(),
++};
++
++function fresh(): KperfCounters {
++	return { idle: {}, idleMs: {}, yields: 0, switches: 0, snapshotPoints: 0, pollReady: 0, pollPoller: 0, blk: {}, blkAsyncMs: {}, imports: {} };
++}
++
++export function kperfReset(): void {
++	kperf.c = fresh();
++}
++
++export function bump(m: Record<string, number>, k: string, n = 1): void {
++	m[k] = (m[k] ?? 0) + n;
++}
++
++const IRQ_NAMES: [number, string][] = [[3, "block"], [2, "net"], [6, "vsock"], [1, "console"], [4, "sync"], [7, "shm"], [8, "snapshot"], [10, "virtio"], [5, "input"]];
++
++/** The kind of an idle wake from the host IRQ bits pending when it ended ("timer" if by its timer). */
++export function wakeKind(byTimer: boolean, bits: number): string {
++	if (byTimer) return "timer";
++	const names = IRQ_NAMES.filter(([b]) => bits & (1 << b)).map(([, n]) => n);
++	return names.length ? names.join("+") : "wake-noirq";
++}
++
++export function kperfSnap(): KperfCounters {
++	return JSON.parse(JSON.stringify(kperf.c)) as KperfCounters;
++}
++
++function sub(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
++	const o: Record<string, number> = {};
++	for (const k of Object.keys(a)) {
++		const d = a[k]! - (b[k] ?? 0);
++		if (d) o[k] = Math.round(d * 1000) / 1000;
++	}
++	return o;
++}
++
++export function kperfDelta(a: KperfCounters, b: KperfCounters): KperfCounters {
++	return {
++		idle: sub(a.idle, b.idle), idleMs: sub(a.idleMs, b.idleMs), yields: a.yields - b.yields, switches: a.switches - b.switches,
++		snapshotPoints: a.snapshotPoints - b.snapshotPoints, pollReady: a.pollReady - b.pollReady, pollPoller: a.pollPoller - b.pollPoller,
++		blk: sub(a.blk, b.blk), blkAsyncMs: sub(a.blkAsyncMs, b.blkAsyncMs), imports: sub(a.imports, b.imports),
++	};
++}
++
++/** Wrap every plain function import of `ns` with a call counter (JSPI Suspending objects are left alone). */
++export function countImports(ns: Record<string, unknown>): void {
++	for (const [name, f] of Object.entries(ns)) {
++		if (typeof f !== "function") continue;
++		const fn = f as (...a: unknown[]) => unknown;
++		ns[name] = function (this: unknown, ...a: unknown[]) {
++			const m = kperf.c.imports;
++			m[name] = (m[name] ?? 0) + 1;
++			return fn.apply(this, a);
++		};
++	}
++}
+--- a/cf-worker/src/kperf-stats.ts
++++ b/cf-worker/src/kperf-stats.ts
+@@ -0,0 +1,44 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// LOCAL kperf only: kwemu's counters (a -Dkwemu-stats kernel exports kw_debug_stats_ptr), read in place.
++// Layout: src/emu/kwemu.zig Stats (11 counters, op_hist[192] with A64's tier.Ar from 150), then JitStats
++// (insns, handbacks, hb[192], hb_gen[40] = tier.Ax, jx[64], gen_words).
++
++import type { KernelInstance } from "../../js/core/instance.ts";
++
++const CORE = ["lookups_slow", "revalidated", "decoded", "resets", "blocks", "block_insns", "single_steps", "walks_r", "walks_w", "walks_x", "generic_ops"];
++const AR = ["nursery_resets", "live_blocks", "live_slots", "ten_blocks", "ten_slots", "ten_resets", "dec_gone", "dec_changed", "dec_host", "dec_evict", "dec_empty", "dec_slots", "heat_kept", "compiled_blocks", "ten_evicted", "ten_evicted_compiled"];
++const AX = ["never", "countdown", "tail_static", "tail_dyn", "hb_static", "hb_dyn", "lost_drop", "lost_reset", "blocks_lost_drop", "blocks_lost_reset"];
++
++const OPS = ["nop","movi","movk","mov","add_i","adds_i","logic_i","ands_i","addsub_r","addsubs_r","add_rr","adds_rr","logic_r","ands_r","logic_ror","ubfm","sbfm","bfm","extr","lslv","lsrv","asrv","rorv","csel","ccmp","madd","maddl","umulh","smulh","udiv","sdiv","rev1","adc","ldr8_i","ldr16_i","ldr32_i","ldr64_i","ldr8_w","ldr16_w","ldr32_w","ldr64_w","ldr8_r","ldr16_r","ldr32_r","ldr64_r","str8_i","str16_i","str32_i","str64_i","str8_w","str16_w","str32_w","str64_w","str8_r","str16_r","str32_r","str64_r","ldp32","ldp64","ldp32_w","ldp64_w","stp32","stp64","stp32_w","stp64_w","ldr_v","ldr_q_i","ldr_q_w","ldr_q_r","str_q_i","str_q_w","str_q_r","ldp_q","ldp_q_w","stp_q","stp_q_w","bcond_x","cbz_x","tbz_x","b_f","bl_f","bcond","cbz","tbz","b","bl","br","blr","goto","generic"];
++
++export type KwemuCounters = Record<string, number>;
++
++export function kwemuStatsOf(vm: KernelInstance): KwemuCounters | undefined {
++	try {
++		const k = (vm as unknown as { kernel: { exports: Record<string, unknown>; memory: WebAssembly.Memory } }).kernel;
++		const f = k.exports.kw_debug_stats_ptr as ((cpu: number | bigint) => number | bigint) | undefined;
++		const g = k.exports.wasm_kw_cpu as WebAssembly.Global | undefined;
++		if (typeof f !== "function" || !g) return undefined;
++		const dv = new DataView(k.memory.buffer);
++		const cpu = dv.getUint32(Number(g.value), true);
++		let p: number;
++		try { p = Number(f(cpu)); } catch { p = Number(f(BigInt(cpu))); }
++		const w = (i: number) => Number(dv.getBigUint64(p + 8 * i, true));
++		const o: KwemuCounters = { icount: Number(dv.getBigUint64(cpu + 32, true)) };
++		CORE.forEach((n, i) => (o[n] = w(i)));
++		AR.forEach((n, i) => (o[`ar_${n}`] = w(11 + 150 + i)));
++		OPS.forEach((n, i) => { const v = w(11 + i); if (v) o[`op_${n}`] = v; });
++		const js = 11 + 192;
++		o.jit_insns = w(js);
++		AX.forEach((n, i) => (o[`ax_${n}`] = w(js + 2 + 192 + i)));
++		return o;
++	} catch { return undefined; }
++}
++
++/** Counters are flows except the Ar stocks; subtract everything, the caller knows which are stocks. */
++export function kwemuDelta(a: KwemuCounters, b: KwemuCounters): KwemuCounters {
++	const o: KwemuCounters = {};
++	for (const k of Object.keys(a)) o[k] = a[k]! - (b[k] ?? 0);
++	return o;
++}

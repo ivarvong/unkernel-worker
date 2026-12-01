@@ -1,0 +1,69 @@
+dev server on 127.0.0.1:62264 after 6 s (state in /var/folders/ct/8339xf3s05v13vb_1l4p9s300000gn/T//unkernel-e2e.osZjwK, removed at exit)
+PASS  auth              0.2s  page 200, 4x401, health {"ok":true}
+PASS  run+sync          1.9s  uname ok, synced:true saves 8, boot 838 ms
+PASS  net              19.7s  apk add jq ok (15191 ms); example.com http rc=1 https rc=1
+PASS  node             39.6s  apk nodejs: 2 (28192 ms)
+FAIL  swap/run         12.5s  hog
+PASS  job              37.8s  rc 0, counted 120000, 6 hops, 5 restores
+PASS  swap/job         35.3s  swapfile on, HOG_OK 96MB pswpout 56826 zswpout 9462, 4 restores, one swap entry after
+PASS  ci               31.2s  p-mx28wuu4-y21x pass {"pass":3} in 178 s from its start; 3 logs; page 200 with key, 401 without
+PASS  terminal          1.3s  echo hi -> hi; swapfile on
+FAIL  total           179.7s  1 failed
+---- failing stages (details)
+--- swap/run
+[
+ {
+  "cmd": "cat /proc/swaps; cat /sys/module/zswap/parameters/enabled",
+  "code": 0,
+  "state": "done",
+  "ms": 6,
+  "out": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/data/swapfile                          file\t\t1048572\t\t0\t\t-1\nY"
+ },
+ {
+  "cmd": "sudo mkdir -p /mnt/hog && sudo mount -t tmpfs -o size=192m,mode=1777 tmpfs /mnt/",
+  "state": "running",
+  "out": ""
+ }
+]
+---- dev server log (end)
+
+
+⎔ Starting local server...
+[wrangler:info] Ready on http://127.0.0.1:62264
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 0 rolled back 0 t=0 turns=727
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 0 booted t=1069 turns=746
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 0 t=2598 gap=1028 cpu=2517 yields=33 idles=16 reads=16567 block={"reads":48,"writes":24,"flushes":6,"discards":0,"async":17,"bytesRead":1627136,"bytesWritten":323584}
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 1 rolled back 0 t=1 turns=821
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 1 restored t=28 turns=821
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 1 t=1051 gap=1022 cpu=1050 yields=24 idles=0 reads=3933 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 2 rolled back 0 t=0 turns=906
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 2 restored t=39 turns=906
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 2 t=1063 gap=1023 cpu=1059 yields=22 idles=0 reads=5861 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 3 rolled back 0 t=1 turns=991
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 3 restored t=42 turns=991
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 3 t=1067 gap=1025 cpu=1066 yields=24 idles=0 reads=3246 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 4 rolled back 0 t=1 turns=1064
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 4 restored t=39 turns=1064
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 4 t=1063 gap=1024 cpu=1063 yields=23 idles=0 reads=3007 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 5 rolled back 0 t=0 turns=1148
+[hop] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 5 restored t=26 turns=1148
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 5 t=1062 gap=1036 cpu=1052 yields=24 idles=0 reads=3647 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[job] e2emx28wusisuqa-s6 j-mx28yfxg-e554ba hop 5 t=6302 gap=1014 cpu=3469 yields=77 idles=36 reads=22779 block={"reads":16,"writes":8,"flushes":2,"discards":0,"async":4,"bytesRead":278528,"bytesWritten":57344}
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 0 rolled back 0 t=1 turns=1261
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 0 booted t=32 turns=1261
+[job] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 0 t=1560 gap=1050 cpu=1529 yields=31 idles=16 reads=10177 block={"reads":46,"writes":24,"flushes":6,"discards":0,"async":15,"bytesRead":1618944,"bytesWritten":303104}
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 1 rolled back 0 t=0 turns=1347
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 1 restored t=37 turns=1347
+[job] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 1 t=1061 gap=1024 cpu=989 yields=26 idles=51 reads=7274 block={"reads":160,"writes":121,"flushes":0,"discards":0,"async":63,"bytesRead":8232960,"bytesWritten":25440256}
+[reads] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 1 phase=running reads=50000 turns=1395 perf=1795981453609 date=5233 guest=1795981453609 kinds={"yield":3792,"yieldGated":350,"pollReady":5196,"pollPoller":0,"idleTimer":513,"idleWake":3960} gate=true yields=158 idles=885 switches=5607 block={"reads":2100,"writes":382,"flushes":0,"discards":0,"async":967,"bytesRead":67526656,"bytesWritten":83566592}
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 2 rolled back 0 t=1 turns=1415
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 2 restored t=40 turns=1415
+[job] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 2 t=1099 gap=1059 cpu=1099 yields=25 idles=0 reads=3689 block={"reads":2,"writes":0,"flushes":0,"discards":0,"async":2,"bytesRead":8192,"bytesWritten":0}
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 3 rolled back 0 t=34 turns=1507
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 3 restored t=69 turns=1507
+[job] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 3 t=1095 gap=1026 cpu=1095 yields=23 idles=0 reads=3285 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 4 rolled back 0 t=0 turns=1583
+[hop] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 4 restored t=36 turns=1583
+[job] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 4 t=1048 gap=1012 cpu=752 yields=38 idles=0 reads=3848 block={"reads":0,"writes":0,"flushes":0,"discards":0,"async":0,"bytesRead":0,"bytesWritten":0}
+[job] e2emx28wusisuqa-s6s j-mx28z93l-5e5d25 hop 4 t=6277 gap=4161 cpu=1357 yields=43 idles=31 reads=11993 block={"reads":34,"writes":9,"flushes":2,"discards":0,"async":13,"bytesRead":888832,"bytesWritten":57344}
+e2e: FAIL in 186 s

@@ -1,0 +1,129 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T02:09:16.990Z",
+  "jobStart": {
+    "id": "j-mx2mqhpg-9c7f63",
+    "vm": "hc-snap2",
+    "state": "running",
+    "url": "/job/hc-snap2/j-mx2mqhpg-9c7f63"
+  },
+  "lastStatus": {
+    "id": "j-mx2mqhpg-9c7f63",
+    "vm": "hc-snap2",
+    "cmds": [
+      "dd if=/dev/zero of=/tmp/burn.bin bs=1024 count=8192 2>/dev/null; i=0; while [ $i -lt 8 ]; do sha256sum /tmp/burn.bin >/dev/null; i=$((i+1)); done; echo burned-a",
+      "i=0; while [ $i -lt 20 ]; do sha256sum /tmp/burn.bin >/dev/null; i=$((i+1)); done; echo burned-b"
+    ],
+    "memoryMiB": 96,
+    "budgetMs": 8000,
+    "timeoutSec": 180,
+    "maxHops": 4,
+    "outMax": 4096,
+    "swap": 0,
+    "state": "running",
+    "rc": null,
+    "startedAt": "2026-11-30T02:09:07.108Z",
+    "finishedAt": null,
+    "hops": 2,
+    "checkpoints": 1,
+    "retries": 0,
+    "outTail": "+ dd if=/dev/zero of=/tmp/burn.bin bs=1024 count=8192 2>/dev/null; i=0; while [ $i -lt 8 ]; do sha256sum /tmp/burn.bin >/dev/null; i=$((i+1)); done; echo burned-a\n",
+    "cpuEstMs": 8385,
+    "rowsWritten": 787,
+    "snapGen": 1,
+    "snapBytes": 22153382,
+    "hopLog": [
+      {
+        "n": 0,
+        "kind": "start",
+        "at": 1796004547209,
+        "budgetMs": 8000,
+        "isolateKernelsBefore": 62,
+        "isolateKernelsFreed": 61,
+        "isolate": {
+          "id": "2606c185",
+          "kernels": 1,
+          "wasmMiB": 96,
+          "live": [
+            "job:hc-snap2:96"
+          ],
+          "crossObjectPulses": 0
+        },
+        "bootMs": 39,
+        "spawn": "spawned 114",
+        "samplesFormat": "[wallMs (Date.now), perfMs (performance.now), guestClockReads, realMoves, idleWallMs, guestLeadMs]",
+        "wallMs": 8451,
+        "cpuEstMs": 8385,
+        "idleWallMs": 66,
+        "idleWaits": 24,
+        "clockReads": 36686,
+        "realMoves": 8105,
+        "maxLeadMs": 39,
+        "trigger": "budget",
+        "perfMs": 8126,
+        "samples": [
+          [
+            1336,
+            1011,
+            8561,
+            1178,
+            66,
+            0
+          ]
+        ],
+        "rowsWritten": 787,
+        "parkMs": 29,
+        "memoryBytes": 100663296,
+        "freeBytes": 67686400,
+        "snapBytes": 22153382,
+        "snapRows": 22,
+        "snapGen": 1,
+        "writeMs": 144,
+        "snapMs": 173,
+        "snapAttempts": 1,
+        "end": "checkpoint",
+        "cpuEstAtEndMs": 8558
+      }
+    ],
+    "draining": false,
+    "hop": {
+      "n": 1,
+      "kind": "resume",
+      "phase": "running",
+      "startedAt": 1796004556334,
+      "version": "1f3936a6-4af1-4809-bdc5-e2375f773c07",
+      "live": true,
+      "cpuEstMs": 233,
+      "wallMs": 233
+    }
+  },
+  "found": {
+    "path": "/workspace/unkernel-hillclimb/hillclimb/state/v3/do/unkernel-hillclimb-dev-VM/87f989255120a629657e45c6fbba575cf260fe73acc1e5cd669807b30061ed9a.sqlite",
+    "slot": 0,
+    "rows": 22,
+    "rawBytes": 22153382
+  },
+  "codecs": [
+    {
+      "algo": "gzip",
+      "inBytes": 22153382,
+      "outBytes": 4248603,
+      "ms": 391.81,
+      "ratio": 0.1918
+    },
+    {
+      "algo": "deflate",
+      "inBytes": 22153382,
+      "outBytes": 4248591,
+      "ms": 347.5,
+      "ratio": 0.1918
+    },
+    {
+      "algo": "brotli",
+      "inBytes": 22153382,
+      "outBytes": 2541757,
+      "ms": 25913.58,
+      "ratio": 0.1147
+    }
+  ]
+}

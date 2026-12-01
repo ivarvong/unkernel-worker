@@ -1,0 +1,42 @@
+{
+ "workload": "tsc",
+ "golden": "mpl-8befb5c-v3s",
+ "instances": [
+  5,
+  6,
+  7,
+  8
+ ],
+ "base": {
+  "memoryMiB": 112,
+  "swapMiB": 2048,
+  "zswap": true
+ },
+ "points": [
+  {
+   "id": "c64-tsc",
+   "disk": {
+    "layout": "c64"
+   }
+  },
+  {
+   "id": "c1024-tsc",
+   "disk": {
+    "layout": "c1024"
+   }
+  },
+  {
+   "id": "log-tsc",
+   "disk": {
+    "layout": "log"
+   }
+  },
+  {
+   "id": "log4-tsc",
+   "disk": {
+    "layout": "log4"
+   }
+  }
+ ],
+ "name": "tsc-2g"
+}

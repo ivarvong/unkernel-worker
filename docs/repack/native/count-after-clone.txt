@@ -1,0 +1,8 @@
+count: 0
+size: 0 bytes
+in-pack: 182787
+packs: 1
+size-pack: 99.15 MiB
+prune-packable: 0
+garbage: 0
+size-garbage: 0 bytes

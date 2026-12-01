@@ -1,0 +1,537 @@
+{
+  "id": "j-mx3iw9gh-a0fe12",
+  "vm": "repack",
+  "cmds": [
+    "printf %s IyEvYmluL3NoCiMgZ2l0IHJlcGFjayBvZiB0aGUgYWxyZWFkeS1jbG9uZWQgd29ya2VyZCB0cmVlLCB3aXRoIGEgMjBzIHNhbXBsZXIgKHN3YXAvbWVtL2Rpc2spLgpzZXQgLWV1CmlmIGNvbW1hbmQgLXYgc3VkbyA+L2Rldi9udWxsIDI+JjE7IHRoZW4KICBzdWRvIGluc3RhbGwgLWQgLW8gdXNlciAtZyB1c2VyIC9kYXRhL3JlcGFjayAvZGF0YS9yZXBhY2svaG9tZQplbHNlCiAgbWtkaXIgLXAgL2RhdGEvcmVwYWNrIC9kYXRhL3JlcGFjay9ob21lCmZpCmV4cG9ydCBIT01FPS9kYXRhL3JlcGFjay9ob21lCmV4cG9ydCBHSVRfVEVSTUlOQUxfUFJPTVBUPTAKTE9HPS9kYXRhL3JlcGFjay9yZXBhY2subG9nCnRvdWNoICIkTE9HIiAvZGF0YS9yZXBhY2svcmVwYWNrLXByb2dyZXNzLmpzb25sCmV4ZWMgMz4mMQpsb2coKSB7IHByaW50ZiAnJXNcbicgIiQqIiB8IHRlZSAtYSAiJExPRyIgPiYzOyB9Cm5vdygpIHsgZGF0ZSArJXM7IH0KanNvbl9zdHIoKSB7IHByaW50ZiAnJXMnICIkMSIgfCB0ciAtZCAnIlxcJyB8IHRyICdcblxyXHQnICcgJyB8IGN1dCAtYzEtNDAwOyB9CgplY2hvICJyZXBhY2siID4gL2RhdGEvcmVwYWNrL3BoYXNlCnNhbXBsZSgpIHsKICB0cz0kKG5vdykKICBwaGFzZT0kKGNhdCAvZGF0YS9yZXBhY2svcGhhc2UgMj4vZGV2L251bGwgfHwgZWNobyB1bmtub3duKQogIHJlcG89L2RhdGEvcmVwYWNrL3dvcmtlcmQKICBkdV9yZXBvPTAgZHVfZ2l0PTAgZHVfcGFjaz0wCiAgWyAtZSAiJHJlcG8iIF0gJiYgZHVfcmVwbz0kKGR1IC1zYiAiJHJlcG8iIDI+L2Rldi9udWxsIHwgYXdrICd7cHJpbnQgJDF9JykKICBbIC1lICIkcmVwby8uZ2l0IiBdICYmIGR1X2dpdD0kKGR1IC1zYiAiJHJlcG8vLmdpdCIgMj4vZGV2L251bGwgfCBhd2sgJ3twcmludCAkMX0nKQogIFsgLWUgIiRyZXBvLy5naXQvb2JqZWN0cy9wYWNrIiBdICYmIGR1X3BhY2s9JChkdSAtc2IgIiRyZXBvLy5naXQvb2JqZWN0cy9wYWNrIiAyPi9kZXYvbnVsbCB8IGF3ayAne3ByaW50ICQxfScpCiAgb2JqZWN0cz0kKGdpdCAtQyAiJHJlcG8iIGNvdW50LW9iamVjdHMgLXYgMj4vZGV2L251bGwgfCB0ciAnXG4nICc7JyB8fCB0cnVlKQogIG1lbV90b3RhbD0kKGF3ayAnL01lbVRvdGFsOi97cHJpbnQgJDJ9JyAvcHJvYy9tZW1pbmZvKQogIG1lbV9mcmVlPSQoYXdrICcvTWVtRnJlZTove3ByaW50ICQyfScgL3Byb2MvbWVtaW5mbykKICBtZW1fYXZhaWw9JChhd2sgJy9NZW1BdmFpbGFibGU6L3twcmludCAkMn0nIC9wcm9jL21lbWluZm8pCiAgc3dhcF90b3RhbD0kKGF3ayAnL1N3YXBUb3RhbDove3ByaW50ICQyfScgL3Byb2MvbWVtaW5mbykKICBzd2FwX2ZyZWU9JChhd2sgJy9Td2FwRnJlZTove3ByaW50ICQyfScgL3Byb2MvbWVtaW5mbykKICBzd2FwX3VzZWQ9JCgoICR7c3dhcF90b3RhbDotMH0gLSAke3N3YXBfZnJlZTotMH0gKSkKICBsb2FkYXZnPSQoY2F0IC9wcm9jL2xvYWRhdmcgMj4vZGV2L251bGwgfHwgdHJ1ZSkKICBkZj0kKGRmIC1QIC9kYXRhIDI+L2Rldi9udWxsIHwgdGFpbCAtbiAxIHx8IHRydWUpCiAgZ2l0cHM9JChwcyAyPi9kZXYvbnVsbCB8IGdyZXAgJyBnaXRcfHBhY2stb2JqZWN0c1x8Z2l0LXJlcGFjaycgfCBncmVwIC12IGdyZXAgfHwgdHJ1ZSkKICBsaW5lPSQocHJpbnRmICd7InRzIjolcywicGhhc2UiOiIlcyIsImR1X3JlcG8iOiVzLCJkdV9naXQiOiVzLCJkdV9wYWNrIjolcywibWVtX3RvdGFsX2tiIjolcywibWVtX2ZyZWVfa2IiOiVzLCJtZW1fYXZhaWxfa2IiOiVzLCJzd2FwX3RvdGFsX2tiIjolcywic3dhcF9mcmVlX2tiIjolcywic3dhcF91c2VkX2tiIjolcywibG9hZGF2ZyI6IiVzIiwiZGYiOiIlcyIsIm9iamVjdHMiOiIlcyIsImdpdHBzIjoiJXMifScgXAogICAgIiR0cyIgIiQoanNvbl9zdHIgIiRwaGFzZSIpIiAiJHtkdV9yZXBvOi0wfSIgIiR7ZHVfZ2l0Oi0wfSIgIiR7ZHVfcGFjazotMH0iIFwKICAgICIke21lbV90b3RhbDotMH0iICIke21lbV9mcmVlOi0wfSIgIiR7bWVtX2F2YWlsOi0wfSIgXAogICAgIiR7c3dhcF90b3RhbDotMH0iICIke3N3YXBfZnJlZTotMH0iICIke3N3YXBfdXNlZDotMH0iIFwKICAgICIkKGpzb25fc3RyICIkbG9hZGF2ZyIpIiAiJChqc29uX3N0ciAiJGRmIikiICIkKGpzb25fc3RyICIkb2JqZWN0cyIpIiAiJChqc29uX3N0ciAiJGdpdHBzIikiKQogIHByaW50ZiAnUFJPR1JFU1NfSlNPTiAlc1xuJyAiJGxpbmUiIHwgdGVlIC1hIC9kYXRhL3JlcGFjay9yZXBhY2stcHJvZ3Jlc3MuanNvbmwgIiRMT0ciID4mMwp9CgpzYW1wbGUKKAogIHdoaWxlIHNsZWVwIDIwOyBkbyBzYW1wbGU7IGRvbmUKKSAmClNBTVBMRVI9JCEKdHJhcCAna2lsbCAkU0FNUExFUiAyPi9kZXYvbnVsbCB8fCB0cnVlJyBFWElUIElOVCBURVJNCgpSRVBPPS9kYXRhL3JlcGFjay93b3JrZXJkCmlmIFsgISAtZCAiJFJFUE8vLmdpdCIgXTsgdGhlbgogIGxvZyAiTk9fUkVQTyAkUkVQTyIKICBleGl0IDQKZmkKCmxvZyAiUkVQQUNLX1BSRSB0PSQobm93KSBtb2RlPSQoY2F0IC9kYXRhL3JlcGFjay9jbG9uZS5tb2RlIDI+L2Rldi9udWxsIHx8IGVjaG8gdW5rbm93bikiCmdpdCAtQyAiJFJFUE8iIGNvdW50LW9iamVjdHMgLXZIIHwgdGVlIC9kYXRhL3JlcGFjay9jb3VudC1iZWZvcmUtcmVwYWNrLnR4dCB8IHRlZSAtYSAiJExPRyIgPiYzCmZyZWUgLW0gfCB0ZWUgL2RhdGEvcmVwYWNrL2ZyZWUtYmVmb3JlLXJlcGFjay50eHQgfCB0ZWUgLWEgIiRMT0ciID4mMyB8fCB0cnVlCmNhdCAvcHJvYy9tZW1pbmZvID4gL2RhdGEvcmVwYWNrL21lbWluZm8tYmVmb3JlLXJlcGFjay50eHQgfHwgdHJ1ZQpjYXQgL3Byb2Mvc3dhcHMgPiAvZGF0YS9yZXBhY2svc3dhcHMtYmVmb3JlLXJlcGFjay50eHQgfHwgdHJ1ZQoKZG9fcmVwYWNrKCkgewogIGxhYmVsPSIkMSIKICBzaGlmdAogIGVjaG8gInJlcGFjazokbGFiZWwiID4gL2RhdGEvcmVwYWNrL3BoYXNlCiAgdDA9JChub3cpCiAgbG9nICJSRVBBQ0tfU1RBUlQgbGFiZWw9JGxhYmVsIHQ9JHQwIGFyZ3M9JCoiCiAgc2FtcGxlCiAgc2V0ICtlCiAgZ2l0IC1DICIkUkVQTyIgXAogICAgLWMgcGFjay50aHJlYWRzPTEgXAogICAgLWMgcGFjay53aW5kb3dNZW1vcnk9MTZtIFwKICAgIC1jIHBhY2suZGVsdGFDYWNoZVNpemU9OG0gXAogICAgcmVwYWNrICIkQCIKICByYz0kPwogIHNldCAtZQogIHQxPSQobm93KQogIGxvZyAiUkVQQUNLX0VORCBsYWJlbD0kbGFiZWwgc2VjPSQoKHQxLXQwKSkgcmM9JHJjIgogIHByaW50ZiAnJXNcbicgIiQoKHQxLXQwKSkiID4gL2RhdGEvcmVwYWNrLyR7bGFiZWx9LnNlYwogIHByaW50ZiAnJXNcbicgIiRyYyIgPiAvZGF0YS9yZXBhY2svJHtsYWJlbH0ucmMKICBnaXQgLUMgIiRSRVBPIiBjb3VudC1vYmplY3RzIC12SCB8IHRlZSAvZGF0YS9yZXBhY2svY291bnQtYWZ0ZXItJHtsYWJlbH0udHh0IHwgdGVlIC1hICIkTE9HIiA+JjMKICBscyAtbGggIiRSRVBPLy5naXQvb2JqZWN0cy9wYWNrLyIgfCB0ZWUgL2RhdGEvcmVwYWNrL3BhY2tzLWFmdGVyLSR7bGFiZWx9LnR4dCB8IHRlZSAtYSAiJExPRyIgPiYzCiAgZHUgLXNoICIkUkVQTy8uZ2l0IiB8IHRlZSAvZGF0YS9yZXBhY2svZHUtYWZ0ZXItJHtsYWJlbH0udHh0IHwgdGVlIC1hICIkTE9HIiA+JjMKICBmcmVlIC1tIHwgdGVlIC9kYXRhL3JlcGFjay9mcmVlLWFmdGVyLSR7bGFiZWx9LnR4dCB8IHRlZSAtYSAiJExPRyIgPiYzIHx8IHRydWUKICBjYXQgL3Byb2MvbWVtaW5mbyA+IC9kYXRhL3JlcGFjay9tZW1pbmZvLWFmdGVyLSR7bGFiZWx9LnR4dCB8fCB0cnVlCiAgY2F0IC9wcm9jL3N3YXBzID4gL2RhdGEvcmVwYWNrL3N3YXBzLWFmdGVyLSR7bGFiZWx9LnR4dCB8fCB0cnVlCiAgc2FtcGxlCiAgaWYgWyAiJHJjIiAtZXEgMCBdOyB0aGVuCiAgICB0b3VjaCAvZGF0YS9yZXBhY2svJHtsYWJlbH0uZG9uZQogICAgcmV0dXJuIDAKICBmaQogIHJldHVybiAiJHJjIgp9Cgpkb19yZXBhY2sgc3RhbmRhcmQgLWEgLWQKaWYgWyAtZiAvZGF0YS9yZXBhY2svc3RhbmRhcmQuZG9uZSBdOyB0aGVuCiAgaWYgISBkb19yZXBhY2sgYWdncmVzc2l2ZSAtYSAtZCAtZiAtLWRlcHRoPTUwIC0td2luZG93PTI1MDsgdGhlbgogICAgbG9nICJBR0dSRVNTSVZFX0ZBSUxFRCByYz0kKGNhdCAvZGF0YS9yZXBhY2svYWdncmVzc2l2ZS5yYyAyPi9kZXYvbnVsbCB8fCBlY2hvICc/JykgKHJlY29yZGVkOyBub3QgZmF0YWwpIgogIGZpCmZpCgplY2hvICJkb25lIiA+IC9kYXRhL3JlcGFjay9waGFzZQpzYW1wbGUKbG9nICJSRVBBQ0tfRE9ORSB0PSQobm93KSBzdGFuZGFyZF9zZWM9JChjYXQgL2RhdGEvcmVwYWNrL3N0YW5kYXJkLnNlYykgc3RhbmRhcmRfcmM9JChjYXQgL2RhdGEvcmVwYWNrL3N0YW5kYXJkLnJjKSBhZ2dyZXNzaXZlX3NlYz0kKGNhdCAvZGF0YS9yZXBhY2svYWdncmVzc2l2ZS5zZWMgMj4vZGV2L251bGwgfHwgZWNobyBuYSkgYWdncmVzc2l2ZV9yYz0kKGNhdCAvZGF0YS9yZXBhY2svYWdncmVzc2l2ZS5yYyAyPi9kZXYvbnVsbCB8fCBlY2hvIG5hKSIKZWNobyAiPT09PT0gU1VNTUFSWSA9PT09PSIKZWNobyAiLS0tIGJlZm9yZSAtLS0iCmNhdCAvZGF0YS9yZXBhY2svY291bnQtYmVmb3JlLXJlcGFjay50eHQKZWNobyAiLS0tIHN0YW5kYXJkIC0tLSIKY2F0IC9kYXRhL3JlcGFjay9zdGFuZGFyZC5zZWMgL2RhdGEvcmVwYWNrL3N0YW5kYXJkLnJjIC9kYXRhL3JlcGFjay9jb3VudC1hZnRlci1zdGFuZGFyZC50eHQKaWYgWyAtZiAvZGF0YS9yZXBhY2svY291bnQtYWZ0ZXItYWdncmVzc2l2ZS50eHQgXTsgdGhlbgogIGVjaG8gIi0tLSBhZ2dyZXNzaXZlIC0tLSIKICBjYXQgL2RhdGEvcmVwYWNrL2FnZ3Jlc3NpdmUuc2VjIC9kYXRhL3JlcGFjay9hZ2dyZXNzaXZlLnJjIC9kYXRhL3JlcGFjay9jb3VudC1hZnRlci1hZ2dyZXNzaXZlLnR4dApmaQo= | base64 -d | sh -eu"
+  ],
+  "memoryMiB": 96,
+  "budgetMs": 240000,
+  "timeoutSec": 14400,
+  "maxHops": 80,
+  "outMax": 200000,
+  "swap": 1024,
+  "state": "running",
+  "rc": null,
+  "startedAt": "2026-11-30T17:09:24.066Z",
+  "finishedAt": null,
+  "hops": 3,
+  "checkpoints": 2,
+  "retries": 0,
+  "outTail": "+ printf %s IyEvYmluL3NoCiMgZ2l0IHJlcGFjayBvZiB0aGUgYWxyZWFkeS1jbG9uZWQgd29ya2VyZCB0cmVlLCB3aXRoIGEgMjBzIHNhbXBsZXIgKHN3YXAvbWVtL2Rpc2spLgpzZXQgLWV1CmlmIGNvbW1hbmQgLXYgc3VkbyA+L2Rldi9udWxsIDI+JjE7IHRoZW4KICBzdWRvIGluc3RhbGwgLWQgLW8gdXNlciAtZyB1c2VyIC9kYXRhL3JlcGFjayAvZGF0YS9yZXBhY2svaG9tZQplbHNlCiAgbWtkaXIgLXAgL2RhdGEvcmVwYWNrIC9kYXRhL3JlcGFjay9ob21lCmZpCmV4cG9ydCBIT01FPS9kYXRhL3JlcGFjay9ob21lCmV4cG9ydCBHSVRfVEVSTUlOQUxfUFJPTVBUPTAKTE9HPS9kYXRhL3JlcGFjay9yZXBhY2subG9nCnRvdWNoICIkTE9HIiAvZGF0YS9yZXBhY2svcmVwYWNrLXByb2dyZXNzLmpzb25sCmV4ZWMgMz4mMQpsb2coKSB7IHByaW50ZiAnJXNcbicgIiQqIiB8IHRlZSAtYSAiJExPRyIgPiYzOyB9Cm5vdygpIHsgZGF0ZSArJXM7IH0KanNvbl9zdHIoKSB7IHByaW50ZiAnJXMnICIkMSIgfCB0ciAtZCAnIlxcJyB8IHRyICdcblxyXHQnICcgJyB8IGN1dCAtYzEtNDAwOyB9CgplY2hvICJyZXBhY2siID4gL2RhdGEvcmVwYWNrL3BoYXNlCnNhbXBsZSgpIHsKICB0cz0kKG5vdykKICBwaGFzZT0kKGNhdCAvZGF0YS9yZXBhY2svcGhhc2UgMj4vZGV2L251bGwgfHwgZWNobyB1bmtub3duKQogIHJlcG89L2RhdGEvcmVwYWNrL3dvcmtlcmQKICBkdV9yZXBvPTAgZHVfZ2l0PTAgZHVfcGFjaz0wCiAgWyAtZSAiJHJlcG8iIF0gJiYgZHVfcmVwbz0kKGR1IC1zYiAiJHJlcG8iIDI+L2Rldi9udWxsIHwgYXdrICd7cHJpbnQgJDF9JykKICBbIC1lICIkcmVwby8uZ2l0IiBdICYmIGR1X2dpdD0kKGR1IC1zYiAiJHJlcG8vLmdpdCIgMj4vZGV2L251bGwgfCBhd2sgJ3twcmludCAkMX0nKQogIFsgLWUgIiRyZXBvLy5naXQvb2JqZWN0cy9wYWNrIiBdICYmIGR1X3BhY2s9JChkdSAtc2IgIiRyZXBvLy5naXQvb2JqZWN0cy9wYWNrIiAyPi9kZXYvbnVsbCB8IGF3ayAne3ByaW50ICQxfScpCiAgb2JqZWN0cz0kKGdpdCAtQyAiJHJlcG8iIGNvdW50LW9iamVjdHMgLXYgMj4vZGV2L251bGwgfCB0ciAnXG4nICc7JyB8fCB0cnVlKQogIG1lbV90b3RhbD0kKGF3ayAnL01lbVRvdGFsOi97cHJpbnQgJDJ9JyAvcHJvYy9tZW1pbmZvKQogIG1lbV9mcmVlPSQoYXdrICcvTWVtRnJlZTove3ByaW50ICQyfScgL3Byb2MvbWVtaW5mbykKICBtZW1fYXZhaWw9JChhd2sgJy9NZW1BdmFpbGFibGU6L3twcmludCAkMn0nIC9wcm9jL21lbWluZm8pCiAgc3dhcF90b3RhbD0kKGF3ayAnL1N3YXBUb3RhbDove3ByaW50ICQyfScgL3Byb2MvbWVtaW5mbykKICBzd2FwX2ZyZWU9JChhd2sgJy9Td2FwRnJlZTove3ByaW50ICQyfScgL3Byb2MvbWVtaW5mbykKICBzd2FwX3VzZWQ9JCgoICR7c3dhcF90b3RhbDotMH0gLSAke3N3YXBfZnJlZTotMH0gKSkKICBsb2FkYXZnPSQoY2F0IC9wcm9jL2xvYWRhdmcgMj4vZGV2L251bGwgfHwgdHJ1ZSkKICBkZj0kKGRmIC1QIC9kYXRhIDI+L2Rldi9udWxsIHwgdGFpbCAtbiAxIHx8IHRydWUpCiAgZ2l0cHM9JChwcyAyPi9kZXYvbnVsbCB8IGdyZXAgJyBnaXRcfHBhY2stb2JqZWN0c1x8Z2l0LXJlcGFjaycgfCBncmVwIC12IGdyZXAgfHwgdHJ1ZSkKICBsaW5lPSQocHJpbnRmICd7InRzIjolcywicGhhc2UiOiIlcyIsImR1X3JlcG8iOiVzLCJkdV9naXQiOiVzLCJkdV9wYWNrIjolcywibWVtX3RvdGFsX2tiIjolcywibWVtX2ZyZWVfa2IiOiVzLCJtZW1fYXZhaWxfa2IiOiVzLCJzd2FwX3RvdGFsX2tiIjolcywic3dhcF9mcmVlX2tiIjolcywic3dhcF91c2VkX2tiIjolcywibG9hZGF2ZyI6IiVzIiwiZGYiOiIlcyIsIm9iamVjdHMiOiIlcyIsImdpdHBzIjoiJXMifScgXAogICAgIiR0cyIgIiQoanNvbl9zdHIgIiRwaGFzZSIpIiAiJHtkdV9yZXBvOi0wfSIgIiR7ZHVfZ2l0Oi0wfSIgIiR7ZHVfcGFjazotMH0iIFwKICAgICIke21lbV90b3RhbDotMH0iICIke21lbV9mcmVlOi0wfSIgIiR7bWVtX2F2YWlsOi0wfSIgXAogICAgIiR7c3dhcF90b3RhbDotMH0iICIke3N3YXBfZnJlZTotMH0iICIke3N3YXBfdXNlZDotMH0iIFwKICAgICIkKGpzb25fc3RyICIkbG9hZGF2ZyIpIiAiJChqc29uX3N0ciAiJGRmIikiICIkKGpzb25fc3RyICIkb2JqZWN0cyIpIiAiJChqc29uX3N0ciAiJGdpdHBzIikiKQogIHByaW50ZiAnUFJPR1JFU1NfSlNPTiAlc1xuJyAiJGxpbmUiIHwgdGVlIC1hIC9kYXRhL3JlcGFjay9yZXBhY2stcHJvZ3Jlc3MuanNvbmwgIiRMT0ciID4mMwp9CgpzYW1wbGUKKAogIHdoaWxlIHNsZWVwIDIwOyBkbyBzYW1wbGU7IGRvbmUKKSAmClNBTVBMRVI9JCEKdHJhcCAna2lsbCAkU0FNUExFUiAyPi9kZXYvbnVsbCB8fCB0cnVlJyBFWElUIElOVCBURVJNCgpSRVBPPS9kYXRhL3JlcGFjay93b3JrZXJkCmlmIFsgISAtZCAiJFJFUE8vLmdpdCIgXTsgdGhlbgogIGxvZyAiTk9fUkVQTyAkUkVQTyIKICBleGl0IDQKZmkKCmxvZyAiUkVQQUNLX1BSRSB0PSQobm93KSBtb2RlPSQoY2F0IC9kYXRhL3JlcGFjay9jbG9uZS5tb2RlIDI+L2Rldi9udWxsIHx8IGVjaG8gdW5rbm93bikiCmdpdCAtQyAiJFJFUE8iIGNvdW50LW9iamVjdHMgLXZIIHwgdGVlIC9kYXRhL3JlcGFjay9jb3VudC1iZWZvcmUtcmVwYWNrLnR4dCB8IHRlZSAtYSAiJExPRyIgPiYzCmZyZWUgLW0gfCB0ZWUgL2RhdGEvcmVwYWNrL2ZyZWUtYmVmb3JlLXJlcGFjay50eHQgfCB0ZWUgLWEgIiRMT0ciID4mMyB8fCB0cnVlCmNhdCAvcHJvYy9tZW1pbmZvID4gL2RhdGEvcmVwYWNrL21lbWluZm8tYmVmb3JlLXJlcGFjay50eHQgfHwgdHJ1ZQpjYXQgL3Byb2Mvc3dhcHMgPiAvZGF0YS9yZXBhY2svc3dhcHMtYmVmb3JlLXJlcGFjay50eHQgfHwgdHJ1ZQoKZG9fcmVwYWNrKCkgewogIGxhYmVsPSIkMSIKICBzaGlmdAogIGVjaG8gInJlcGFjazokbGFiZWwiID4gL2RhdGEvcmVwYWNrL3BoYXNlCiAgdDA9JChub3cpCiAgbG9nICJSRVBBQ0tfU1RBUlQgbGFiZWw9JGxhYmVsIHQ9JHQwIGFyZ3M9JCoiCiAgc2FtcGxlCiAgc2V0ICtlCiAgZ2l0IC1DICIkUkVQTyIgXAogICAgLWMgcGFjay50aHJlYWRzPTEgXAogICAgLWMgcGFjay53aW5kb3dNZW1vcnk9MTZtIFwKICAgIC1jIHBhY2suZGVsdGFDYWNoZVNpemU9OG0gXAogICAgcmVwYWNrICIkQCIKICByYz0kPwogIHNldCAtZQogIHQxPSQobm93KQogIGxvZyAiUkVQQUNLX0VORCBsYWJlbD0kbGFiZWwgc2VjPSQoKHQxLXQwKSkgcmM9JHJjIgogIHByaW50ZiAnJXNcbicgIiQoKHQxLXQwKSkiID4gL2RhdGEvcmVwYWNrLyR7bGFiZWx9LnNlYwogIHByaW50ZiAnJXNcbicgIiRyYyIgPiAvZGF0YS9yZXBhY2svJHtsYWJlbH0ucmMKICBnaXQgLUMgIiRSRVBPIiBjb3VudC1vYmplY3RzIC12SCB8IHRlZSAvZGF0YS9yZXBhY2svY291bnQtYWZ0ZXItJHtsYWJlbH0udHh0IHwgdGVlIC1hICIkTE9HIiA+JjMKICBscyAtbGggIiRSRVBPLy5naXQvb2JqZWN0cy9wYWNrLyIgfCB0ZWUgL2RhdGEvcmVwYWNrL3BhY2tzLWFmdGVyLSR7bGFiZWx9LnR4dCB8IHRlZSAtYSAiJExPRyIgPiYzCiAgZHUgLXNoICIkUkVQTy8uZ2l0IiB8IHRlZSAvZGF0YS9yZXBhY2svZHUtYWZ0ZXItJHtsYWJlbH0udHh0IHwgdGVlIC1hICIkTE9HIiA+JjMKICBmcmVlIC1tIHwgdGVlIC9kYXRhL3JlcGFjay9mcmVlLWFmdGVyLSR7bGFiZWx9LnR4dCB8IHRlZSAtYSAiJExPRyIgPiYzIHx8IHRydWUKICBjYXQgL3Byb2MvbWVtaW5mbyA+IC9kYXRhL3JlcGFjay9tZW1pbmZvLWFmdGVyLSR7bGFiZWx9LnR4dCB8fCB0cnVlCiAgY2F0IC9wcm9jL3N3YXBzID4gL2RhdGEvcmVwYWNrL3N3YXBzLWFmdGVyLSR7bGFiZWx9LnR4dCB8fCB0cnVlCiAgc2FtcGxlCiAgaWYgWyAiJHJjIiAtZXEgMCBdOyB0aGVuCiAgICB0b3VjaCAvZGF0YS9yZXBhY2svJHtsYWJlbH0uZG9uZQogICAgcmV0dXJuIDAKICBmaQogIHJldHVybiAiJHJjIgp9Cgpkb19yZXBhY2sgc3RhbmRhcmQgLWEgLWQKaWYgWyAtZiAvZGF0YS9yZXBhY2svc3RhbmRhcmQuZG9uZSBdOyB0aGVuCiAgaWYgISBkb19yZXBhY2sgYWdncmVzc2l2ZSAtYSAtZCAtZiAtLWRlcHRoPTUwIC0td2luZG93PTI1MDsgdGhlbgogICAgbG9nICJBR0dSRVNTSVZFX0ZBSUxFRCByYz0kKGNhdCAvZGF0YS9yZXBhY2svYWdncmVzc2l2ZS5yYyAyPi9kZXYvbnVsbCB8fCBlY2hvICc/JykgKHJlY29yZGVkOyBub3QgZmF0YWwpIgogIGZpCmZpCgplY2hvICJkb25lIiA+IC9kYXRhL3JlcGFjay9waGFzZQpzYW1wbGUKbG9nICJSRVBBQ0tfRE9ORSB0PSQobm93KSBzdGFuZGFyZF9zZWM9JChjYXQgL2RhdGEvcmVwYWNrL3N0YW5kYXJkLnNlYykgc3RhbmRhcmRfcmM9JChjYXQgL2RhdGEvcmVwYWNrL3N0YW5kYXJkLnJjKSBhZ2dyZXNzaXZlX3NlYz0kKGNhdCAvZGF0YS9yZXBhY2svYWdncmVzc2l2ZS5zZWMgMj4vZGV2L251bGwgfHwgZWNobyBuYSkgYWdncmVzc2l2ZV9yYz0kKGNhdCAvZGF0YS9yZXBhY2svYWdncmVzc2l2ZS5yYyAyPi9kZXYvbnVsbCB8fCBlY2hvIG5hKSIKZWNobyAiPT09PT0gU1VNTUFSWSA9PT09PSIKZWNobyAiLS0tIGJlZm9yZSAtLS0iCmNhdCAvZGF0YS9yZXBhY2svY291bnQtYmVmb3JlLXJlcGFjay50eHQKZWNobyAiLS0tIHN0YW5kYXJkIC0tLSIKY2F0IC9kYXRhL3JlcGFjay9zdGFuZGFyZC5zZWMgL2RhdGEvcmVwYWNrL3N0YW5kYXJkLnJjIC9kYXRhL3JlcGFjay9jb3VudC1hZnRlci1zdGFuZGFyZC50eHQKaWYgWyAtZiAvZGF0YS9yZXBhY2svY291bnQtYWZ0ZXItYWdncmVzc2l2ZS50eHQgXTsgdGhlbgogIGVjaG8gIi0tLSBhZ2dyZXNzaXZlIC0tLSIKICBjYXQgL2RhdGEvcmVwYWNrL2FnZ3Jlc3NpdmUuc2VjIC9kYXRhL3JlcGFjay9hZ2dyZXNzaXZlLnJjIC9kYXRhL3JlcGFjay9jb3VudC1hZnRlci1hZ2dyZXNzaXZlLnR4dApmaQo= | base64 -d | sh -eu\nPROGRESS_JSON {\"ts\":1796058564,\"phase\":\"repack\",\"du_repo\":82473873,\"du_git\":36744093,\"du_pack\":34767194,\"mem_total_kb\":85620,\"mem_free_kb\":55036,\"mem_avail_kb\":54164,\"swap_total_kb\":1048572,\"swap_free_kb\":1048572,\"swap_used_kb\":0,\"loadavg\":\"0.00 0.00 0.00 4/36 161\",\"df\":\"/dev/wdb               4103904   1156704   2930816  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 2;size-pack: 32929;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"\"}\nREPACK_PRE t=1796058565 mode=filter=blob:none\ncount: 0\nsize: 0 bytes\nin-pack: 116282\npacks: 2\nsize-pack: 32.16 MiB\nprune-packable: 0\ngarbage: 0\nsize-garbage: 0 bytes\n              total        used        free      shared  buff/cache   available\nMem:             84           9          53           2          21          53\nSwap:          1024           0        1024\nREPACK_START label=standard t=1796058565 args=-a -d\nPROGRESS_JSON {\"ts\":1796058565,\"phase\":\"repack:standard\",\"du_repo\":82473873,\"du_git\":36744093,\"du_pack\":34767194,\"mem_total_kb\":85620,\"mem_free_kb\":54620,\"mem_avail_kb\":53864,\"swap_total_kb\":1048572,\"swap_free_kb\":1048572,\"swap_used_kb\":0,\"loadavg\":\"0.00 0.00 0.00 1/38 239\",\"df\":\"/dev/wdb               4103904   1156728   2930792  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 2;size-pack: 32929;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"\"}\nPROGRESS_JSON {\"ts\":1796058585,\"phase\":\"repack:standard\",\"du_repo\":112933866,\"du_git\":67204086,\"du_pack\":65227187,\"mem_total_kb\":85620,\"mem_free_kb\":16924,\"mem_avail_kb\":39068,\"swap_total_kb\":1048572,\"swap_free_kb\":1044740,\"swap_used_kb\":3832,\"loadavg\":\"0.36 0.08 0.03 2/40 315\",\"df\":\"/dev/wdb               4103904   1186476   2901044  29% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 2;size-pack: 32929;prune-packable: 0;garbage: 1;size-garbage: 29746;\",\"gitps\":\"  275 user      0:01 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d   276 user      0:21 /usr/libexec/git-core/git pack-objects --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-275-pack\"}\nREPACK_END label=standard sec=29 rc=0\ncount: 0\nsize: 0 bytes\nin-pack: 116282\npacks: 1\nsize-pack: 32.15 MiB\nprune-packable: 0\ngarbage: 0\nsize-garbage: 0 bytes\ntotal 33M    \n-r--r--r--    1 user     user        3.1M Nov 30 17:09 pack-de5b6bccf0320a1d226ce599abdfda9fe240457a.idx\n-r--r--r--    1 user     user       29.0M Nov 30 17:09 pack-de5b6bccf0320a1d226ce599abdfda9fe240457a.pack\n-r--r--r--    1 user     user           0 Nov 30 17:09 pack-de5b6bccf0320a1d226ce599abdfda9fe240457a.promisor\n-r--r--r--    1 user     user      454.3K Nov 30 17:09 pack-de5b6bccf0320a1d226ce599abdfda9fe240457a.rev\n34.7M\t/data/repack/workerd/.git\n              total        used        free      shared  buff/cache   available\nMem:             84          12          43           0          29          51\nSwap:          1024           2        1022\nPROGRESS_JSON {\"ts\":1796058594,\"phase\":\"repack:standard\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":38512,\"mem_avail_kb\":50016,\"swap_total_kb\":1048572,\"swap_free_kb\":1046376,\"swap_used_kb\":2196,\"loadavg\":\"0.42 0.10 0.03 2/39 396\",\"df\":\"/dev/wdb               4103904   1156372   2931148  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"\"}\nREPACK_START label=aggressive t=1796058594 args=-a -d -f --depth=50 --window=250\nPROGRESS_JSON {\"ts\":1796058594,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":38504,\"mem_avail_kb\":49980,\"swap_total_kb\":1048572,\"swap_free_kb\":1046388,\"swap_used_kb\":2184,\"loadavg\":\"0.54 0.13 0.04 3/39 459\",\"df\":\"/dev/wdb               4103904   1156372   2931148  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"\"}\nPROGRESS_JSON {\"ts\":1796058609,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":10240,\"mem_avail_kb\":36680,\"swap_total_kb\":1048572,\"swap_free_kb\":1046388,\"swap_used_kb\":2184,\"loadavg\":\"0.79 0.21 0.07 2/40 528\",\"df\":\"/dev/wdb               4103904   1156372   2931148  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      0:13 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058630,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":10536,\"mem_avail_kb\":20684,\"swap_total_kb\":1048572,\"swap_free_kb\":1042316,\"swap_used_kb\":6256,\"loadavg\":\"0.85 0.26 0.09 2/40 599\",\"df\":\"/dev/wdb               4103904   1156376   2931144  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      0:33 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058651,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":9732,\"mem_avail_kb\":20692,\"swap_total_kb\":1048572,\"swap_free_kb\":1041528,\"swap_used_kb\":7044,\"loadavg\":\"0.90 0.31 0.11 2/40 670\",\"df\":\"/dev/wdb               4103904   1156380   2931140  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      0:53 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058671,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":9644,\"mem_avail_kb\":20440,\"swap_total_kb\":1048572,\"swap_free_kb\":1040736,\"swap_used_kb\":7836,\"loadavg\":\"0.93 0.35 0.13 2/40 741\",\"df\":\"/dev/wdb               4103904   1156384   2931136  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      1:14 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058692,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":9684,\"mem_avail_kb\":20712,\"swap_total_kb\":1048572,\"swap_free_kb\":1040076,\"swap_used_kb\":8496,\"loadavg\":\"0.95 0.40 0.15 2/40 812\",\"df\":\"/dev/wdb               4103904   1156384   2931136  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      1:34 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058712,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":11852,\"mem_avail_kb\":21076,\"swap_total_kb\":1048572,\"swap_free_kb\":1039112,\"swap_used_kb\":9460,\"loadavg\":\"0.96 0.44 0.17 3/40 883\",\"df\":\"/dev/wdb               4103904   1156384   2931136  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      1:54 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058733,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":10616,\"mem_avail_kb\":20772,\"swap_total_kb\":1048572,\"swap_free_kb\":1039112,\"swap_used_kb\":9460,\"loadavg\":\"1.04 0.49 0.19 2/40 954\",\"df\":\"/dev/wdb               4103904   1156388   2931132  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      2:14 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058754,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":10080,\"mem_avail_kb\":20416,\"swap_total_kb\":1048572,\"swap_free_kb\":1039112,\"swap_used_kb\":9460,\"loadavg\":\"1.03 0.52 0.21 2/40 1025\",\"df\":\"/dev/wdb               4103904   1156392   2931128  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      2:35 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058774,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":9576,\"mem_avail_kb\":20236,\"swap_total_kb\":1048572,\"swap_free_kb\":1039112,\"swap_used_kb\":9460,\"loadavg\":\"1.08 0.58 0.24 2/40 1096\",\"df\":\"/dev/wdb               4103904   1156396   2931124  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      2:55 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058795,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":12196,\"mem_avail_kb\":21136,\"swap_total_kb\":1048572,\"swap_free_kb\":1037280,\"swap_used_kb\":11292,\"loadavg\":\"1.05 0.61 0.26 2/40 1167\",\"df\":\"/dev/wdb               4103904   1156396   2931124  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      3:15 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058817,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":14352,\"mem_avail_kb\":20996,\"swap_total_kb\":1048572,\"swap_free_kb\":1038276,\"swap_used_kb\":10296,\"loadavg\":\"1.04 0.63 0.27 2/40 1441\",\"df\":\"/dev/wdb               4103904   1156396   2931124  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      3:38 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058841,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":15324,\"mem_avail_kb\":21168,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.14 0.69 0.30 2/40 1512\",\"df\":\"/dev/wdb               4103904   1156400   2931120  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      3:58 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058861,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":15008,\"mem_avail_kb\":21020,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.10 0.72 0.32 2/40 1583\",\"df\":\"/dev/wdb               4103904   1156404   2931116  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      4:18 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058882,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":14512,\"mem_avail_kb\":20696,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.07 0.73 0.33 2/40 1654\",\"df\":\"/dev/wdb               4103904   1156412   2931108  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      4:38 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058903,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":14240,\"mem_avail_kb\":20536,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.05 0.75 0.35 2/40 1725\",\"df\":\"/dev/wdb               4103904   1156412   2931108  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      4:58 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058923,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":14140,\"mem_avail_kb\":20744,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.03 0.77 0.37 3/40 1796\",\"df\":\"/dev/wdb               4103904   1156412   2931108  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      5:19 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058944,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":13212,\"mem_avail_kb\":19940,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.16 0.82 0.39 2/40 1867\",\"df\":\"/dev/wdb               4103904   1156420   2931100  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      5:39 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058965,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":13396,\"mem_avail_kb\":20248,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.11 0.83 0.40 2/40 1938\",\"df\":\"/dev/wdb               4103904   1156420   2931100  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      5:59 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796058985,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":14076,\"mem_avail_kb\":20932,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.08 0.84 0.42 2/40 2009\",\"df\":\"/dev/wdb               4103904   1156432   2931088  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      6:19 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059006,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":14800,\"mem_avail_kb\":21732,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.13 0.87 0.44 2/40 2080\",\"df\":\"/dev/wdb               4103904   1156432   2931088  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      6:40 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059026,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":15788,\"mem_avail_kb\":22768,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.09 0.88 0.45 2/40 2151\",\"df\":\"/dev/wdb               4103904   1156432   2931088  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      7:00 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059047,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":15992,\"mem_avail_kb\":23048,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.07 0.89 0.47 2/40 2222\",\"df\":\"/dev/wdb               4103904   1156436   2931084  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      7:20 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059069,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":17380,\"mem_avail_kb\":24164,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.12 0.92 0.49 2/40 2299\",\"df\":\"/dev/wdb               4103904   1156436   2931084  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      7:43 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059093,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":17872,\"mem_avail_kb\":24724,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.09 0.92 0.50 2/40 2370\",\"df\":\"/dev/wdb               4103904   1156444   2931076  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      8:04 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059113,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":18012,\"mem_avail_kb\":24900,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.06 0.93 0.51 2/40 2441\",\"df\":\"/dev/wdb               4103904   1156444   2931076  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      8:24 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059134,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":18152,\"mem_avail_kb\":25092,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.04 0.93 0.52 3/40 2512\",\"df\":\"/dev/wdb               4103904   1156444   2931076  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      8:44 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\nPROGRESS_JSON {\"ts\":1796059155,\"phase\":\"repack:aggressive\",\"du_repo\":82073091,\"du_git\":36343311,\"du_pack\":34186237,\"mem_total_kb\":85620,\"mem_free_kb\":18820,\"mem_avail_kb\":25824,\"swap_total_kb\":1048572,\"swap_free_kb\":1037728,\"swap_used_kb\":10844,\"loadavg\":\"1.03 0.94 0.53 2/40 2583\",\"df\":\"/dev/wdb               4103904   1156448   2931072  28% /data\",\"objects\":\"count: 0;size: 0;in-pack: 116282;packs: 1;size-pack: 32926;prune-packable: 0;garbage: 0;size-garbage: 0;\",\"gitps\":\"  495 user      0:00 git -C /data/repack/workerd -c pack.threads=1 -c pack.windowMemory=16m -c pack.deltaCacheSize=8m repack -a -d -f --depth=50 --window=250   496 user      9:04 /usr/libexec/git-core/git pack-objects --window=250 --depth=50 --no-reuse-delta --delta-base-offset --honor-pack-keep .git/objects/pack/.tmp-495-pack\"}\n",
+  "cpuEstMs": 594807,
+  "telemetry": {
+    "period": 250000,
+    "key": "repack"
+  },
+  "rowsWritten": 52453,
+  "snapGen": 6,
+  "snapBytes": 83498822,
+  "hopLog": [
+    {
+      "n": 0,
+      "kind": "start",
+      "at": 1796058564168,
+      "budgetMs": 240000,
+      "isolateKernelsBefore": 0,
+      "isolateKernelsFreed": 0,
+      "isolate": {
+        "id": "2b7493dc",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "job:repack:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "bootMs": 268,
+      "spawn": "spawned 112",
+      "samplesFormat": "[wallMs (Date.now), perfMs (performance.now), guestClockReads, realMoves, idleWallMs, guestLeadMs]",
+      "wallMs": 240253,
+      "cpuEstMs": 240046,
+      "idleWallMs": 207,
+      "idleWaits": 788,
+      "clockReads": 747343,
+      "realMoves": 213629,
+      "maxLeadMs": 120,
+      "trigger": "budget",
+      "perfMs": 239536,
+      "samples": [
+        [
+          1731,
+          1014,
+          18735,
+          1207,
+          72,
+          -1
+        ],
+        [
+          11911,
+          11194,
+          51105,
+          8919,
+          79,
+          -1
+        ],
+        [
+          22420,
+          21703,
+          82790,
+          16636,
+          123,
+          0
+        ],
+        [
+          33085,
+          32368,
+          124635,
+          24808,
+          197,
+          -1
+        ],
+        [
+          43547,
+          42830,
+          157594,
+          33179,
+          198,
+          0
+        ],
+        [
+          53730,
+          53013,
+          188863,
+          42036,
+          200,
+          0
+        ],
+        [
+          63903,
+          63186,
+          217707,
+          51233,
+          201,
+          0
+        ],
+        [
+          74100,
+          73383,
+          247997,
+          60205,
+          201,
+          0
+        ],
+        [
+          84266,
+          83549,
+          276916,
+          69312,
+          202,
+          -1
+        ],
+        [
+          94450,
+          93733,
+          308505,
+          78923,
+          203,
+          -1
+        ],
+        [
+          104622,
+          103905,
+          336744,
+          87820,
+          204,
+          0
+        ],
+        [
+          114779,
+          114062,
+          366943,
+          96889,
+          206,
+          0
+        ],
+        [
+          125003,
+          124286,
+          397457,
+          106580,
+          206,
+          0
+        ],
+        [
+          135215,
+          134498,
+          429272,
+          116185,
+          206,
+          0
+        ],
+        [
+          145409,
+          144692,
+          457908,
+          125081,
+          206,
+          0
+        ],
+        [
+          155591,
+          154874,
+          489087,
+          134448,
+          206,
+          -1
+        ],
+        [
+          165800,
+          165083,
+          520186,
+          144142,
+          206,
+          -1
+        ],
+        [
+          176023,
+          175306,
+          553241,
+          154054,
+          206,
+          0
+        ],
+        [
+          186210,
+          185493,
+          583664,
+          163616,
+          207,
+          0
+        ],
+        [
+          196418,
+          195701,
+          616049,
+          173303,
+          207,
+          0
+        ],
+        [
+          206597,
+          205880,
+          644910,
+          182414,
+          207,
+          -1
+        ],
+        [
+          216786,
+          216069,
+          677256,
+          192227,
+          207,
+          0
+        ],
+        [
+          226957,
+          226240,
+          707653,
+          201694,
+          207,
+          0
+        ],
+        [
+          237191,
+          236474,
+          738865,
+          211030,
+          207,
+          0
+        ]
+      ],
+      "rowsWritten": 51684,
+      "telemetry": {
+        "period": 250000,
+        "armed": true,
+        "records": 1512459,
+        "samples": 169284,
+        "stacks": 5272,
+        "bytes": 82584232,
+        "dropped": 0,
+        "cut": 0,
+        "drains": 13214,
+        "maxRingFill": 46512,
+        "skippedSys": 701,
+        "object": "kprof/repack-h0.kwtel.gz",
+        "gzBytes": 5444397,
+        "flame": {
+          "samples": 169284,
+          "stacks": 1153,
+          "files": 7,
+          "symbolizedFrames": 58067,
+          "svg": "kprof/repack-h0.svg",
+          "folded": "kprof/repack-h0.folded"
+        }
+      },
+      "parkMs": 43,
+      "memoryBytes": 100663296,
+      "freeBytes": 22372352,
+      "snapBytes": 85399483,
+      "snapRows": 82,
+      "snapGen": 5,
+      "writeMs": 476,
+      "snapMs": 520,
+      "snapAttempts": 1,
+      "end": "checkpoint",
+      "cpuEstAtEndMs": 242948
+    },
+    {
+      "n": 1,
+      "kind": "resume",
+      "at": 1796058807833,
+      "budgetMs": 240000,
+      "isolateKernelsBefore": 1,
+      "isolateKernelsFreed": 0,
+      "isolate": {
+        "id": "2b7493dc",
+        "kernels": 1,
+        "wasmMiB": 96,
+        "live": [
+          "job:repack:96"
+        ],
+        "crossObjectPulses": 0
+      },
+      "restoreMs": 299,
+      "samplesFormat": "[wallMs (Date.now), perfMs (performance.now), guestClockReads, realMoves, idleWallMs, guestLeadMs]",
+      "wallMs": 240935,
+      "cpuEstMs": 240932,
+      "idleWallMs": 3,
+      "idleWaits": 51,
+      "clockReads": 748523,
+      "realMoves": 226196,
+      "maxLeadMs": 7,
+      "trigger": "budget",
+      "perfMs": 240619,
+      "samples": [
+        [
+          1317,
+          1001,
+          3129,
+          910,
+          0,
+          0
+        ],
+        [
+          11632,
+          11316,
+          38130,
+          10630,
+          0,
+          -1
+        ],
+        [
+          21822,
+          21506,
+          73493,
+          20287,
+          0,
+          0
+        ],
+        [
+          31996,
+          31680,
+          103121,
+          29498,
+          0,
+          -1
+        ],
+        [
+          42172,
+          41856,
+          134023,
+          38683,
+          1,
+          0
+        ],
+        [
+          52359,
+          52043,
+          164400,
+          48152,
+          1,
+          -1
+        ],
+        [
+          62529,
+          62213,
+          196158,
+          57690,
+          1,
+          0
+        ],
+        [
+          72714,
+          72398,
+          227600,
+          67500,
+          2,
+          0
+        ],
+        [
+          82907,
+          82591,
+          260532,
+          77179,
+          2,
+          0
+        ],
+        [
+          93098,
+          92782,
+          291893,
+          87056,
+          2,
+          0
+        ],
+        [
+          103292,
+          102976,
+          323117,
+          96290,
+          2,
+          0
+        ],
+        [
+          113477,
+          113161,
+          354735,
+          106145,
+          2,
+          0
+        ],
+        [
+          123644,
+          123328,
+          387012,
+          115745,
+          2,
+          0
+        ],
+        [
+          133861,
+          133545,
+          416885,
+          125100,
+          2,
+          0
+        ],
+        [
+          144068,
+          143752,
+          448721,
+          134780,
+          2,
+          0
+        ],
+        [
+          154275,
+          153959,
+          478284,
+          144036,
+          2,
+          -1
+        ],
+        [
+          164452,
+          164136,
+          510744,
+          153707,
+          3,
+          0
+        ],
+        [
+          174627,
+          174311,
+          542489,
+          163461,
+          3,
+          0
+        ],
+        [
+          184818,
+          184502,
+          574425,
+          173057,
+          3,
+          0
+        ],
+        [
+          194999,
+          194683,
+          604176,
+          182420,
+          3,
+          0
+        ],
+        [
+          205229,
+          204913,
+          636205,
+          192110,
+          3,
+          0
+        ],
+        [
+          215407,
+          215091,
+          667887,
+          201920,
+          3,
+          0
+        ],
+        [
+          225606,
+          225290,
+          700882,
+          211798,
+          3,
+          -1
+        ],
+        [
+          235828,
+          235512,
+          731396,
+          221279,
+          3,
+          -1
+        ]
+      ],
+      "rowsWritten": 634,
+      "telemetry": {
+        "error": "no telemetry (kernel without kwtel?)"
+      },
+      "parkMs": 71,
+      "memoryBytes": 100663296,
+      "freeBytes": 24322048,
+      "snapBytes": 83498822,
+      "snapRows": 80,
+      "snapGen": 6,
+      "writeMs": 715,
+      "snapMs": 787,
+      "snapAttempts": 1,
+      "end": "checkpoint",
+      "cpuEstAtEndMs": 241720
+    }
+  ],
+  "draining": false,
+  "hop": {
+    "n": 2,
+    "kind": "resume",
+    "phase": "running",
+    "startedAt": 1796059050058,
+    "version": "513ef462-11d7-48c2-a282-775c71a6530e",
+    "live": true,
+    "cpuEstMs": 116442,
+    "wallMs": 116442
+  }
+}

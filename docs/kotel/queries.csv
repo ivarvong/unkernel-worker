@@ -1,0 +1,100 @@
+n,tRelMs,durMs,rttMs,kind,sql
+1,0,0.200448,0.90112,COM_QUERY,"SET NAMES utf8mb4"
+2,1.196544,0.150016,0.950784,COM_QUERY,"SET NAMES 'utf8mb4' COLLATE 'utf8mb4_unicode_520_ci'"
+3,2.147328,0.200192,0,COM_QUERY,"SELECT @@SESSION.sql_mode"
+4,3.196416,0.050176,1.051136,COM_QUERY,"SET SESSION sql_mode='ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION'"
+5,4.247552,0.200192,0,COM_INIT_DB,"wordpress"
+6,27.196416,0.150272,10.300416,COM_QUERY,"SELECT option_name, option_value FROM wp_options WHERE autoload IN ( 'yes', 'on', 'auto-on', 'auto' )"
+7,112.196352,0.150272,4.300288,COM_QUERY,"SELECT option_value FROM wp_options WHERE option_name = 'WPLANG' LIMIT 1"
+8,449.196544,0.150016,6.550528,COM_QUERY,"SELECT option_name, option_value FROM wp_options WHERE option_name IN ('_site_transient_wp_theme_files_patterns-d526beb725a014c7acfdce0965b772fa','_site_transient_timeout_wp_theme_files_patterns-d526beb725a014c7acfdce0965b772fa')"
+9,520.196352,0.150272,4.300288,COM_QUERY,"SELECT option_value FROM wp_options WHERE option_name = 'theme_switched' LIMIT 1"
+10,531.246592,0.200192,5.750528,COM_QUERY,"SELECT   wp_posts.*
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.ID = 4 AND wp_posts.post_type = 'post'
+					 
+					 ORDER BY wp_posts.post_date DESC
+					 "
+11,540.196352,0.100096,8.50048,COM_QUERY,"SELECT DISTINCT t.term_id, tr.object_id
+			 FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+			 WHERE tt.taxonomy IN ('category', 'post_tag', 'post_format') AND tr.object_id IN (4)
+			 ORDER BY t.name ASC
+			 "
+12,549.347584,0.100096,3.449344,COM_QUERY,"SELECT t.*, tt.* FROM wp_terms AS t INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id WHERE t.term_id IN (1)"
+13,554.19648,0.04992,3.500544,COM_QUERY,"SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (4) ORDER BY meta_id ASC"
+14,581.196288,0.200448,6.600704,COM_QUERY,"SELECT  t.term_id
+			 FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id
+			 WHERE tt.taxonomy IN ('wp_theme') AND t.name IN ('twentytwentyfive')
+			 
+			 LIMIT 1"
+15,591.196416,0.150272,3.702528,COM_QUERY,"SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_name IN ('single','single-post','single-post-kotel-post') AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_template' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 3"
+16,956.196352,0.200192,4.50048,COM_QUERY,"SELECT option_value FROM wp_options WHERE option_name = 'can_compress_scripts' LIMIT 1"
+17,999.196416,0.150272,3.500544,COM_QUERY,"SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_name IN ('header') AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_template_part' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1"
+18,1176.196352,0.150272,6.450432,COM_QUERY,"SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_type = 'wp_navigation' AND ((wp_posts.post_status = 'publish'))
+					 
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1"
+19,1183.196416,1.150208,4.350464,COM_QUERY,"SELECT wp_posts.* FROM wp_posts WHERE ID IN (5)"
+20,1189.196288,1.050112,3.500544,COM_QUERY,"SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (5) ORDER BY meta_id ASC"
+21,1202.19648,0.150016,7.0528,COM_QUERY,"SELECT   wp_posts.*
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_type = 'page' AND ((wp_posts.post_status = 'publish'))
+					 
+					 ORDER BY wp_posts.menu_order ASC, wp_posts.post_title ASC
+					 "
+22,1338.19648,0.150016,4.400384,COM_QUERY,"SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_global_styles' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1"
+23,1739.84896,0.200192,9.797888,COM_QUERY,"SELECT p.ID FROM wp_posts AS p  WHERE (p.post_date < '2026-11-30 15:03:02' OR (p.post_date = '2026-11-30 15:03:02' AND p.ID < 4)) AND p.post_type = 'post'  AND p.post_status = 'publish' ORDER BY p.post_date DESC, p.ID DESC LIMIT 1"
+24,1751.196416,0.050176,3.500544,COM_QUERY,"SELECT * FROM wp_posts WHERE ID = 1 LIMIT 1"
+25,1769.196544,0.150016,6.600448,COM_QUERY,"SELECT p.ID FROM wp_posts AS p  WHERE (p.post_date > '2026-11-30 15:03:02' OR (p.post_date = '2026-11-30 15:03:02' AND p.ID > 4)) AND p.post_type = 'post'  AND p.post_status = 'publish' ORDER BY p.post_date ASC, p.ID ASC LIMIT 1"
+26,1819.654656,0.200192,28.728064,COM_QUERY,"SELECT SQL_CALC_FOUND_ROWS wp_comments.comment_ID
+			 FROM wp_comments 
+			 WHERE ( comment_approved = '1' ) AND comment_post_ID = 4 AND comment_type NOT IN ('note') AND comment_parent = 0
+			 
+			 ORDER BY wp_comments.comment_date_gmt ASC, wp_comments.comment_ID ASC
+			 "
+27,1899.396608,0.200192,6.350336,COM_QUERY,"SELECT SQL_CALC_FOUND_ROWS  wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND ((wp_posts.post_type = 'post' AND (wp_posts.post_status = 'publish')))
+					 
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 4"
+28,1907.196416,0.200192,4.653568,COM_QUERY,"SELECT FOUND_ROWS()"
+29,1911.95008,0.100096,3.546624,COM_QUERY,"SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (1) ORDER BY meta_id ASC"
+30,1918.19648,0.04992,7.500544,COM_QUERY,"SELECT DISTINCT t.term_id, tr.object_id
+			 FROM wp_terms AS t  INNER JOIN wp_term_taxonomy AS tt ON t.term_id = tt.term_id INNER JOIN wp_term_relationships AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+			 WHERE tt.taxonomy IN ('category', 'post_tag', 'post_format') AND tr.object_id IN (1)
+			 ORDER BY t.name ASC
+			 "
+31,1933.196288,0.150272,3.450624,COM_QUERY,"SELECT user_id, meta_key, meta_value FROM wp_usermeta WHERE user_id IN (1) ORDER BY umeta_id ASC"
+32,1938.19648,0.150016,1.3504,COM_QUERY,"SELECT * FROM wp_users WHERE ID IN (1)"
+33,2037.196288,0.150272,5.90208,COM_QUERY,"SELECT   wp_posts.ID
+					 FROM wp_posts 
+					 WHERE 1=1  AND wp_posts.post_name IN ('footer') AND ( 
+  0 = 1
+) AND wp_posts.post_type = 'wp_template_part' AND ((wp_posts.post_status = 'publish'))
+					 GROUP BY wp_posts.ID
+					 ORDER BY wp_posts.post_date DESC
+					 LIMIT 0, 1"
+34,2074.19648,0.150016,2.500352,COM_QUERY,"SELECT option_value FROM wp_options WHERE option_name = 'site_logo' LIMIT 1"

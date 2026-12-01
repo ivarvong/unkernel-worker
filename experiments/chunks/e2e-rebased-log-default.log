@@ -1,0 +1,12 @@
+dev server on 127.0.0.1:49715 after 3 s (state in /var/folders/ct/8339xf3s05v13vb_1l4p9s300000gn/T//unkernel-e2e.boIb1s, removed at exit)
+PASS  auth              0.1s  page 200, 4x401, health {"ok":true}
+PASS  run+sync          1.7s  uname ok, synced:true saves 8, boot 1004 ms
+PASS  net               3.1s  apk add jq ok (2403 ms); example.com http rc=1 https rc=1
+PASS  node             18.5s  apk nodejs: 2 (17695 ms)
+PASS  swap/run         27.3s  swapfile on, HOG_OK 128MB pswpout 62351 zswpout 12561 (25521 ms)
+PASS  job              45.9s  rc 0, counted 120000, 8 hops, 7 restores
+PASS  swap/job         53.4s  swapfile on, HOG_OK 96MB pswpout 53755 zswpout 9930, 7 restores, one swap entry after
+PASS  ci               42.1s  p-mx294dli-bfpc pass {"pass":3} in 192 s from its start; 3 logs; page 200 with key, 401 without
+PASS  terminal          3.9s  echo hi -> hi; swapfile on
+PASS  total           196.0s  0 failed
+e2e: PASS in 199 s

@@ -1,0 +1,17 @@
+dev server on 127.0.0.1:52492 after 2 s (state in $S/unkernel-e2e.DRdshh, removed at exit)
+PASS  auth              0.0s  page 200, 4x401, health {"ok":true}
+PASS  run+sync          1.4s  uname ok, synced:true saves 8, boot 1029 ms
+PASS  net               2.9s  apk add jq ok (2130 ms); example.com http rc=1 https rc=1
+PASS  node             14.5s  apk nodejs: 2 (13682 ms)
+PASS  reset             4.0s  simulated reset on save 2 -> replays 1, rc 0, synced:true, saves 28
+PASS  clock            54.4s  96 MiB: guest 14.9 s / wall 14.9 s = 1.00; 64 MiB: guest 14.8 s / wall 14.8 s = 1.00; 64 MiB swap: guest 19.9 s / wall 19.9 s = 1.00
+PASS  swap/run         29.6s  swapfile on, HOG_OK 128MB pswpout 66218 zswpout 15403 (26893 ms); 64 MiB, isolate 7696286f ["run:51da0ee2:96","run:610c2799:64"]
+PASS  job              63.0s  rc 0, counted 120000, 9 hops, 8 restores
+PASS  swap/job         34.9s  swapfile on, HOG_OK 128MB pswpout 66136 zswpout 10902, 4 restores, one swap entry after
+PASS  http              3.8s  401 without token, GET 200 (first, with boot: 824 ms), POST echo 200 (14 ms), prefix stripped + X-Forwarded-* ok, no token in the guest, view-key cookie 200
+PASS  isolate          12.7s  isolate 7696286f: 1 kernel(s), 96 MiB after admission; evicted ["web:f576f343:96","web:13c66ddf:96"]; run got 96 MiB; cross-object pulses 4
+PASS  terminal          1.5s  echo hi -> hi; swapfile on
+PASS  ci                0.0s  p-mx2d3xxa-p8ox pass {"pass":3} in 199 s from its start; 3 logs; page 200 with key, 401 without
+PASS  total           222.7s  0 failed
+e2e: PASS in 225 s
+rc=0

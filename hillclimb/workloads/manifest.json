@@ -1,0 +1,467 @@
+{
+  "generatedAt": "2026-11-30T01:57:10.470Z",
+  "files": {
+    "access.log": {
+      "bytes": 2097214,
+      "sha256": "18d46f9a8b6cc78869bf79b552fe9a97c824316a3718ed5c1e0c0885bbea2a99"
+    },
+    "count.awk": {
+      "bytes": 140,
+      "sha256": "4b6c4d1359d663a8b5d92fe8bd5b31d74f008145fad6c7441d5b033263a435bb"
+    },
+    "fix.sed": {
+      "bytes": 48,
+      "sha256": "8531ba28492e1634ebb939c3e36aa45f5c47c47196ba21e376488d0be6303cd4"
+    },
+    "hello.c": {
+      "bytes": 73,
+      "sha256": "3d4be7495161e08045d5e2e41a0df9ce45a9489122fa9da3de78b94ddb7582df"
+    },
+    "multifile/main.c": {
+      "bytes": 459,
+      "sha256": "e9128d34469a4b35556db4b52493208a7e38603776fcdf6aef9f381b8edc9392"
+    },
+    "multifile/mod00.c": {
+      "bytes": 201,
+      "sha256": "2bfbe1763287d1b6f434ea09e5e5246fa95063386d0ec074ae139879019b617b"
+    },
+    "multifile/mod01.c": {
+      "bytes": 201,
+      "sha256": "106bc0937dd115dc7859099e9f39923eb2a32bf827a52b5d7be03abb5f260e25"
+    },
+    "multifile/mod02.c": {
+      "bytes": 201,
+      "sha256": "8887c444bc00bd9e86c87f0ddeba4930e527af42e99ad2c58e8de1828fa014a3"
+    },
+    "multifile/mod03.c": {
+      "bytes": 201,
+      "sha256": "3ca1a2ca0e467adfe250be218c3f0825219ea4bd5a2c07358f8ad69b0f10f9d1"
+    },
+    "multifile/mod04.c": {
+      "bytes": 201,
+      "sha256": "8c0936ee36de93339606116e55fe451c8000c592df31f316adc7ddcc94bde129"
+    },
+    "multifile/mod05.c": {
+      "bytes": 201,
+      "sha256": "3c738633c6c923f87ae45419a4e959d5364af6bbb7d779bf6107b235e7b88b34"
+    },
+    "multifile/mod06.c": {
+      "bytes": 201,
+      "sha256": "66efd837c575707db4b5ebdedd08bbdf534bb2ca3778197d8aa18c3d403c9cc1"
+    },
+    "multifile/mod07.c": {
+      "bytes": 202,
+      "sha256": "e47d6f585985678928aa4edaffc0599f68e8efc1ae0d6f5cacd0750b9565d461"
+    },
+    "multifile/mod08.c": {
+      "bytes": 202,
+      "sha256": "b67ee5699c8d775ebabbbf58a9267f59d7e9b0f2dfc8ed9092ebd5168c923ff3"
+    },
+    "multifile/mod09.c": {
+      "bytes": 202,
+      "sha256": "e4586cbb114a25c286e050df060b2910e30da34105e994cdda25b48a32d8f98f"
+    },
+    "multifile/mod10.c": {
+      "bytes": 202,
+      "sha256": "ddee6556388be62e8bace7448f709bc37843f4b9f53e59a9ed18582358fb6f58"
+    },
+    "multifile/mod11.c": {
+      "bytes": 202,
+      "sha256": "a3717251eb3ed60f24f9ef170b4690b79d3fbfa3f3beba555c9d09ec91fa4f43"
+    },
+    "multifile/mods.h": {
+      "bytes": 432,
+      "sha256": "5e3b491f5fce5c60e95e4144c017b8155520b52d6f5a848525cc9f84266e0cda"
+    },
+    "payload-100kb.json": {
+      "bytes": 99802,
+      "sha256": "5250467bf93ee1933c8cd4fbe0bdf2deac1841848eefd8f29fa2283ecc2b901a"
+    },
+    "payload-1kb.json": {
+      "bytes": 989,
+      "sha256": "e7ce2601c2e37f6fff2e3033535b7ca6945f2af731abe0d5b651cd70b5f37f9e"
+    },
+    "payload-1mb.json": {
+      "bytes": 996874,
+      "sha256": "3db0622275ef535423752cdd15b4870db5d73ed378665f7624f9cf7a25258246"
+    },
+    "tree/d0/blob0.bin": {
+      "bytes": 32768,
+      "sha256": "2c82118eb11bcf269e8dc211b3b32ae7e98110c345d3a1e3ed442c9752403e0d"
+    },
+    "tree/d0/blob24.bin": {
+      "bytes": 56696,
+      "sha256": "519a2930147dea608f0b3791d2c7e404412576b69080274ecd7ac9304446dd32"
+    },
+    "tree/d0/blob48.bin": {
+      "bytes": 56624,
+      "sha256": "6e72a98a5dac418ca78b46fea81d5e03cba634f3cc68941e737dd022ba4d3bb1"
+    },
+    "tree/d0/blob72.bin": {
+      "bytes": 56552,
+      "sha256": "3dc1dab3418dd51655e8e5fdf238a9cf3cab9d82745bb38dda5ade76baa1042a"
+    },
+    "tree/d0/file16.txt": {
+      "bytes": 48752,
+      "sha256": "2ebacd84f03215f6e73d7a3e0141d0c78d064e016e2432ee4e1e7db0ae769e9f"
+    },
+    "tree/d0/file32.txt": {
+      "bytes": 40687,
+      "sha256": "c1192110ea4c9257eaad0ddd4353d1e3c278c6ba4e2c51686a6af95406b46b6a"
+    },
+    "tree/d0/file40.txt": {
+      "bytes": 48660,
+      "sha256": "ebbd47dfd41f952b2f42478f44f84eb85bb822788bdc5310aab4f5079b1dd7c3"
+    },
+    "tree/d0/file56.txt": {
+      "bytes": 40637,
+      "sha256": "6000b6800d4b1c4ceeab7da34251a6015516092f61c9c6460ddbe5e89a13cd74"
+    },
+    "tree/d0/file64.txt": {
+      "bytes": 48611,
+      "sha256": "cc3de04c2a0395726ac0de98bedcc88c185d9795714fcc85d56a69f019d69ca8"
+    },
+    "tree/d0/file8.txt": {
+      "bytes": 40751,
+      "sha256": "f5fe097067775b2a21f6213ca9a1d6927e2151550d2b7c82d8c261e43f6abbfc"
+    },
+    "tree/d0/file80.txt": {
+      "bytes": 40539,
+      "sha256": "fa37f0daa2aec24a817240d5e9ece6b08284293bf0bb6e7ca88339ba9a3b7dfe"
+    },
+    "tree/d0/file88.txt": {
+      "bytes": 48511,
+      "sha256": "b6cf8100e22ae54ad5af8ec243e1d08c4be3daab0258888cd41205ee65250182"
+    },
+    "tree/d1/blob33.bin": {
+      "bytes": 41669,
+      "sha256": "6a741d4e059d354d7307eb31907a930e11c93e8333c7ddfc01640b78110cd3a3"
+    },
+    "tree/d1/blob57.bin": {
+      "bytes": 41597,
+      "sha256": "94855e7e69adf42b1e7e1df9ff4bb1e0d92ed07b89fce6bf219954ca79b2ece9"
+    },
+    "tree/d1/blob81.bin": {
+      "bytes": 41525,
+      "sha256": "a6a9c9c8453af8c66b654d6bc7ff35cb76923a63cfe9f1d7a0eb7ef37c04fb6e"
+    },
+    "tree/d1/blob9.bin": {
+      "bytes": 41741,
+      "sha256": "fb9efb3422921b4510b231a5ceafe9ac06da852f24b3dddb9040a7da7c7cb413"
+    },
+    "tree/d1/file1.txt": {
+      "bytes": 33792,
+      "sha256": "9bd067ec915f929276a13f42f9e84a2ce5bac10b0ba55da7b5f17583474c6bbc"
+    },
+    "tree/d1/file17.txt": {
+      "bytes": 49733,
+      "sha256": "b4857f2cc74052e35abcae6229b1e9c4ed79896365ac7fa813df93ba3ae39911"
+    },
+    "tree/d1/file25.txt": {
+      "bytes": 33719,
+      "sha256": "2baff685b2a2106abb4dba7df83f0ba42d60e712c6fdff75ffed0aaf66462c9e"
+    },
+    "tree/d1/file41.txt": {
+      "bytes": 49680,
+      "sha256": "1e6ce37b6a325381f9b9f9780f421c20e76b8f6ddf8ef93db78f2e59519597c4"
+    },
+    "tree/d1/file49.txt": {
+      "bytes": 33663,
+      "sha256": "b40cb437ab92ad2748d2eb8ad84a17fa00cfdf9aefa9d5f83bd63f53cd6f4928"
+    },
+    "tree/d1/file65.txt": {
+      "bytes": 49620,
+      "sha256": "57112143079304f09da5a42a728ee9eabe5a1fd27a1b8d639f4a4050cfe244b2"
+    },
+    "tree/d1/file73.txt": {
+      "bytes": 33551,
+      "sha256": "93a2992a09fc570358283d581f6e766c269e1caaf93097874a8aa91a425d724c"
+    },
+    "tree/d1/file89.txt": {
+      "bytes": 49550,
+      "sha256": "17178a20b94b5a3b44bfb14ec42126266e03da185c4eb6492053bf8a10e54539"
+    },
+    "tree/d2/blob18.bin": {
+      "bytes": 50714,
+      "sha256": "58e2169b7df098b7afc80adc2f285555e23d1bbe783ef403bb37ccddac0c499f"
+    },
+    "tree/d2/blob42.bin": {
+      "bytes": 50642,
+      "sha256": "e1c87e1601de4b34f8c7180990729972d5c387c471eec77fc6d999f80e41d2ce"
+    },
+    "tree/d2/blob66.bin": {
+      "bytes": 50570,
+      "sha256": "29d812bc2c7ce28ce75e6fdf08b6b1daa8ac3bca3234207838bfa144a7113cb3"
+    },
+    "tree/d2/blob90.bin": {
+      "bytes": 50498,
+      "sha256": "c3dca35f0861453930864b07a38f499204240684c5c64d8d43b7eca049a8762d"
+    },
+    "tree/d2/file10.txt": {
+      "bytes": 42785,
+      "sha256": "89da810a37a770798c8848bc9d1aaa83bdc47141748aece7511ece9a6170f263"
+    },
+    "tree/d2/file2.txt": {
+      "bytes": 34789,
+      "sha256": "5d74a8373aea1b8b689790814608fde356fb12530817c036c78a18292a5989ca"
+    },
+    "tree/d2/file26.txt": {
+      "bytes": 34710,
+      "sha256": "8875271cc19449f25123a0eef2b8b3128ed64c9ec667c7d0047622ab983adb08"
+    },
+    "tree/d2/file34.txt": {
+      "bytes": 42708,
+      "sha256": "039dcd65506e0a64b0145f02980e9de7f03bcc2ffecee0e6bd2e89d8b987c8b5"
+    },
+    "tree/d2/file50.txt": {
+      "bytes": 34618,
+      "sha256": "65ebf57cbed97dfcd106b083ecc0284557e8eb0da4915d471c9fd18b930443c2"
+    },
+    "tree/d2/file58.txt": {
+      "bytes": 42613,
+      "sha256": "fff6622d985389866790377b491d15a88c02effb6d9a1d60d59b7fb31976f47d"
+    },
+    "tree/d2/file74.txt": {
+      "bytes": 34555,
+      "sha256": "da14c770357b550925bb7791ff0282188ee6283307dc1a163d72b29dd0d785ae"
+    },
+    "tree/d2/file82.txt": {
+      "bytes": 42542,
+      "sha256": "49eaa62e93aaf0a39c088c3d14e55e84d700d68cf1e1b94f7cf1298eced8a75e"
+    },
+    "tree/d3/blob27.bin": {
+      "bytes": 35687,
+      "sha256": "8aa8598c9e653a589cf94a66a621dce1e6a108afe74b88223f43a6ae39a6f206"
+    },
+    "tree/d3/blob3.bin": {
+      "bytes": 35759,
+      "sha256": "f1d4bfaf5446d80f8d02974a67d586015147685032e77d512195d962bd4a41a9"
+    },
+    "tree/d3/blob51.bin": {
+      "bytes": 35615,
+      "sha256": "1ccfebf8c0502fa96889036cace78d288ad2e1ef87a739c91af99636c6838200"
+    },
+    "tree/d3/blob75.bin": {
+      "bytes": 35543,
+      "sha256": "c0e225e432f52d310b20f2ef7de8220d1664f289c643df955f32d9a02775e973"
+    },
+    "tree/d3/file11.txt": {
+      "bytes": 43774,
+      "sha256": "2686c1d57fda28a4fe0de2cd779fdaa3bc63abb996c075f30e026e898ade50d0"
+    },
+    "tree/d3/file19.txt": {
+      "bytes": 51727,
+      "sha256": "6b0bc165f6505482a36da803a262d37a4e83001bb6611ffed407325edcd26008"
+    },
+    "tree/d3/file35.txt": {
+      "bytes": 43692,
+      "sha256": "3b3f1b3f1a3def65ea42331d974e976c16ec0b6a803412ad368dd5ae513733d2"
+    },
+    "tree/d3/file43.txt": {
+      "bytes": 51668,
+      "sha256": "f4d2098712a467be33d971fa0a62d43ef9075ede9e31929d57f9b369d01d1f77"
+    },
+    "tree/d3/file59.txt": {
+      "bytes": 43626,
+      "sha256": "225f9051a4c91618e2ef4e36cc4445995effd6c424b4e2f8739eb29df8b7e9e8"
+    },
+    "tree/d3/file67.txt": {
+      "bytes": 51618,
+      "sha256": "1a7ac6dcd346e35141cbd6e42e136afe93b57d8dc0ee3582a1eeeb2cbc16034a"
+    },
+    "tree/d3/file83.txt": {
+      "bytes": 43529,
+      "sha256": "f7746cb3f64bcec748c2ab68f6178c9732412370fd09f23b8c0e3fb8d2985041"
+    },
+    "tree/d3/file91.txt": {
+      "bytes": 51500,
+      "sha256": "56b53f70d016c7a6aa595f51a031c9ebaf3e41bae509914d1eb5c6fa26949405"
+    },
+    "tree/d4/blob12.bin": {
+      "bytes": 44732,
+      "sha256": "9e23b93df43aeba880e29846285fc52c90146dfa081ef3dc86e4350cca7254ef"
+    },
+    "tree/d4/blob36.bin": {
+      "bytes": 44660,
+      "sha256": "576a9dc46b9d8b75c25622c310b890c4a7020af3e76a738a3961f484f3ca18ad"
+    },
+    "tree/d4/blob60.bin": {
+      "bytes": 44588,
+      "sha256": "9fa40b739a3886bce920a3cb1f7d872e56ab304cc76dbca080455f2fc5b9c37a"
+    },
+    "tree/d4/blob84.bin": {
+      "bytes": 44516,
+      "sha256": "332257e48053b878c1049cd76af6919f58d5963cb2810fbdfb1bc632004bc915"
+    },
+    "tree/d4/file20.txt": {
+      "bytes": 52729,
+      "sha256": "bd12a47ee32e7d8aa47cb62ac5f3ee1443fff2ab19de89b817309f36dee0d264"
+    },
+    "tree/d4/file28.txt": {
+      "bytes": 36723,
+      "sha256": "275b663a9644377d82d5f7f2bdaa700acc64946810eb64c156e48119f40e3049"
+    },
+    "tree/d4/file4.txt": {
+      "bytes": 36774,
+      "sha256": "d5796e0a4a8ecfc7709d65a5aa0c8ee57ebbdc56103c7582db9587c9168ef373"
+    },
+    "tree/d4/file44.txt": {
+      "bytes": 52650,
+      "sha256": "f56a75486840e4b62f67b440ca4c4b5fa8b374eba7a756d73d78eff8b297af4b"
+    },
+    "tree/d4/file52.txt": {
+      "bytes": 36645,
+      "sha256": "e61505585494bcb4454945115bde77f5ddfe7e3f8bed6db1e195e727081ca0e4"
+    },
+    "tree/d4/file68.txt": {
+      "bytes": 52610,
+      "sha256": "d16c052975c1129ce767c7cc21f03f0af6fe1dc7d9f613ea698fde7ad4ab73f4"
+    },
+    "tree/d4/file76.txt": {
+      "bytes": 36592,
+      "sha256": "1878487c1de75faba590c33a43e60175b8431913e7af90563879c891c1acf609"
+    },
+    "tree/d4/file92.txt": {
+      "bytes": 52512,
+      "sha256": "d2683993888a281d2dcfb327ce11be96672ce460954e4d6bfa12eddcb8ae8278"
+    },
+    "tree/d5/blob21.bin": {
+      "bytes": 53705,
+      "sha256": "0d334dc2172665e1afc7e0c5e6677f2845d79534de29482d340951467725867e"
+    },
+    "tree/d5/blob45.bin": {
+      "bytes": 53633,
+      "sha256": "3cd63f33a3b3fb66d90a6156c866e866c7c045fd6c8eb3e785f4d69a0a879ce6"
+    },
+    "tree/d5/blob69.bin": {
+      "bytes": 53561,
+      "sha256": "020afdafadf3754696be492d6c55565528484f1ab7c0e9ea08f469b7cd80c16d"
+    },
+    "tree/d5/blob93.bin": {
+      "bytes": 49714,
+      "sha256": "65d601459fbef98c51699fd6ab045264572af81f966db2ad1144a27a4a31d865"
+    },
+    "tree/d5/file13.txt": {
+      "bytes": 45732,
+      "sha256": "1b92607b5f407b72b3c1793ce616389407ec3365a68ad4639de5a23a916cf43b"
+    },
+    "tree/d5/file29.txt": {
+      "bytes": 37696,
+      "sha256": "6fd38618bbf785b9c5fabe987fd02eb9c3dae52e4a8fb96c399a89fda9887c00"
+    },
+    "tree/d5/file37.txt": {
+      "bytes": 45690,
+      "sha256": "2b1fa9a1b456f7983a6af5a13b21bbdd199f579f0ab8b4335c367ea823dd4cf6"
+    },
+    "tree/d5/file5.txt": {
+      "bytes": 37781,
+      "sha256": "8425f7ca8f05e90aa1cf49650a648a8884df6bc375d92173ab43733da48aca84"
+    },
+    "tree/d5/file53.txt": {
+      "bytes": 37637,
+      "sha256": "86dd0e82209ad5391415b3992c58c0ad037bc9191646333b2b0ca639c3db0f27"
+    },
+    "tree/d5/file61.txt": {
+      "bytes": 45592,
+      "sha256": "d1a09b40bd698731502fd5a2790f6248bb00a98b064f97b307dfdde907f90a2c"
+    },
+    "tree/d5/file77.txt": {
+      "bytes": 37551,
+      "sha256": "55ba531d27d8af6f97554be9fc2e29fbdcf07a24ef99c3f121669162c11e0d61"
+    },
+    "tree/d5/file85.txt": {
+      "bytes": 45565,
+      "sha256": "03f3ca65f7429d41977a7dd59e33af5bdfec048d14f0ff4d9bd5d05d9606390e"
+    },
+    "tree/d6/blob30.bin": {
+      "bytes": 38678,
+      "sha256": "caaa3accb2ab2cddc1069613b80ecd468be132d31e654727a3d4b76897df11a2"
+    },
+    "tree/d6/blob54.bin": {
+      "bytes": 38606,
+      "sha256": "d8bc3ccc1eba67d3b4f7176a278f646be0b76f095df9e9afe29b1ed5e077aa95"
+    },
+    "tree/d6/blob6.bin": {
+      "bytes": 38750,
+      "sha256": "6ae5d8ae716ae91ad32549bdde7efc02d160a25ccdfc2906b0a153cc027da398"
+    },
+    "tree/d6/blob78.bin": {
+      "bytes": 38534,
+      "sha256": "46e736645342e53d077dcb3dfbdbf655abbe06f7c97a89a51e33892931cd4d69"
+    },
+    "tree/d6/file14.txt": {
+      "bytes": 46760,
+      "sha256": "0f2d73c5e526f204429704bcaf9be8d4d0668511775da58ee65a9ab24b987eee"
+    },
+    "tree/d6/file22.txt": {
+      "bytes": 54705,
+      "sha256": "dd7b7c09ef7c19b8a94ec259aecac13c0ef65e86c243a7be226e7da8c1f7e422"
+    },
+    "tree/d6/file38.txt": {
+      "bytes": 46669,
+      "sha256": "34d1874ef519d6dc1b99fe27bbc8365f5c39550a0c8ba41f814f94c4348d54b5"
+    },
+    "tree/d6/file46.txt": {
+      "bytes": 54652,
+      "sha256": "1dabef587af1a8c2cc5df1018888fa29e84a025ec4aacf5bf9fc750d16035034"
+    },
+    "tree/d6/file62.txt": {
+      "bytes": 46609,
+      "sha256": "14eff0ac4d3e6b6172f6593a3b54d05d5f32d03c65176f2f3520a31323dd60c8"
+    },
+    "tree/d6/file70.txt": {
+      "bytes": 54598,
+      "sha256": "56bf2b9c2c8ca17e3888ddae836048865fcd9156114f890e90cc63b3b20d8cb1"
+    },
+    "tree/d6/file86.txt": {
+      "bytes": 46529,
+      "sha256": "d05f2966766dd9bfcebc4bcd2484d0796d7130693f1ee6cbaaaba0f3c74f2336"
+    },
+    "tree/d7/blob15.bin": {
+      "bytes": 47723,
+      "sha256": "d552721e8bbfa49440de1fb43b01dc4cc1ebf8d5ce4cd276f069a9dd1b81e9e2"
+    },
+    "tree/d7/blob39.bin": {
+      "bytes": 47651,
+      "sha256": "dc8a2565c57e0bd63c6cd8f4382e62a7cc74a1aeb1cba171ddca17854dcdb6ec"
+    },
+    "tree/d7/blob63.bin": {
+      "bytes": 47579,
+      "sha256": "cf5406c7ccef9a97b7c26f4671ab71dc81ce4b2eb4f299eeae2bf5bd5926fef7"
+    },
+    "tree/d7/blob87.bin": {
+      "bytes": 47507,
+      "sha256": "7fb273ac52647e82affeb0e7b2245a3e7613b104056fbdff729da435fd0eadde"
+    },
+    "tree/d7/file23.txt": {
+      "bytes": 55720,
+      "sha256": "127756d890d1297b3bf51ec19c248e831cfb9e3cb05e9dfd7b0d07ce0a2970a3"
+    },
+    "tree/d7/file31.txt": {
+      "bytes": 39702,
+      "sha256": "00c3a8d34fe76faa0d9dc9055f76372ef72582213761349ed7702ed3dd723a5c"
+    },
+    "tree/d7/file47.txt": {
+      "bytes": 55640,
+      "sha256": "3f590a8cd3bf253b31550e0e62a3c3f49aa685a367ee97bfe2db1231c425b10c"
+    },
+    "tree/d7/file55.txt": {
+      "bytes": 39609,
+      "sha256": "e6262a82d57038ff2ec0a61a6a726ed80fe9bdd90aa9755334253846898bf38b"
+    },
+    "tree/d7/file7.txt": {
+      "bytes": 39757,
+      "sha256": "fbe2950665f6f4c54b7b38b8d724cd9a630da786de83c78d5f235d63b3163b70"
+    },
+    "tree/d7/file71.txt": {
+      "bytes": 55609,
+      "sha256": "ba05a6c6da832585fa98623d31202d9947fc26667573cf3319eb9b4171ca0124"
+    },
+    "tree/d7/file79.txt": {
+      "bytes": 39551,
+      "sha256": "61ebf2661ef50fbbc7dadb4b5f31c6b2cb6dc345baf3e17bf3e8ae0c9fca28a2"
+    }
+  },
+  "treeFiles": 94,
+  "treeBytes": 4194304
+}

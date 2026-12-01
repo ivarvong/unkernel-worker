@@ -1,0 +1,50 @@
+{
+  "label": "local-miniflare",
+  "notProduction": true,
+  "atZone": "America/New_York",
+  "measuredAt": "2026-11-30 22:46\u201322:58 America/New_York",
+  "pin": "worker-kernel-a039a644",
+  "rootCause": "Guest sed was busybox (6.73x more insns than GNU sed 4.9); native baseline was mawk 23ms, not gawk. Per-insn rate and I/O/idle/flushes are in family with gcc/jq.",
+  "guestIcount": {
+    "gawk_file": 408117600,
+    "bbsed_file": 760760105,
+    "gnused_file": 112955322,
+    "full_bbsed": 1580064569,
+    "full_gnused": 931931708
+  },
+  "nativeIrefs_valgrind_x86_64": {
+    "gawk_file": 368398558,
+    "gnused_file": 93881558,
+    "full_gawk_seq": 832224199,
+    "full_mawk_seq": 315116634,
+    "note": "No hardware PMU on this VM; Cachegrind I refs."
+  },
+  "nativeP50_ms_quiet": {
+    "full_mawk": 23.127,
+    "full_gawk": 50.293,
+    "gawk_file": 24.715,
+    "mawk_file": 8.566,
+    "gnused_file": 8.915,
+    "repeats": 5,
+    "identity": "2\\n2"
+  },
+  "jit0_ab_p50_cmdMs": {
+    "shell_awk_sed_gnused": 6761,
+    "shell_gawk_sed_gnused": 6569,
+    "shell_gawk_bbsed_same_session": 9748,
+    "gnused_only": 698,
+    "bbsed_only": 3575,
+    "gawk_only": 2836,
+    "delta_suite": "9748 -> 6569 ms (-32.6%), identity 2\\n2"
+  },
+  "previous_suite_p50_cmdMs_busybox_sed": {
+    "shell_awk_sed": 10909,
+    "shell_gawk_sed": 10720,
+    "note": "15:47\u201315:56 America/New_York, different session"
+  },
+  "shipped": false,
+  "prs": [],
+  "releaseTag": null,
+  "deployedVersionId": null,
+  "productionNumbers": null
+}

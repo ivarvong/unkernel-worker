@@ -1,0 +1,905 @@
+diff --color -ruN -x node_modules -x .wrangler -x .cloudflare -x dev-local -x *.wasm base-d9a5fa5a/cf-worker/src/ci.ts speed/tree/cf-worker/src/ci.ts
+--- base-d9a5fa5a/cf-worker/src/ci.ts	2026-11-29 01:31:40
++++ speed/tree/cf-worker/src/ci.ts	2026-11-29 03:26:31
+@@ -11,8 +11,18 @@
+ //   POST /ci/<runId>/cancel
+ // All need `Authorization: Bearer <RUN_TOKEN>`.
+ //
+-// Each shard VM (`ci-<pool>-<k>`) first gets the golden disk (importGolden from R2), then runs
+-// jobs. A job runs as one vm.exec on a freshly booted kernel (VM.selftest, the /run/ path), or,
++// Each shard VM (`<vmPrefix>-<pool>-<k>`, default prefix `ci`) first gets the golden disk, then
++// runs jobs. Shards are a persistent pool: a VM that already holds the golden disk (pooled on it,
++// store.ts) is reset to it by rolling back its pool journal, so a run writes only the blocks its
++// jobs dirtied instead of importing ~64k rows per shard; a VM that does not is imported from R2
++// (importGolden), at most SEED_CONCURRENCY at once. With `resetBetweenJobs` (default on) every
++// job starts on the golden disk, not on what the shard's previous job left.
++//
++// Order: queued jobs go longest first, by the duration each job took when it last passed in this
++// pool (the `hist` table of the pool object), so the long ones never start last; jobs with no
++// history keep the spec's order, ahead of the known ones. With `adaptive` (default on) a job whose
++// last pass needed more than one invocation's CPU goes straight to the job API.
++// A job runs as one vm.exec on a freshly booted kernel (VM.selftest, the /run/ path), or,
+ // with mode "job", through the job API (POST /job/<vm>, save-and-resume for jobs over 300 s CPU).
+ // Outcomes: pass, fail (the command exited nonzero), limit (the 300 s CPU limit, or a guest OOM
+ // kill at the largest guest), infra (the platform failed: isolate reset, storage timeout, boot
+@@ -20,7 +30,17 @@
+ import { DurableObject } from "cloudflare:workers";
+ 
+ interface JobSpec { name: string; cmd: string; memoryMiB?: number; mode?: "run" | "job"; timeoutSec?: number; maxHops?: number }
+-export interface RunSpec { repo: string; sha: string; golden: string; shards: number; jobs: JobSpec[]; pool?: string; workdir?: string; escalate?: boolean; regions?: string[]; setup?: string; readonlyData?: boolean }
++export interface RunSpec {
++	repo: string; sha: string; golden: string; shards: number; jobs: JobSpec[]; pool?: string; workdir?: string; escalate?: boolean; regions?: string[]; setup?: string; readonlyData?: boolean;
++	/** Shard VM names: `<vmPrefix>-<pool>-<k>` (default "ci"). */
++	vmPrefix?: string;
++	/** Reset each shard to the golden disk before each job, not only before the run (default true). */
++	resetBetweenJobs?: boolean;
++	/** Order and route jobs by their history in this pool (default true). */
++	adaptive?: boolean;
++	/** CPU estimate per job-API hop before it checkpoints (default JOB_BUDGET_MS). */
++	jobBudgetMs?: number;
++}
+ 
+ /** Infrastructure failures of one job retried before it is reported as infra. */
+ const INFRA_RETRIES = 2;
+@@ -33,15 +53,40 @@
+ /** Guest OOM kill (rc 137): retried with this much more guest memory, up to MEM_MAX (workerd refuses a WebAssembly.Memory over 128 MiB). */
+ const MEM_STEP = 16, MEM_MAX = 128;
+ const TICK_MS = 10_000;
+-/** Golden-disk imports in flight per run. */
++/**
++ * A job-API job tells the run when it ends (job.ts notify); the run polls it only this rarely, as a
++ * fallback. Polling every tick killed hops: a jobStatus call into a VM whose hop computes stayed open
++ * ~303 s, was charged the hop's CPU and hit the 300 s limit (exceededCpu on the jsrpc, the hop's alarm
++ * reset with it; run r-mx1huwd3-4s1p, speed-s1-2, 07:06:35, 07:12:02, 07:17:42 UTC).
++ */
++const POLL_FALLBACK_MS = 15 * 60_000;
++/**
++ * Hop budget for job-API jobs. job.ts's default (240 s) leaves 60 s under the 300 s CPU limit, and the
++ * hop's own clock can miss it: hops were reset with exceededCpu at 302 s of alarm CPU (run
++ * r-mx1izbg7-uqnk, 07:39:59-07:45:05 UTC), the host loop not getting a turn in time to checkpoint.
++ * 180 s costs one checkpoint (~3-10 s) per 180 s instead of per 240 s.
++ */
++const JOB_BUDGET_MS = 180_000;
++/** Isolate memory resets in a row after which a shard is not used again in this run. */
++const SHARD_FAILS = 4;
++/** Golden-disk imports in flight per run (a pool reset is not counted: it writes only the dirtied blocks). */
+ const SEED_CONCURRENCY = 5;
++/** Most shards per run. */
++const MAX_SHARDS = 128;
++/** A job whose last pass used more guest CPU than this goes to the job API (one invocation has 300 s). */
++const JOB_API_CPU_MS = 230_000;
++/** Prices (CF docs, 2026-11-28): SQLite rows written, DO duration (128 MB billed per active object). */
++const USD_PER_ROW = 1.0 / 1e6, USD_PER_GBS = 12.5 / 1e6, GB_PER_DO = 0.125;
+ const TAIL = 2000;
+ 
+ type VMStub = {
+ 	selftest(cmds: string[], memoryMiB: number, timeoutSec: number, probeMiB: number): Promise<Record<string, unknown>>;
+ 	diskImport(name: string): Promise<Record<string, unknown>>;
++	diskPrepare(name: string, noImport?: boolean): Promise<Record<string, unknown>>;
++	diskDigest(): Promise<Record<string, unknown>>;
++	acct(): Promise<Record<string, unknown>>;
+ 	diskExport(name: string): Promise<Record<string, unknown>>;
+-	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number }): Promise<{ status: number; body: Record<string, unknown> }>;
++	jobStart(vm: string, spec: { cmds: string[]; memoryMiB?: number; timeoutSec?: number; maxHops?: number; notify?: { run: string; idx: number } }): Promise<{ status: number; body: Record<string, unknown> }>;
+ 	jobStatus(id?: string): Promise<{ status: number; body: Record<string, unknown> }>;
+ };
+ type NS = { idFromName(n: string): DurableObjectId; get(id: DurableObjectId, o?: { locationHint?: string }): unknown };
+@@ -110,8 +155,13 @@
+ 		this.#sql.exec(`CREATE TABLE IF NOT EXISTS jobs (idx INTEGER PRIMARY KEY, name TEXT, cmd TEXT, mem INTEGER, mode TEXT, timeout INTEGER,
+ 			state TEXT, attempts INTEGER DEFAULT 0, infra INTEGER DEFAULT 0, resets INTEGER DEFAULT 0, shard INTEGER, started INTEGER, finished INTEGER, wall_ms INTEGER,
+ 			busy_ms INTEGER DEFAULT 0, rc INTEGER, tail TEXT, note TEXT, history TEXT DEFAULT '[]', jobref TEXT, max_hops INTEGER)`);
++		this.#sql.exec(`CREATE TABLE IF NOT EXISTS hist (name TEXT PRIMARY KEY, ms INTEGER, cpu_ms INTEGER, mode TEXT, runs INTEGER DEFAULT 1, at INTEGER)`);
+ 		this.#sql.exec(`CREATE TABLE IF NOT EXISTS shards (idx INTEGER PRIMARY KEY, vm TEXT, state TEXT, job INTEGER, seed_ms INTEGER, seed TEXT,
+ 			tries INTEGER DEFAULT 0, until INTEGER DEFAULT 0, hint TEXT, jobs_run INTEGER DEFAULT 0, busy_ms INTEGER DEFAULT 0, error TEXT)`);
++		for (const [t, c] of [["jobs", "prio REAL DEFAULT 0"], ["jobs", "rows INTEGER DEFAULT 0"], ["jobs", "expect_ms INTEGER"], ["jobs", "until INTEGER DEFAULT 0"],
++			["shards", "rows INTEGER DEFAULT 0"], ["shards", "resets INTEGER DEFAULT 0"], ["shards", "reset_ms INTEGER DEFAULT 0"], ["shards", "reused INTEGER"], ["shards", "fails INTEGER DEFAULT 0"]] as const) {
++			if (!this.#sql.exec(`SELECT name FROM pragma_table_info('${t}') WHERE name = ?`, c.split(" ")[0]).toArray().length) this.#sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`);
++		}
+ 	}
+ 
+ 	#get(k: string): string | undefined { return this.#sql.exec("SELECT v FROM kv WHERE k = ?", k).toArray()[0]?.v as string | undefined; }
+@@ -126,6 +176,17 @@
+ 	}
+ 	async unlock(runId: string): Promise<void> { if (this.#get("holder") === runId) this.#sql.exec("DELETE FROM kv WHERE k = 'holder'"); }
+ 
++	// ---- job history (used on the pool object): the last passing attempt of each job ----
++	async history(): Promise<Record<string, { ms: number; cpuMs: number | null; mode: string; runs: number }>> {
++		const out: Record<string, { ms: number; cpuMs: number | null; mode: string; runs: number }> = {};
++		for (const r of this.#sql.exec("SELECT name, ms, cpu_ms, mode, runs FROM hist").toArray()) out[r.name as string] = { ms: r.ms as number, cpuMs: r.cpu_ms as number | null, mode: r.mode as string, runs: r.runs as number };
++		return out;
++	}
++	async record(rows: Array<{ name: string; ms: number; cpuMs: number | null; mode: string }>): Promise<void> {
++		for (const r of rows) this.#sql.exec(`INSERT INTO hist (name, ms, cpu_ms, mode, runs, at) VALUES (?, ?, ?, ?, 1, ?)
++			ON CONFLICT(name) DO UPDATE SET ms = excluded.ms, cpu_ms = excluded.cpu_ms, mode = excluded.mode, runs = runs + 1, at = excluded.at`, r.name, r.ms, r.cpuMs, r.mode, Date.now());
++	}
++
+ 	// ---- a run (used on the object named after the run id) ----
+ 	async start(runId: string, spec: RunSpec): Promise<Record<string, unknown>> {
+ 		if (this.#get("id")) return { error: "run exists", id: this.#get("id") };
+@@ -134,10 +195,24 @@
+ 		this.#set("spec", JSON.stringify({ ...spec, jobs: undefined, pool }));
+ 		this.#set("created", Date.now());
+ 		this.#set("state", "running");
+-		spec.jobs.forEach((j, i) => this.#sql.exec("INSERT INTO jobs (idx, name, cmd, mem, mode, timeout, state, max_hops) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)",
+-			i, j.name, j.cmd, j.memoryMiB ?? 96, j.mode ?? "run", j.timeoutSec ?? 420, j.maxHops ?? null));
++		// Longest first by history; jobs without one first, in the spec's order.
++		let hist: Awaited<ReturnType<CI["history"]>> = {};
++		if (spec.adaptive !== false) { try { hist = await (this.#ciNs().get(this.#ciNs().idFromName(`pool-${pool}`)) as unknown as CI).history(); } catch (e) { console.log(`[ci] history: ${e}`); } }
++		this.#set("histJobs", Object.keys(hist).length);
++		spec.jobs.forEach((j, i) => {
++			const h = hist[j.name];
++			let mode = j.mode ?? "run";
++			// Up to the job API when the last pass needed more CPU than one invocation; never down: a job API job's
++			// CPU estimate (wall minus guest idle) reads low, and a demoted job that then hits the 300 s limit on
++			// /run/ pays for both (png-mem[noise-max]: 170 s estimated, > 300 s on /run/, r-mx1jqacp-aj01;
++			// png-mem[clean-isolate]: 311 s lost that way in r-mx1kcky8-nxi6).
++			if (h && spec.adaptive !== false && typeof h.cpuMs === "number" && h.cpuMs > JOB_API_CPU_MS) mode = "job";
++			this.#sql.exec("INSERT INTO jobs (idx, name, cmd, mem, mode, timeout, state, max_hops, prio, expect_ms) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
++				i, j.name, j.cmd, j.memoryMiB ?? 96, mode, j.timeoutSec ?? 420, j.maxHops ?? null, h ? h.ms : 1e12 - i, h ? h.ms : null);
++		});
+ 		const regions = spec.regions ?? [];
+-		for (let k = 0; k < spec.shards; k++) this.#sql.exec("INSERT INTO shards (idx, vm, state, hint) VALUES (?, ?, 'new', ?)", k, `ci-${pool}-${k}`, regions.length ? regions[k % regions.length]! : null);
++		const prefix = /^[a-z0-9]{1,16}$/.test(spec.vmPrefix ?? "") ? spec.vmPrefix! : "ci";
++		for (let k = 0; k < spec.shards; k++) this.#sql.exec("INSERT INTO shards (idx, vm, state, hint) VALUES (?, ?, 'new', ?)", k, `${prefix}-${pool}-${k}`, regions.length ? regions[k % regions.length]! : null);
+ 		await this.ctx.storage.setAlarm(Date.now() + 100);
+ 		return { id: runId, jobs: spec.jobs.length, shards: spec.shards };
+ 	}
+@@ -159,10 +234,10 @@
+ 	async #tick(): Promise<void> {
+ 		const spec = this.#spec(), now = Date.now();
+ 		// A restart forgets in-flight work: put it back.
+-		for (const s of this.#sql.exec("SELECT idx, state, job FROM shards WHERE state IN ('seeding', 'busy')").toArray()) {
+-			const key = s.state === "seeding" ? `seed:${s.idx}` : `job:${s.job}`;
++		for (const s of this.#sql.exec("SELECT idx, state, job FROM shards WHERE state IN ('seeding', 'importing', 'busy')").toArray()) {
++			const key = s.state !== "busy" ? `seed:${s.idx}` : `job:${s.job}`;
+ 			if (this.#inflight.has(key)) continue;
+-			if (s.state === "seeding") this.#sql.exec("UPDATE shards SET state = 'new', until = ? WHERE idx = ?", now + 20000, s.idx);
++			if (s.state !== "busy") this.#sql.exec("UPDATE shards SET state = 'new', until = ? WHERE idx = ?", now + 20000, s.idx);
+ 			else {
+ 				const j = this.#sql.exec("SELECT mode FROM jobs WHERE idx = ?", s.job).one();
+ 				if (j.mode === "job") continue; // polled, nothing in memory to lose
+@@ -173,23 +248,30 @@
+ 		}
+ 		if (this.#get("state") !== "running") return;
+ 		if (!this.#get("started")) this.#set("started", now);
+-		// Seed new shards.
+-		// At most SEED_CONCURRENCY imports at once: ~20 at once caused storage resets (long-jobs agent).
+-		const seeding = this.#sql.exec("SELECT count(*) AS c FROM shards WHERE state = 'seeding'").one().c as number;
+-		for (const s of this.#sql.exec("SELECT idx, vm, tries FROM shards WHERE state = 'new' AND until <= ? ORDER BY idx LIMIT ?", now, Math.max(0, SEED_CONCURRENCY - seeding)).toArray()) {
++		// Seed shards: a pooled shard is reset (any number at once: it writes only the dirtied blocks), the
++		// rest are imported, at most SEED_CONCURRENCY at once (~20 imports at once caused storage resets).
++		for (const s of this.#sql.exec("SELECT idx, vm, tries FROM shards WHERE state IN ('new', 'dirty') AND until <= ? ORDER BY idx", now).toArray()) {
+ 			if ((s.tries as number) >= 8) { this.#sql.exec("UPDATE shards SET state = 'dead' WHERE idx = ?", s.idx); continue; }
+ 			this.#sql.exec("UPDATE shards SET state = 'seeding', tries = tries + 1 WHERE idx = ?", s.idx);
+-			this.#track(`seed:${s.idx}`, this.#seed(s.idx as number, s.vm as string, spec.golden));
++			this.#track(`seed:${s.idx}`, this.#seed(s.idx as number, s.vm as string, spec.golden, true));
+ 		}
++		const importing = this.#sql.exec("SELECT count(*) AS c FROM shards WHERE state = 'importing'").one().c as number;
++		for (const s of this.#sql.exec("SELECT idx, vm FROM shards WHERE state = 'import' AND until <= ? ORDER BY idx LIMIT ?", now, Math.max(0, SEED_CONCURRENCY - importing)).toArray()) {
++			this.#sql.exec("UPDATE shards SET state = 'importing' WHERE idx = ?", s.idx);
++			this.#track(`seed:${s.idx}`, this.#seed(s.idx as number, s.vm as string, spec.golden, false));
++		}
+ 		// Poll job-API jobs.
+ 		for (const j of this.#sql.exec("SELECT idx, shard, jobref FROM jobs WHERE state = 'running' AND mode = 'job'").toArray()) {
+ 			if (!j.jobref && !this.#inflight.has(`start:${j.idx}`)) { this.#requeue(j.idx as number, j.shard as number, "infra", "orchestrator restarted while starting the job"); continue; }
+-			if (j.jobref && !this.#inflight.has(`poll:${j.idx}`)) this.#track(`poll:${j.idx}`, this.#poll(j.idx as number, j.shard as number, j.jobref as string));
++			if (j.jobref && !this.#inflight.has(`poll:${j.idx}`) && now - Number(this.#get(`polled:${j.idx}`) ?? 0) >= POLL_FALLBACK_MS) {
++				this.#set(`polled:${j.idx}`, now);
++				this.#track(`poll:${j.idx}`, this.#poll(j.idx as number, j.shard as number, j.jobref as string));
++			}
+ 		}
+ 		// Hand queued jobs to idle shards, in order.
+ 		const idle = this.#sql.exec("SELECT idx, vm FROM shards WHERE state = 'ready' AND until <= ? ORDER BY idx", now).toArray();
+ 		for (const s of idle) {
+-			const j = this.#sql.exec("SELECT idx, cmd, mem, mode, timeout, max_hops FROM jobs WHERE state = 'queued' ORDER BY idx LIMIT 1").toArray()[0];
++			const j = this.#sql.exec("SELECT idx, cmd, mem, mode, timeout, max_hops FROM jobs WHERE state = 'queued' AND until <= ? ORDER BY prio DESC, idx LIMIT 1", now).toArray()[0];
+ 			if (!j) break;
+ 			this.#sql.exec("UPDATE jobs SET state = 'running', shard = ?, started = COALESCE(started, ?), attempts = attempts + 1 WHERE idx = ?", s.idx, now, j.idx);
+ 			this.#sql.exec("UPDATE shards SET state = 'busy', job = ? WHERE idx = ?", j.idx, s.idx);
+@@ -204,6 +286,13 @@
+ 			this.#set("state", "done");
+ 			this.#set("finished", Date.now());
+ 			const pool = spec.pool;
++			// History for the next run's order: each passing job's last attempt (its own wall time, not earlier failed tries).
++			const rec: Array<{ name: string; ms: number; cpuMs: number | null; mode: string }> = [];
++			for (const j of this.#sql.exec("SELECT name, mode, history FROM jobs WHERE state = 'pass'").toArray()) {
++				const last = (JSON.parse(j.history as string) as Array<Record<string, unknown>>).at(-1);
++				if (last && typeof last.ms === "number") rec.push({ name: j.name as string, ms: last.ms, cpuMs: typeof last.cpuMs === "number" ? last.cpuMs : null, mode: j.mode as string });
++			}
++			if (pool && rec.length) { try { await (this.#ciNs().get(this.#ciNs().idFromName(`pool-${pool}`)) as unknown as CI).record(rec); } catch (e) { console.log(`[ci] record: ${e}`); } }
+ 			if (pool) await (this.#ciNs().get(this.#ciNs().idFromName(`pool-${pool}`)) as unknown as CI).unlock(this.#get("id")!);
+ 		}
+ 	}
+@@ -222,15 +311,24 @@
+ 		if (at === null || at > Date.now() + 500) await this.ctx.storage.setAlarm(Date.now() + 200);
+ 	}
+ 
+-	async #seed(idx: number, vm: string, golden: string): Promise<void> {
++	async #seed(idx: number, vm: string, golden: string, noImport: boolean): Promise<void> {
+ 		const t = Date.now();
+ 		let r: Record<string, unknown>;
+-		try { r = await vmStub(this.#ns(), vm, this.#hint(idx)).diskImport(golden); } catch (e) { r = { failed: String((e as Error).message ?? e) }; }
++		try { r = await vmStub(this.#ns(), vm, this.#hint(idx)).diskPrepare(golden, noImport); } catch (e) { r = { failed: String((e as Error).message ?? e) }; }
+ 		const ms = Date.now() - t;
++		this.#sql.exec("UPDATE shards SET rows = rows + ? WHERE idx = ?", typeof r.rowsWritten === "number" ? r.rowsWritten : 0, idx);
++		if (r.needImport) { this.#sql.exec("UPDATE shards SET state = 'import', until = 0 WHERE idx = ?", idx); return; }
++		if (!r.failed && r.reused) {
++			// A reset: the first one of the run is its seed, the later ones come between jobs.
++			this.#sql.exec("UPDATE shards SET state = 'ready', resets = resets + 1, reset_ms = reset_ms + ?, reused = COALESCE(reused, 1), seed_ms = COALESCE(seed_ms, ?), seed = COALESCE(seed, ?), error = NULL, tries = 0 WHERE idx = ?",
++				ms, ms, JSON.stringify(r).slice(0, 600), idx);
++			return;
++		}
++		if (!r.failed) this.#sql.exec("UPDATE shards SET reused = 0 WHERE idx = ?", idx);
+ 		// A VM still busy (a job of an earlier run) is not a failed seed: wait for it without using a try.
+ 		const busy = String(r.failed ?? "").startsWith("busy");
+ 		if (r.failed) this.#sql.exec("UPDATE shards SET state = 'new', until = ?, error = ?, tries = tries - ? WHERE idx = ?", Date.now() + (busy ? 30000 : 5000 + Math.floor(Math.random() * 15000)), String(r.failed).slice(0, 300), busy ? 1 : 0, idx);
+-		else this.#sql.exec("UPDATE shards SET state = 'ready', seed_ms = ?, seed = ?, error = NULL WHERE idx = ?", ms, JSON.stringify(r).slice(0, 600), idx);
++		else this.#sql.exec("UPDATE shards SET state = 'ready', seed_ms = ?, seed = ?, error = NULL, tries = 0 WHERE idx = ?", ms, JSON.stringify(r).slice(0, 600), idx);
+ 	}
+ 
+ 	#wrap(cmd: string, spec: RunSpec, mode: "run" | "job"): string {
+@@ -252,7 +350,10 @@
+ 		const ms = Date.now() - t;
+ 		const v = classify(r);
+ 		this.#sql.exec("UPDATE shards SET busy_ms = busy_ms + ?, jobs_run = jobs_run + 1 WHERE idx = ?", ms, shard);
+-		this.#finish(idx, shard, v, ms, j.mem as number, { recycles: r.recycles, elapsedMs: r.elapsedMs, bootMs: r.bootMs });
++		this.#sql.exec("UPDATE jobs SET rows = rows + ? WHERE idx = ?", typeof r.rowsWritten === "number" ? r.rowsWritten : 0, idx);
++		// A /run/ job's guest CPU is close to its elapsed time (one invocation, the guest computes throughout).
++		this.#finish(idx, shard, v, ms, j.mem as number, { recycles: r.recycles, elapsedMs: r.elapsedMs, bootMs: r.bootMs, rows: r.rowsWritten, cpuMs: typeof r.elapsedMs === "number" ? r.elapsedMs : null,
++			insns: (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.insns, mips: (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.mips });
+ 	}
+ 
+ 	/** Record one attempt's outcome: final, or back in the queue. */
+@@ -283,7 +384,20 @@
+ 			this.#sql.exec("UPDATE jobs SET state = ?, rc = ?, tail = ?, note = ?, finished = ?, wall_ms = ? WHERE idx = ?",
+ 				state, v.rc, v.tail, v.note, Date.now(), ms, idx);
+ 		}
+-		this.#sql.exec("UPDATE shards SET state = 'ready', job = NULL, until = ? WHERE idx = ?", until, shard);
++		// The shard's disk now holds what this attempt wrote: reset it before its next job ("busy": the
++		// VM is still running an earlier attempt, nothing of ours ran). A job put back waits `until`.
++		const dirty = this.#spec().resetBetweenJobs !== false && v.state !== "busy";
++		// A shard whose attempts keep ending in isolate memory resets is sharing an isolate with another
++		// VM that recycles it (each one's recycle kills the other's run: two pooled shards, both "oc", did
++		// that 110 times in run r-mx1jqacp-aj01): back it off at random, and after SHARD_FAILS in a row
++		// stop using it for this run, so it does not burn other jobs' retries.
++		const memReset = v.state === "infra" && v.note.includes("exceeded its memory limit");
++		this.#sql.exec("UPDATE shards SET fails = ? WHERE idx = ?", memReset ? (Number(this.#sql.exec("SELECT fails FROM shards WHERE idx = ?", shard).one().fails) || 0) + 1 : 0, shard);
++		const fails = Number(this.#sql.exec("SELECT fails FROM shards WHERE idx = ?", shard).one().fails) || 0;
++		const shardUntil = memReset ? Date.now() + 10000 + Math.floor(Math.random() * 30000) : dirty ? 0 : until;
++		this.#sql.exec("UPDATE shards SET state = ?, job = NULL, until = ?, error = ? WHERE idx = ?",
++			fails >= SHARD_FAILS ? "dead" : dirty ? "dirty" : "ready", shardUntil, fails >= SHARD_FAILS ? `quarantined: ${fails} isolate memory resets in a row` : null, shard);
++		if (until) this.#sql.exec("UPDATE jobs SET until = ? WHERE idx = ? AND state = 'queued'", until, idx);
+ 	}
+ 
+ 	#requeue(idx: number, shard: number, state: "infra", note: string): void {
+@@ -293,7 +407,9 @@
+ 	// ---- job API (save-and-resume across invocations, job.ts; see scratchpad job-api.md) ----
+ 	async #startJob(idx: number, shard: number, vm: string, j: Record<string, unknown>, spec: RunSpec): Promise<void> {
+ 		let r: { status: number; body: Record<string, unknown> };
+-		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}) }); }
++		// The first fallback poll comes POLL_FALLBACK_MS after the start; the job's end normally arrives first (jobDone).
++		this.#set(`polled:${idx}`, Date.now());
++		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}), budgetMs: spec.jobBudgetMs ?? JOB_BUDGET_MS, notify: { run: this.#get("id")!, idx } }); }
+ 		catch (e) { return this.#finish(idx, shard, { state: "infra", rc: null, tail: "", note: `job API: ${(e as Error).message ?? e}` }, 0, j.mem as number); }
+ 		if (r.status === 202 && r.body?.id) {
+ 			this.#sql.exec("UPDATE jobs SET jobref = ?, note = 'job API' WHERE idx = ?", String(r.body.id), idx);
+@@ -308,12 +424,27 @@
+ 		const vm = this.#sql.exec("SELECT vm FROM shards WHERE idx = ?", shard).one().vm as string;
+ 		let r: { json: Record<string, unknown> | undefined };
+ 		try { r = { json: (await vmStub(this.#ns(), vm, this.#hint(shard)).jobStatus(ref)).body }; } catch { return; }
++		this.#onStatus(idx, shard, ref, r);
++	}
++
++	/** A job-API job's end, pushed by its VM (job.ts notify). Ignored unless that job is still running under that job id. */
++	async jobDone(idx: number, status: Record<string, unknown>): Promise<void> {
++		const j = this.#sql.exec("SELECT shard, jobref, state FROM jobs WHERE idx = ?", idx).toArray()[0];
++		if (!j || j.state !== "running" || !j.jobref || j.jobref !== status.id) return;
++		this.#set(`notified:${idx}`, Date.now());
++		this.#onStatus(idx, j.shard as number, j.jobref as string, { json: status });
++		await this.#kick();
++	}
++
++	#onStatus(idx: number, shard: number, ref: string, r: { json: Record<string, unknown> | undefined }): void {
+ 		const st = r.json?.state as string | undefined;
+ 		if (!st || st === "running") return;
+ 		const job = this.#sql.exec("SELECT started, mem FROM jobs WHERE idx = ?", idx).one();
+ 		const ms = Date.now() - ((r.json?.startedAt ? Date.parse(String(r.json.startedAt)) : 0) || (job.started as number));
+ 		const tail = String(r.json?.outTail ?? "").slice(-TAIL), rc = typeof r.json?.rc === "number" ? r.json.rc as number : null;
+-		const extra = { hops: r.json?.hops, jobId: ref };
++		const jrows = typeof r.json?.rowsWritten === "number" ? r.json.rowsWritten as number : 0;
++		this.#sql.exec("UPDATE jobs SET rows = rows + ? WHERE idx = ?", jrows, idx);
++		const extra = { hops: r.json?.hops, jobId: ref, rows: jrows, cpuMs: typeof r.json?.cpuEstMs === "number" ? r.json.cpuEstMs : null };
+ 		this.#sql.exec("UPDATE jobs SET jobref = NULL WHERE idx = ?", idx);
+ 		this.#sql.exec("UPDATE shards SET busy_ms = busy_ms + ?, jobs_run = jobs_run + 1 WHERE idx = ?", ms, shard);
+ 		if (st === "done") this.#finish(idx, shard, rc === 0 ? { state: "pass", rc, tail, note: `job API, ${r.json?.hops} hops` } : rc === 137 || /signal: 'SIGKILL'/.test(tail) ? { state: "oom", rc, tail, note: rc === 137 ? "guest OOM kill (rc 137)" : `a child process was OOM-killed (SIGKILL), exit ${rc}` } : { state: "fail", rc, tail, note: `exit ${rc}` }, ms, job.mem as number, extra);
+@@ -326,20 +457,27 @@
+ 	async summary(): Promise<Record<string, unknown>> {
+ 		const id = this.#get("id");
+ 		if (!id) return { error: "no such run" };
+-		const jobs = this.#sql.exec("SELECT idx, name, state, attempts, infra, resets, shard, mem, mode, wall_ms, busy_ms, rc, note, tail, history, started, finished FROM jobs ORDER BY idx").toArray()
++		const jobs = this.#sql.exec("SELECT idx, name, state, attempts, infra, resets, shard, mem, mode, wall_ms, busy_ms, rc, note, tail, history, started, finished, rows, expect_ms FROM jobs ORDER BY idx").toArray()
+ 			.map((j) => ({ ...j, history: JSON.parse(j.history as string) as unknown[] }) as Record<string, unknown>);
+-		const shards = this.#sql.exec("SELECT idx, vm, hint, state, seed_ms, jobs_run, busy_ms, tries, error FROM shards ORDER BY idx").toArray();
++		const shards = this.#sql.exec("SELECT idx, vm, hint, state, seed_ms, jobs_run, busy_ms, tries, error, rows, resets, reset_ms, reused FROM shards ORDER BY idx").toArray();
+ 		const counts: Record<string, number> = {};
+ 		for (const j of jobs) counts[j.state as string] = (counts[j.state as string] ?? 0) + 1;
+ 		const started = Number(this.#get("started") ?? 0), finished = Number(this.#get("finished") ?? 0);
+ 		const slowest = [...jobs].filter((j) => j.wall_ms).sort((a, b) => (b.wall_ms as number) - (a.wall_ms as number)).slice(0, 10).map((j) => ({ name: j.name, state: j.state, wall_ms: j.wall_ms }));
+ 		const seeds = shards.map((s) => s.seed_ms as number).filter(Boolean);
++		const jobRows = jobs.reduce((a, j) => a + (Number(j.rows) || 0), 0), shardRows = shards.reduce((a, s) => a + (Number(s.rows) || 0), 0);
++		const busyMs = jobs.reduce((a, j) => a + (j.busy_ms as number), 0), resetMs = shards.reduce((a, s) => a + (Number(s.reset_ms) || 0), 0);
++		const importMs = shards.reduce((a, s) => a + (s.reused === 0 ? Number(s.seed_ms) || 0 : 0), 0);
++		const activeS = (busyMs + resetMs + importMs) / 1000, rowsTotal = jobRows + shardRows;
+ 		return {
+ 			id, state: this.#get("state"), spec: this.#spec(), counts,
+ 			created: new Date(Number(this.#get("created"))).toISOString(),
+ 			startedAt: started ? new Date(started).toISOString() : null, finishedAt: finished ? new Date(finished).toISOString() : null,
+ 			wallMs: started ? (finished || Date.now()) - started : null,
+-			busyMs: jobs.reduce((s, j) => s + (j.busy_ms as number), 0),
++			busyMs,
++			rowsWritten: { jobs: jobRows, seedAndReset: shardRows, total: rowsTotal, note: "shard VMs' SQLite rows (cursor.rowsWritten); a hop that died counts to its last progress record; the CI objects' own rows are not counted" },
++			cost: { rowsUsd: +(rowsTotal * USD_PER_ROW).toFixed(4), durationUsd: +(activeS * GB_PER_DO * USD_PER_GBS).toFixed(4), totalUsd: +(rowsTotal * USD_PER_ROW + activeS * GB_PER_DO * USD_PER_GBS).toFixed(4), activeShardS: Math.round(activeS) },
++			pool: { reusedShards: shards.filter((s) => s.reused === 1).length, importedShards: shards.filter((s) => s.reused === 0).length, resets: shards.reduce((a, s) => a + (Number(s.resets) || 0), 0), histJobs: Number(this.#get("histJobs") ?? 0) },
+ 			seedMs: seeds.length ? { min: Math.min(...seeds), max: Math.max(...seeds), mean: Math.round(seeds.reduce((a, b) => a + b, 0) / seeds.length) } : null,
+ 			slowest, shards, jobs,
+ 		};
+@@ -386,7 +524,7 @@
+ 		let spec: RunSpec & { force?: boolean };
+ 		try { spec = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 		if (!spec.golden || !Array.isArray(spec.jobs) || !spec.jobs.every((j) => typeof j?.name === "string" && typeof j?.cmd === "string")) return Response.json({ error: "need golden and jobs:[{name, cmd}]" }, { status: 400 });
+-		spec.shards = Math.max(1, Math.min(Number(spec.shards) || 4, 64));
++		spec.shards = Math.max(1, Math.min(Number(spec.shards) || 4, MAX_SHARDS));
+ 		const pool = spec.pool ?? "p";
+ 		if (!/^[a-z0-9]{1,16}$/.test(pool)) return Response.json({ error: "pool: [a-z0-9]{1,16}" }, { status: 400 });
+ 		const runId = `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+@@ -400,6 +538,20 @@
+ 		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+ 		if (!b.vm || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm) || !/^[A-Za-z0-9._-]{1,64}$/.test(parts[2]!)) return Response.json({ error: "need vm and a golden name" }, { status: 400 });
+ 		try { return Response.json(await vmStub(ex.VM, b.vm).diskExport(parts[2]!)); }
++		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
++	}
++	// GET /ci/vm/<vm>/digest | /acct: a shard's data disk digest (store rows) or its rows-written counters.
++	if (parts[1] === "vm" && parts.length === 4 && req.method === "GET" && /^[A-Za-z0-9_-]{1,64}$/.test(parts[2]!) && (parts[3] === "digest" || parts[3] === "acct")) {
++		const stub = vmStub(ex.VM, parts[2]!);
++		try { return Response.json(parts[3] === "digest" ? await stub.diskDigest() : await stub.acct()); }
++		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
++	}
++	// POST /ci/vm/<vm>/prepare {golden}: make that VM's disk the golden (a pool reset, or an import), e.g. to build a new golden from it.
++	if (parts[1] === "vm" && parts.length === 4 && req.method === "POST" && parts[3] === "prepare" && /^[A-Za-z0-9_-]{1,64}$/.test(parts[2]!)) {
++		let b: { golden?: string };
++		try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
++		if (!b.golden || !/^[A-Za-z0-9._-]{1,64}$/.test(b.golden)) return Response.json({ error: "need golden" }, { status: 400 });
++		try { return Response.json(await vmStub(ex.VM, parts[2]!).diskPrepare(b.golden)); }
+ 		catch (e) { return Response.json({ failed: String((e as Error).message ?? e) }, { status: 500 }); }
+ 	}
+ 	if (parts[1] && /^r-[a-z0-9-]{1,40}$/.test(parts[1])) {
+diff --color -ruN -x node_modules -x .wrangler -x .cloudflare -x dev-local -x *.wasm base-d9a5fa5a/cf-worker/src/dev-entry.ts speed/tree/cf-worker/src/dev-entry.ts
+--- base-d9a5fa5a/cf-worker/src/dev-entry.ts	1969-12-31 19:00:00
++++ speed/tree/cf-worker/src/dev-entry.ts	2026-11-29 01:56:33
+@@ -0,0 +1,13 @@
++// SPDX-License-Identifier: MIT
++// Local cf dev only (dev-local/cloudflare.config.ts): the VM and CI objects in one Worker, /ci/ served here.
++import base from "./index.ts";
++import { ciFetch } from "./ci.ts";
++export { VM } from "./index.ts";
++export { CI } from "./ci.ts";
++
++export default {
++	fetch(req: Request, env: Record<string, unknown>, ctx: ExecutionContext): Promise<Response> {
++		if (new URL(req.url).pathname.startsWith("/ci/")) return ciFetch(req, env as never, ctx);
++		return base.fetch(req, env as never, ctx);
++	},
++};
+diff --color -ruN -x node_modules -x .wrangler -x .cloudflare -x dev-local -x *.wasm base-d9a5fa5a/cf-worker/src/golden.ts speed/tree/cf-worker/src/golden.ts
+--- base-d9a5fa5a/cf-worker/src/golden.ts	2026-11-28 19:09:41
++++ speed/tree/cf-worker/src/golden.ts	2026-11-29 02:09:43
+@@ -10,6 +10,21 @@
+ /** Rows per storage transaction when importing (each followed by storage.sync()). */
+ const IMPORT_TX = 512;
+ 
++import { startPool, stopPool } from "./store.ts";
++
++/**
++ * What a pooled disk is pooled on: the golden's name and the export it came from (its chunk
++ * prefix when the manifest names one, else the export time), so a golden replaced under the same
++ * name never matches a pool seeded from the old one.
++ */
++export function goldenVersion(m: GoldenManifest & { prefix?: string }): string { return `${m.name}@${m.prefix ?? m.at}`; }
++
++/** The manifest of golden `name`, or undefined. */
++export async function goldenManifest(bucket: R2Bucket, name: string): Promise<GoldenManifest | undefined> {
++	const o = await bucket.get(`golden/${name}/manifest.json`);
++	return o ? await o.json<GoldenManifest>() : undefined;
++}
++
+ export interface GoldenManifest { name: string; identity: string; gen: string | null; rows: number; bytes: number; packed: number; chunks: number; at: string; ms: number }
+ 
+ async function gz(data: Uint8Array, mode: "gzip" | "gunzip"): Promise<Uint8Array> {
+@@ -55,13 +70,15 @@
+ 	const m = await mo.json<GoldenManifest>();
+ 	sql.exec("CREATE TABLE IF NOT EXISTS blk (n INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+ 	sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
++	sql.exec("CREATE TABLE IF NOT EXISTS blk_pool (n INTEGER PRIMARY KEY, d BLOB)");
++	stopPool(storage);
+ 	storage.transactionSync(() => {
+ 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('identity', ?)", `importing:${name}`);
+ 		sql.exec("DELETE FROM meta WHERE k IN ('gen', 'golden')");
+ 	});
+ 	// Old rows go in batches (one DELETE of every row is one huge transaction); so does a
+ 	// job's undo journal (store.ts blk_undo), which describes the old disk, not this one.
+-	for (const t of ["blk", "blk_undo"]) {
++	for (const t of ["blk", "blk_undo", "blk_pool"]) {
+ 		if (!sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t).toArray().length) continue;
+ 		for (;;) {
+ 			if (!sql.exec(`SELECT n FROM ${t} LIMIT 1`).toArray().length) break;
+@@ -103,6 +120,10 @@
+ 		if (m.gen !== null) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gen', ?)", m.gen);
+ 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('golden', ?)", name);
+ 	});
++	await storage.sync();
++	// From now on every first change to a block keeps its golden row (store.ts pool journal), so the
++	// next job on this disk can start from the golden again by rewriting only what was dirtied.
++	startPool(storage, goldenVersion(m), m.gen);
+ 	await storage.sync();
+ 	return { ...m, importMs: Date.now() - t0, fetchMs };
+ }
+diff --color -ruN -x node_modules -x .wrangler -x .cloudflare -x dev-local -x *.wasm base-d9a5fa5a/cf-worker/src/index.ts speed/tree/cf-worker/src/index.ts
+--- base-d9a5fa5a/cf-worker/src/index.ts	2026-11-28 21:51:37
++++ speed/tree/cf-worker/src/index.ts	2026-11-29 02:26:44
+@@ -9,12 +9,12 @@
+ import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../../js/core/block.ts";
+ import { bundledBoot } from "../../js/core/kernel.ts";
+ import { decodeKwsparse, gunzipIfNeeded } from "../../js/core/kwsparse.ts";
+-import { SqlStore } from "./store.ts";
++import { SqlStore, poolOf, resetPool, poolRows } from "./store.ts";
+ import { coreDevices } from "../../js/core/devices.ts";
+ import { socketsBackend } from "./net.ts";
+ import { vclock } from "../../js/core/wasi.ts";
+ import { JobRunner, type JobSpec } from "./job.ts";
+-import { exportGolden, importGolden } from "./golden.ts";
++import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./golden.ts";
+ 
+ const RELEASE = "https://mirror.unkernel.dev/github/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+ const MEMORY_MIB = 96;
+@@ -67,7 +67,30 @@
+ 	}
+ }
+ 
++/**
++ * Count the SQLite rows this object writes (the billed unit: $1.00 per million rows written),
++ * from each statement's cursor.rowsWritten. `acct.rows` is this instance's total; each RPC reports
++ * its own share, and the CI sums them per job, reset and seed.
++ */
++function countRows(sql: SqlStorage, acct: { rows: number; statements: number }): void {
++	const exec = sql.exec.bind(sql);
++	(sql as { exec: typeof sql.exec }).exec = ((query: string, ...bindings: unknown[]) => {
++		const c = exec(query, ...bindings);
++		// A write statement has run by the time exec() returns; a SELECT writes nothing.
++		acct.rows += c.rowsWritten;
++		acct.statements++;
++		return c;
++	}) as typeof sql.exec;
++}
++
+ export class VM extends DurableObject {
++	/** Rows written by this instance (countRows). */
++	#acct = { rows: 0, statements: 0 };
++	constructor(ctx: DurableObjectState, env: unknown) {
++		super(ctx, env as never);
++		countRows(ctx.storage.sql, this.#acct);
++	}
++
+ 	/** The persistent data disk (ext4 "kwdata"): its blocks live in this object's SQLite storage. */
+ 	async #dataDisk(log: (m: string) => void, { journal = false, onMismatch = "clear" }: { journal?: boolean; onMismatch?: "clear" | "refuse" } = {}): Promise<CowDisk> {
+ 		const gz = bundledBoot(kernelModule as WebAssembly.Module).datadisk;
+@@ -179,6 +202,14 @@
+ 		kernels: () => isolateRuns,
+ 		addKernel: () => { isolateRuns++; },
+ 		runBusy: () => this.#running,
++		rowsWritten: () => this.#acct.rows,
++		noRecycle: () => !!(this.env as { DEV_NO_RECYCLE?: string }).DEV_NO_RECYCLE,
++		notify: async (to, status) => {
++			// The CI objects: a binding to the CI Worker's namespace, or (local dev, one Worker) this Worker's own export.
++			const ns = ((this.env as { CI_DO?: DurableObjectNamespace }).CI_DO ?? (this.ctx as unknown as { exports?: { CI?: DurableObjectNamespace } }).exports?.CI);
++			if (!ns) return;
++			await (ns.get(ns.idFromName(to.run)) as unknown as { jobDone(idx: number, status: Record<string, unknown>): Promise<void> }).jobDone(to.idx, status);
++		},
+ 	});
+ 
+ 	async jobStart(vm: string, spec: JobSpec): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.start(vm, spec); }
+@@ -188,6 +219,62 @@
+ 	/** CI golden disks (golden.ts, ci.ts): copy this object's data disk to R2, or replace it with one from R2. */
+ 	async diskExport(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name)); }
+ 	async diskImport(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => importGolden(this.ctx.storage, b, name)); }
++	/**
++	 * Make this object's data disk golden `name` (a CI shard before a job): if the disk is already
++	 * pooled on that golden, roll it back with the pool journal (store.ts resetPool: rows written
++	 * ~ the blocks earlier jobs dirtied); else import it from R2 (~64k rows), unless `noImport`, which
++	 * answers {needImport: true} instead (the CI limits how many imports run at once).
++	 */
++	async diskPrepare(name: string, noImport = false): Promise<Record<string, unknown>> {
++		const r0 = this.#acct.rows;
++		const pool = poolOf(this.ctx.storage.sql);
++		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
++		const m = bucket ? await goldenManifest(bucket, name).catch(() => undefined) : undefined;
++		if (!m) return { failed: `no golden ${name}` };
++		const want = goldenVersion(m);
++		const identity = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'identity'").toArray()[0]?.v as string | undefined;
++		if (pool?.golden === want && identity === m.identity) {
++			if (this.#running || this.#jobs.running() || this.#vm) return { failed: "busy: a run, job or terminal is using this vm" };
++			this.#running = true;
++			this.#runningUntil = Date.now() + 600000;
++			try {
++				const dirty = poolRows(this.ctx.storage.sql);
++				const r = await resetPool(this.ctx.storage);
++				return { reused: true, golden: want, dirtyBlocks: dirty, resetBlocks: r.blocks, resetMs: r.ms, rowsWritten: this.#acct.rows - r0 };
++			} catch (e) { return { failed: String((e as Error).message ?? e) }; } finally { this.#running = false; }
++		}
++		if (noImport) return { needImport: true, pooledOn: pool?.golden ?? null };
++		const r = await this.diskImport(name);
++		return { ...r, reused: false, rowsWritten: this.#acct.rows - r0 };
++	}
++	/** SHA-256 over the data disk's rows (block number and content, in block order): proves a reset gives back the golden disk. */
++	async diskDigest(): Promise<Record<string, unknown>> {
++		const sql = this.ctx.storage.sql, t0 = Date.now();
++		const meta = Object.fromEntries(sql.exec("SELECT k, v FROM meta").toArray().map((r) => [r.k, r.v]));
++		// Chunked hash: SHA-256 of the concatenated SHA-256s of 1024-row groups (Workers' crypto has no streaming digest).
++		const parts: Uint8Array[] = [];
++		let last = -1, rows = 0;
++		for (;;) {
++			const rs = sql.exec("SELECT n, d FROM blk WHERE n > ? ORDER BY n LIMIT 1024", last).toArray();
++			if (!rs.length) break;
++			let size = 0;
++			for (const r of rs) size += 8 + (r.d as ArrayBuffer).byteLength;
++			const buf = new Uint8Array(size), dv = new DataView(buf.buffer);
++			let o = 0;
++			for (const r of rs) { const d = new Uint8Array(r.d as ArrayBuffer); dv.setUint32(o, r.n as number, true); dv.setUint32(o + 4, d.length, true); buf.set(d, o + 8); o += 8 + d.length; }
++			parts.push(new Uint8Array(await crypto.subtle.digest("SHA-256", buf)));
++			rows += rs.length; last = rs[rs.length - 1]!.n as number;
++		}
++		const all = new Uint8Array(parts.length * 32);
++		parts.forEach((p, i) => all.set(p, i * 32));
++		const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", all))].map((b) => b.toString(16).padStart(2, "0")).join("");
++		return { rows, sha256: hex, gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, poolRows: poolRows(sql), ms: Date.now() - t0 };
++	}
++	/** Rows written by this instance so far, and the pool journal's size. */
++	async acct(): Promise<Record<string, unknown>> {
++		const pool = poolOf(this.ctx.storage.sql) ?? null, rows = poolRows(this.ctx.storage.sql);
++		return { ...this.#acct, pool, poolRows: rows };
++	}
+ 	async #golden(f: (b: R2Bucket) => Promise<object>): Promise<Record<string, unknown>> {
+ 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+ 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+@@ -212,7 +299,8 @@
+ 		}
+ 		this.#running = true;
+ 		this.#runningUntil = Date.now() + timeoutSec * 1000;
+-		try { return await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB); } finally { this.#running = false; }
++		const r0 = this.#acct.rows;
++		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+ 	}
+ 
+ 	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number): Promise<Record<string, unknown>> {
+@@ -220,7 +308,8 @@
+ 		// its guest memory is never freed, and the next run in the same isolate hit the memory limit
+ 		// on its first disk writes. ctx.abort() keeps the isolate, so exhaust memory on purpose:
+ 		// the runtime resets the isolate and the Worker retries the run on a fresh one.
+-		if (isolateRuns > 0) {
++		// (DEV_NO_RECYCLE, local cf dev only: workerd there has no memory limit, so a hog would grow it without bound.)
++		if (isolateRuns > 0 && !(this.env as { DEV_NO_RECYCLE?: string }).DEV_NO_RECYCLE) {
+ 			const hog: Uint8Array[] = [];
+ 			for (;;) hog.push(new Uint8Array(16 << 20).fill(1));
+ 		}
+@@ -243,7 +332,7 @@
+ 			}) as KernelInstance;
+ 			out.bootMs = Date.now() - t0;
+ 			for (const cmd of cmds) {
+-				const t = Date.now();
++				const t = Date.now(), i0 = icount(vm);
+ 				const entry: Record<string, unknown> = { cmd, state: "running" };
+ 				(out.results as unknown[]).push(entry);
+ 				// A guest that waits on nothing (a socket that never answers) uses no CPU, so no limit
+@@ -259,7 +348,8 @@
+ 						host: { kernel: k, disk: { ...data.stats, saving: !!data.saving, dirty: data.dirty.size, mem: data.mem.size, loading: data.loading.size, busy: data.busy.size, flushSeq: data.flushes.flushSeq, flushedSeq: data.flushes.flushedSeq, store: this.#diskStore?.stats, ...this.#diskStats } } });
+ 					break;
+ 				}
+-				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-2000) });
++				const i1 = icount(vm), insns = i0 !== null && i1 !== null ? i1 - i0 : null;
++				Object.assign(entry, { state: "done", ms: Date.now() - t, code: res.exitCode, out: (res.stdout + res.stderr).trim().slice(-2000), insns, mips: insns !== null ? +(insns / Math.max(1, Date.now() - t) / 1000).toFixed(1) : null });
+ 			}
+ 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
+ 			await within(vm.exec("/bin/sync"), 60000);
+@@ -336,6 +426,17 @@
+ 		try { await (await vm).stop({ code: 0, reason: "idle" }); } catch { /* boot had failed; nothing to stop */ }
+ 		console.log("[worker] idle: kernel stopped");
+ 	}
++}
++
++/** Guest user instructions retired so far (struct kw_cpu icount), or null if the kernel does not expose it. */
++function icount(vm: KernelInstance): number | null {
++	try {
++		const k = (vm as unknown as { kernel: { exports: Record<string, unknown>; memory: WebAssembly.Memory } }).kernel;
++		const g = k.exports.wasm_kw_cpu as WebAssembly.Global | undefined;
++		if (!g) return null;
++		const dv = new DataView(k.memory.buffer);
++		return Number(dv.getBigUint64(dv.getUint32(Number(g.value), true) + 32, true));
++	} catch { return null; }
+ }
+ 
+ /** p, or undefined if it has not settled within ms. */
+diff --color -ruN -x node_modules -x .wrangler -x .cloudflare -x dev-local -x *.wasm base-d9a5fa5a/cf-worker/src/job.ts speed/tree/cf-worker/src/job.ts
+--- base-d9a5fa5a/cf-worker/src/job.ts	2026-11-28 23:15:57
++++ speed/tree/cf-worker/src/job.ts	2026-11-29 02:26:44
+@@ -51,10 +51,18 @@
+ 	addKernel(): void;
+ 	/** A /run/ is in progress in this instance. */
+ 	runBusy(): boolean;
++	/** SQLite rows this instance has written so far (index.ts countRows). */
++	rowsWritten?(): number;
++	/** Local cf dev only (DEV_NO_RECYCLE): never recycle the isolate (workerd there has no memory limit). */
++	noRecycle?(): boolean;
++	/** A job with `notify` ended: hand its status to the CI run (an outgoing call; it never holds an incoming event open on this VM). */
++	notify?(to: { run: string; idx: number }, status: Record<string, unknown>): Promise<void>;
+ }
+ 
+ export interface JobSpec {
+ 	cmds: string[]; memoryMiB?: number; budgetMs?: number; timeoutSec?: number; maxHops?: number;
++	/** Tell this CI run when the job ends (JobDeps.notify), so it need not poll the VM while hops run. */
++	notify?: { run: string; idx: number };
+ 	/** Test only: in hop `crashHop`, at this CPU estimate, exhaust memory once (a reset, as a real memory limit is). */
+ 	crashAtMs?: number; crashHop?: number;
+ }
+@@ -64,6 +72,7 @@
+ 	id: string; vm: string; cmds: string[]; memoryMiB: number; budgetMs: number; timeoutSec: number; maxHops: number;
+ 	state: "running" | "done" | "failed" | "lost" | "timeout" | "cancelled";
+ 	rc: number | null; startedAt: number; finishedAt: number | null; error?: string;
++	notify?: { run: string; idx: number };
+ 	/** Hops begun (start, resumes, replays). */
+ 	hops: number;
+ 	checkpoints: number;
+@@ -77,6 +86,8 @@
+ 	retries: number;
+ 	outTail: string;
+ 	cpuEstMs: number;
++	/** SQLite rows written by the job's hops (to their last progress record, for a hop that died). */
++	rowsWritten?: number;
+ 	cancel?: boolean;
+ 	crash?: { atMs: number; hop: number; done?: boolean };
+ }
+@@ -156,6 +167,7 @@
+ 			timeoutSec: clamp(spec.timeoutSec, 60, 86400, 7200), maxHops: clamp(spec.maxHops, 1, 500, 50),
+ 			state: "running", rc: null, startedAt: Date.now(), finishedAt: null, hops: 0, checkpoints: 0, slot: null,
+ 			baseGen: storedGen(sql), hop: null, retries: 0, outTail: "", cpuEstMs: 0,
++			...(spec.notify && typeof spec.notify.run === "string" && typeof spec.notify.idx === "number" ? { notify: { run: spec.notify.run, idx: spec.notify.idx } } : {}),
+ 			...(typeof spec.crashAtMs === "number" ? { crash: { atMs: spec.crashAtMs, hop: typeof spec.crashHop === "number" ? spec.crashHop : 1 } } : {}),
+ 		};
+ 		this.#d.ctx.storage.transactionSync(() => {
+@@ -210,6 +222,9 @@
+ 			this.#put(j);
+ 		});
+ 		await this.#d.ctx.storage.sync();
++		if (j.notify && this.#d.notify) {
++			try { await this.#d.notify(j.notify, this.status(j.id).body); } catch (e) { console.log(`[job] ${j.vm} ${j.id} notify: ${(e as Error).message ?? e}`); }
++		}
+ 	}
+ 
+ 	/**
+@@ -245,7 +260,7 @@
+ 		if (j.hops >= j.maxHops) { await this.#end(j, "failed", `maxHops (${j.maxHops}) reached`); return true; }
+ 		const n = j.hops;
+ 		const kind = n === 0 ? "start" : j.retries ? "retry" : "resume";
+-		if (this.#d.kernels() > 0) {
++		if (this.#d.kernels() > 0 && !this.#d.noRecycle?.()) {
+ 			// A stopped kernel's memory is never freed (kernel.ts stop()), so a kernel needs a fresh
+ 			// isolate: exhaust memory on purpose; the runtime resets the isolate and retries the alarm.
+ 			j.hop = { n, kind, phase: "recycle", startedAt: now };
+@@ -263,6 +278,8 @@
+ 		const t0 = Date.now();
+ 		vclock.reset();
+ 		const a = (this.#active = { id: j.id, started: t0, idle0: vclock.idleNow(), phase: "booting" as string });
++		const rows0 = this.#d.rowsWritten?.() ?? 0, rowsNow = () => (this.#d.rowsWritten?.() ?? 0) - rows0;
++		j.rowsWritten ??= 0;
+ 		this.#log = [];
+ 		const log = (m: string) => { if (this.#log.length < 60) this.#log.push(m.slice(0, 200)); };
+ 		const budget = j.retries > 0 ? Math.min(j.budgetMs, RETRY_BUDGET_MS) : j.budgetMs;
+@@ -346,7 +363,7 @@
+ 						const cur = this.#get(j.id);
+ 						if (cur?.cancel) j.cancel = true;
+ 						j.outTail = r.stdout.slice(nl + 1);
+-						this.#put({ ...j, cpuEstMs: j.cpuEstMs + cpu });
++						this.#put({ ...j, cpuEstMs: j.cpuEstMs + cpu, rowsWritten: j.rowsWritten! + rowsNow() });
+ 						this.#durable();
+ 						if (rc !== "" && /^-?\d+$/.test(rc)) { j.rc = Number(rc); why = "done"; break; }
+ 					}
+@@ -370,6 +387,7 @@
+ 				perfMs: Math.round(performance.now() - p0), samples,
+ 			});
+ 			j.cpuEstMs += cpu;
++			hop.rowsWritten = rowsNow();
+ 			if (why === "done") {
+ 				a.phase = "finishing";
+ 				await within(vm.exec("/bin/sync"), 60000);
+@@ -381,12 +399,14 @@
+ 				this.#hopLog(j, hop);
+ 				// The disk now holds the job's final state: no rollback.
+ 				sql.exec("DELETE FROM blk_undo");
++				j.rowsWritten! += rowsNow();
+ 				await this.#end(j, "done");
+ 				return;
+ 			}
+ 			if (why === "exited" || why === "cancel" || why === "timeout") {
+ 				try { vm.stop({ code: 1, reason: why }); } catch {}
+ 				Object.assign(hop, { end: why, exit: ended });
++				j.rowsWritten! += rowsNow();
+ 				this.#hopLog(j, hop);
+ 				await this.#end(j, why === "exited" ? "failed" : why === "cancel" ? "cancelled" : "timeout",
+ 					why === "exited" ? `the kernel ended: ${JSON.stringify(ended)}` : why === "timeout" ? `wall time limit of ${j.timeoutSec} s` : "cancelled by request");
+@@ -397,7 +417,9 @@
+ 			this.#put(j);
+ 			await ctx.storage.setAlarm(Date.now() + WATCHDOG_MS + 120000);
+ 			const s = await this.#checkpoint(vm, j, hop);
+-			Object.assign(hop, s, { end: "checkpoint", cpuEstAtEndMs: this.#cpuEst(a) });
++			Object.assign(hop, s, { end: "checkpoint", cpuEstAtEndMs: this.#cpuEst(a), rowsWritten: rowsNow() });
++			j.rowsWritten! += rowsNow();
++			this.#put(j);
+ 			this.#hopLog(j, hop);
+ 			await ctx.storage.setAlarm(Date.now() + 500);
+ 			await ctx.storage.sync();
+diff --color -ruN -x node_modules -x .wrangler -x .cloudflare -x dev-local -x *.wasm base-d9a5fa5a/cf-worker/src/store.ts speed/tree/cf-worker/src/store.ts
+--- base-d9a5fa5a/cf-worker/src/store.ts	2026-11-28 20:18:20
++++ speed/tree/cf-worker/src/store.ts	2026-11-29 01:50:48
+@@ -9,6 +9,15 @@
+ // journal when a checkpoint is committed, so rollbackJournal() puts the disk
+ // back exactly as it was at the last checkpoint after a hop that died before
+ // its next one.
++//
++// Pool journal (CI shard pools, ci.ts): once a golden disk is imported, meta
++// `pool` names it and every first change to a block since then keeps the
++// block's golden row in `blk_pool` (NULL: it had none), in the same
++// transaction as the change. resetPool() writes those rows back and drops
++// them, so a shard returns to the golden disk by rewriting only the blocks its
++// jobs dirtied (rows written ~ 2 x dirtied, instead of a ~64k-row import).
++// It is independent of the job journal: a job hop's rollback only rewrites
++// blocks that are already in blk_pool.
+ import type { OverlayStore, StoreIndex } from "../../js/core/block.ts";
+ import { yieldGate } from "../../js/core/wasi.ts";
+ 
+@@ -19,8 +28,80 @@
+ 	sql.exec("CREATE TABLE IF NOT EXISTS blk (n INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+ 	sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+ 	sql.exec("CREATE TABLE IF NOT EXISTS blk_undo (n INTEGER PRIMARY KEY, d BLOB)");
++	sql.exec("CREATE TABLE IF NOT EXISTS blk_pool (n INTEGER PRIMARY KEY, d BLOB)");
+ }
+ 
++/** The golden disk this store is pooled on (meta `pool`), if any. */
++export function poolOf(sql: SqlStorage): { golden: string; gen: string | null; resetting: boolean } | undefined {
++	ensureDiskTables(sql);
++	const meta = new Map(sql.exec("SELECT k, v FROM meta WHERE k IN ('pool', 'pool_gen', 'pool_resetting')").toArray().map((r) => [r.k as string, r.v as string]));
++	const golden = meta.get("pool");
++	return golden ? { golden, gen: meta.get("pool_gen") ?? null, resetting: meta.has("pool_resetting") } : undefined;
++}
++
++/** Start the pool journal on a disk that is exactly golden `name` (generation `gen`) now. */
++export function startPool(storage: DurableObjectStorage, name: string, gen: string | null): void {
++	const sql = storage.sql;
++	ensureDiskTables(sql);
++	storage.transactionSync(() => {
++		sql.exec("DELETE FROM blk_pool");
++		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('pool', ?)", name);
++		if (gen === null) sql.exec("DELETE FROM meta WHERE k = 'pool_gen'");
++		else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('pool_gen', ?)", gen);
++		sql.exec("DELETE FROM meta WHERE k = 'pool_resetting'");
++	});
++}
++
++/** Stop the pool journal (the disk is about to be replaced). */
++export function stopPool(storage: DurableObjectStorage): void {
++	const sql = storage.sql;
++	ensureDiskTables(sql);
++	storage.transactionSync(() => sql.exec("DELETE FROM meta WHERE k IN ('pool', 'pool_gen', 'pool_resetting')"));
++}
++
++/** Rows in the pool journal: blocks that differ from the golden disk. */
++export function poolRows(sql: SqlStorage): number {
++	ensureDiskTables(sql);
++	return Number(sql.exec("SELECT count(*) AS n FROM blk_pool").one().n);
++}
++
++/**
++ * Put the disk back to the golden disk it is pooled on: every block in
++ * blk_pool gets its golden row back (or loses its row), the generation goes
++ * back to the golden's, and the job journal is dropped (it describes writes
++ * that are being undone). In chunks, each one transaction; `pool_resetting`
++ * is set first and cleared last, so a reset cut short is finished by the next
++ * call and a half-reset disk is never mistaken for a clean one.
++ */
++export async function resetPool(storage: DurableObjectStorage): Promise<{ blocks: number; ms: number }> {
++	const sql = storage.sql, t0 = Date.now();
++	const pool = poolOf(sql);
++	if (!pool) throw new Error("this disk is not pooled");
++	sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('pool_resetting', '1')");
++	let n = 0;
++	for (;;) {
++		const rows = sql.exec("SELECT n, d FROM blk_pool LIMIT ?", SAVE_CHUNK).toArray();
++		if (!rows.length) break;
++		storage.transactionSync(() => {
++			for (const r of rows) {
++				if (r.d === null) sql.exec("DELETE FROM blk WHERE n = ?", r.n);
++				else sql.exec("INSERT OR REPLACE INTO blk (n, d) VALUES (?, ?)", r.n, r.d);
++				sql.exec("DELETE FROM blk_pool WHERE n = ?", r.n);
++			}
++		});
++		n += rows.length;
++		await storage.sync();
++	}
++	storage.transactionSync(() => {
++		sql.exec("DELETE FROM blk_undo");
++		if (pool.gen === null) sql.exec("DELETE FROM meta WHERE k = 'gen'");
++		else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gen', ?)", pool.gen);
++		sql.exec("DELETE FROM meta WHERE k = 'pool_resetting'");
++	});
++	await storage.sync();
++	return { blocks: n, ms: Date.now() - t0 };
++}
++
+ /** The write generation stored with the blocks (CowDisk.snapshotState). */
+ export function storedGen(sql: SqlStorage): number | undefined {
+ 	ensureDiskTables(sql);
+@@ -72,9 +153,15 @@
+ 		this.#seed = seed;
+ 		this.#journal = journal;
+ 	}
++	/** Golden-pool journal on (meta `pool` set when the store was opened). */
++	#pool = false;
+ 	async open(identity: string, opts?: { onMismatch?: "clear" | "refuse" }): Promise<StoreIndex> {
+ 		const sql = this.#storage.sql;
+ 		ensureDiskTables(sql);
++		const pool = poolOf(sql);
++		// A disk whose reset was cut short is neither golden nor a job's: finish the reset first.
++		if (pool?.resetting) await resetPool(this.#storage);
++		this.#pool = !!pool;
+ 		const meta = new Map(sql.exec("SELECT k, v FROM meta").toArray().map((r) => [r.k as string, r.v as string]));
+ 		// "refuse" (a restore): never wipe a disk whose identity is not the expected one.
+ 		if (opts?.onMismatch === "refuse" && meta.has("identity") && meta.get("identity") !== identity)
+@@ -85,11 +172,14 @@
+ 			this.#storage.transactionSync(() => {
+ 				sql.exec("DELETE FROM blk");
+ 				sql.exec("DELETE FROM blk_undo");
++				sql.exec("DELETE FROM blk_pool");
++				sql.exec("DELETE FROM meta WHERE k IN ('pool', 'pool_gen', 'pool_resetting')");
+ 				for (const [n, d] of this.#seed()) sql.exec("INSERT INTO blk (n, d) VALUES (?, ?)", n, d);
+ 				sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('identity', ?)", identity);
+ 				sql.exec("DELETE FROM meta WHERE k = 'gen'");
+ 			});
+ 			meta.delete("gen");
++			this.#pool = false;
+ 		}
+ 		const keys = new Set(sql.exec("SELECT n FROM blk").toArray().map((r) => r.n as number));
+ 		return { keys, initialized: true, cleared, gen: meta.has("gen") ? Number(meta.get("gen")) : undefined };
+@@ -119,11 +209,14 @@
+ 	 */
+ 	async save(puts: Array<[number, Uint8Array]>, dels: number[], meta?: { gen: number }): Promise<void> {
+ 		const sql = this.#storage.sql;
+-		const journal = this.#journal;
+-		const keep = (n: number) => { sql.exec("INSERT OR IGNORE INTO blk_undo (n, d) VALUES (?, (SELECT d FROM blk WHERE n = ?))", n, n); };
++		const journal = this.#journal, pool = this.#pool;
++		const keep = (n: number) => {
++			if (journal) sql.exec("INSERT OR IGNORE INTO blk_undo (n, d) VALUES (?, (SELECT d FROM blk WHERE n = ?))", n, n);
++			if (pool) sql.exec("INSERT OR IGNORE INTO blk_pool (n, d) VALUES (?, (SELECT d FROM blk WHERE n = ?))", n, n);
++		};
+ 		const ops: Array<() => void> = [
+-			...puts.map(([n, d]) => () => { if (journal) keep(n); sql.exec("INSERT OR REPLACE INTO blk (n, d) VALUES (?, ?)", n, d); }),
+-			...dels.map((n) => () => { if (journal) keep(n); sql.exec("DELETE FROM blk WHERE n = ?", n); }),
++			...puts.map(([n, d]) => () => { keep(n); sql.exec("INSERT OR REPLACE INTO blk (n, d) VALUES (?, ?)", n, d); }),
++			...dels.map((n) => () => { keep(n); sql.exec("DELETE FROM blk WHERE n = ?", n); }),
+ 		];
+ 		this.stats.saves++;
+ 		this.stats.rows += ops.length;
+@@ -147,6 +240,7 @@
+ 	async clear(): Promise<void> {
+ 		this.#storage.sql.exec("DELETE FROM blk");
+ 		this.#storage.sql.exec("DELETE FROM blk_undo");
++		this.#storage.sql.exec("DELETE FROM blk_pool");
+ 		this.#storage.sql.exec("DELETE FROM meta");
+ 	}
+ }

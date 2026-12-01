@@ -1,0 +1,12 @@
+int mod00_sum(const int *a, int n);
+int mod01_sum(const int *a, int n);
+int mod02_sum(const int *a, int n);
+int mod03_sum(const int *a, int n);
+int mod04_sum(const int *a, int n);
+int mod05_sum(const int *a, int n);
+int mod06_sum(const int *a, int n);
+int mod07_sum(const int *a, int n);
+int mod08_sum(const int *a, int n);
+int mod09_sum(const int *a, int n);
+int mod10_sum(const int *a, int n);
+int mod11_sum(const int *a, int n);

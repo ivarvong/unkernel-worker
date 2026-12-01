@@ -1,0 +1,43 @@
+{
+ "workload": "issue14",
+ "golden": "mpl-8befb5c-v3s",
+ "instances": [
+  1,
+  2,
+  3,
+  4
+ ],
+ "base": {
+  "memoryMiB": 112,
+  "swapMiB": 0,
+  "zswap": true
+ },
+ "points": [
+  {
+   "id": "c64-issue14",
+   "disk": {
+    "layout": "c64"
+   }
+  },
+  {
+   "id": "c1024-issue14",
+   "disk": {
+    "layout": "c1024"
+   }
+  },
+  {
+   "id": "log-issue14",
+   "disk": {
+    "layout": "log"
+   }
+  },
+  {
+   "id": "log4-issue14",
+   "disk": {
+    "layout": "log4"
+   }
+  }
+ ],
+ "name": "big-2g",
+ "note": "issue14 brings its own 2048M swapfile (composeCmd)"
+}

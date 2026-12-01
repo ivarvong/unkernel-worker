@@ -2,8 +2,9 @@
 // End-to-end stages against a running local `cf dev` (started by ../e2e.sh). One line per stage:
 //   PASS|FAIL  <stage>  <seconds>  <detail>
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
-// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages).
-import { appendFileSync } from "node:fs";
+// stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
+// object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
+import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
 const RUN = process.env.E2E_RUN_TOKEN ?? "", VMT = process.env.E2E_VM_TOKEN ?? "";
@@ -13,6 +14,11 @@ const LOG = process.env.E2E_LOG;
 const tag = `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const auth = { authorization: `Bearer ${RUN}` };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const EXTRA = JSON.parse(process.env.E2E_HEADERS || "{}");
+if (Object.keys(EXTRA).length) {
+	const f = globalThis.fetch;
+	globalThis.fetch = (u, o = {}) => f(u, { ...o, headers: { ...EXTRA, ...Object.fromEntries(new Headers(o.headers)) } });
+}
 
 /** A failing stage's details: to E2E_LOG (local runs, printed by e2e.sh at the end), else straight to stdout (--url). */
 function log(name, what) {
@@ -61,7 +67,7 @@ async function job(vm, spec, maxMs = 180000) {
 /** The terminal: wait for a prompt, send each command, collect the screen; resolve when `until` matches. */
 function term(vm, cmds, until, maxMs) {
 	return new Promise((resolve, reject) => {
-		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`);
+		const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/vm/${vm}?t=${encodeURIComponent(VMT)}`, Object.keys(EXTRA).length ? { headers: EXTRA } : undefined);
 		ws.binaryType = "arraybuffer";
 		const dec = new TextDecoder();
 		let out = "", sent = 0, i = 0;
@@ -147,6 +153,16 @@ const stages = [
 		must(j.replays >= 1 && res(j, 0).code === 0 && /WROTE/.test(res(j, 0).out) && j.synced === true, `replays ${j.replays} code ${res(j, 0).code}`, brief(j));
 		return `simulated reset on save 2 -> replays ${j.replays}, rc 0, synced:true, saves ${j.disk?.saves}`;
 	}],
+	["reset/data", async () => {
+		// A run that dies after its overwrite of /data/keep was saved (save 12 throws the reset; at save 3 nothing of it was) is replayed on the disk as it was before
+		// it: the replay must read the previous run's /data/keep, not the first attempt's overwrite of it.
+		const sum = "sudo md5sum /data/keep | cut -c1-32";
+		const a = await run(`${tag}-rd`, [`sudo dd if=/dev/urandom of=/data/keep bs=1M count=8 2>/dev/null && sync && ${sum}`], { timeoutSec: 120 });
+		const j = await run(`${tag}-rd`, [`echo BEFORE $(${sum}); test ! -e /data/once || { echo SEEN-BEFORE; exit 1; }; sudo dd if=/dev/urandom of=/data/keep bs=1M count=8 conv=notrunc 2>/dev/null && sync && sudo dd if=/dev/urandom of=/data/once bs=1M count=24 2>/dev/null && sync && echo WROTE`], { timeoutSec: 120, failSaveAt: 12 });
+		const want = res(a, 0).out.trim(), got = res(j, 0).out.match(/^BEFORE (\S+)/m)?.[1];
+		must(/^[0-9a-f]{32}$/.test(want) && got === want && j.replays >= 1 && j.rolledBackBlocks > 0 && /WROTE/.test(res(j, 0).out), `keep ${want} replay read ${got}, replays ${j.replays}, rolled back ${j.rolledBackBlocks}`, brief(j));
+		return `replays ${j.replays}, rolled back ${j.rolledBackBlocks}, replay read the pre-run file`;
+	}],
 	["clock", async () => {
 		// Guest time against host wall time, at 64 and 96 MiB: a CPU loop, then (64 MiB) a swap-heavy hog. The guest's
 		// monotonic clock must neither crawl (timers starve) nor run away (kwtel stepping it); within 0.75-1.33x.
@@ -229,6 +245,40 @@ const stages = [
 		must(c.status === 200 && (await c.text()).includes("hello"), `cookie GET ${c.status}`);
 		return `401 without token, GET 200 (first, with boot: ${boot} ms), POST echo 200 (${post} ms), prefix stripped + X-Forwarded-* ok, no token in the guest, view-key cookie 200`;
 	}],
+	["base-image", async () => {
+		// The base image (src/base-image.ts): memory, then R2 (base/sha256/<hex>), then upstream; sha256 checked before use.
+		// Local only (E2E_HOOKS: opts.baseImage { upstream, dropMemory }; PUT /dev/r2/ writes the simulated bucket).
+		if (!/^http:\/\/127\.0\.0\.1:/.test(BASE)) return { skip: "local only (E2E_HOOKS, /dev/r2/)" };
+		const vm = `${tag}-img`, DEAD = "https://upstream.invalid/alpine.erofs";
+		const boot = (hooks) => run(vm, ["true"], { timeoutSec: 60, baseImage: hooks });
+		const ok = (j, src, what) => must(j.baseImage?.source === src && j.baseImage.verified === true && res(j, 0).code === 0, `${what}: want source ${src}, got ${JSON.stringify(j.baseImage)}`, brief(j));
+		const corrupt = async (sha) => {
+			const junk = new Uint8Array(4046848).fill(0x5a); // the pinned size, other bytes: only the sha256 check catches it
+			const r = await fetch(`${BASE}/dev/r2/base/sha256/${sha}`, { method: "PUT", headers: auth, body: junk });
+			must(r.ok, `/dev/r2 put ${r.status}`);
+		};
+		const seed = await boot({ dropMemory: true }); // cold bucket: upstream, then stored in R2; else R2
+		must(["upstream", "r2"].includes(seed.baseImage?.source) && (seed.baseImage.source === "r2" || seed.baseImage.r2Put === "stored"), `seed ${JSON.stringify(seed.baseImage)}`, brief(seed));
+		const sha = seed.baseImage.sha256;
+		const r2 = await boot({ dropMemory: true, upstream: DEAD }); // (i) upstream unreachable: R2 serves the boot
+		ok(r2, "r2", "upstream unreachable");
+		const mem = await boot({ upstream: DEAD }); // (iii) the next boot in this isolate: memory
+		ok(mem, "memory", "second boot");
+		await corrupt(sha); // (ii) a bad R2 object is refused, deleted, and replaced from upstream
+		const fix = await boot({ dropMemory: true });
+		ok(fix, "upstream", "corrupt R2");
+		must(fix.baseImage.r2 === "bad" && fix.baseImage.r2Put === "stored", `corrupt R2: r2 ${fix.baseImage.r2} put ${fix.baseImage.r2Put}`, brief(fix));
+		const again = await boot({ dropMemory: true, upstream: DEAD });
+		ok(again, "r2", "repaired R2");
+		await corrupt(sha); // bad R2 and no upstream: the boot is refused with a clear error, never booted from bad bytes
+		const rf = await fetch(`${BASE}/run/${vm}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmds: ["true"], timeoutSec: 60, baseImage: { dropMemory: true, upstream: DEAD } }) });
+		const refused = JSON.parse((await rf.text()).trim() || "{}");
+		const msg = String(refused.error ?? refused.failed ?? "");
+		must(!refused.results?.length && /alpine\.erofs: not in R2 \(bad\)/.test(msg), `bad R2 + dead upstream should refuse: ${msg.slice(0, 200)}`, brief(refused));
+		await boot({ dropMemory: true }); // leave the bucket and memory good for later stages
+		const f = (j) => `${j.baseImage.source} ${j.baseImage.ms} ms boot ${j.bootMs} ms`;
+		return `seed ${f(seed)}; dead upstream: ${f(r2)}; second: ${f(mem)}; corrupt R2 -> ${f(fix)} (r2 ${fix.baseImage.r2}, put ${fix.baseImage.r2Put}); repaired ${f(again)}; corrupt+dead refused: ${msg.slice(0, 80)}`;
+	}],
 	["isolate", async () => {
 		// Isolate memory budget (isolate.ts): a web kernel (96 MiB) idle for > 10 s, then a 96 MiB /run/ in the same
 		// isolate (locally every object shares one): the web kernel is stopped, or the run shrunk, never both over 110 MiB.
@@ -268,7 +318,8 @@ const stages = [
 ];
 stages.push(...stages.splice(stages.findIndex(([n]) => n === "ci"), 1)); // last: it ran alongside the others
 if (FULL) stages.push(["swap/terminal", async () => {
-	const out = await term(`${tag}-t2`, [hog(192)], /HOG_OK|\$ $/, 240000);
+	// Anchored: the terminal echoes the command, whose text contains "echo HOG_OK" (an unanchored match ended the wait at once).
+	const out = await term(`${tag}-t2`, [hog(192)], /^HOG_OK \d+MB/m, 240000);
 	must(/^HOG_OK \d+MB/m.test(out), "hog in the terminal", out.slice(-2000));
 	return out.match(/^HOG_OK \d+MB.*/m)[0];
 }]);
@@ -297,6 +348,42 @@ if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
 	return `${j.samples} samples, svg + folded (${folded} lines), 4x401, view-key cookie 200, other vm 401, not running 404`;
 }]);
 
+if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
+	// Native functions (tools/nativefn): the patched guest git's forced repack of commander.js with the host on
+	// and off. Same pack bytes both ways, stock git's fsck passes, and only the "on" run reaches the host. Then with
+	// pack.threads=2 (two delta threads, each its own connection; with pack-objects' own, MAX_OPEN in
+	// src/nativefn.ts): a valid pack (not always the same bytes), every thread reaching the host.
+	const root = new URL("..", import.meta.url).pathname, bin = `${root}build/nativefn/git`, mod = `${root}src/nativefn.wasm`;
+	if (!existsSync(bin) || !existsSync(mod) || statSync(mod).size <= 8) return { skip: "not built: run tools/nativefn/build.sh (needs zig 0.16.0)" };
+	const vm = `${tag}-nf`, SHA = "a5a7dc084d4d2b7932e85ca049c5204e50a2c721", OBJECTS = 7640; // objects reachable from SHA
+	const up = await fetch(`${BASE}/run/${vm}/file?path=/home/user/kwgit/git`, { method: "PUT", headers: auth, body: readFileSync(bin) });
+	const uj = await up.json().catch(() => ({}));
+	must(up.ok && uj.code === 0, `upload ${up.status}`, uj);
+	const repack = (on, threads = 1) => `rm -rf ~/r && cp -a ~/orig ~/r && cd ~/r && GIT_EXEC_PATH=/home/user/kwgit GIT_KW_NATIVE=${on} /home/user/kwgit/git -c pack.threads=${threads} repack -a -d -f --depth=50 --window=10 && sha256sum .git/objects/pack/*.pack | cut -c1-64 && git rev-list --all --objects | wc -l && git fsck --full >/dev/null 2>&1; echo fsck_rc=$?`;
+	const j = await run(vm, [
+		// apk over https fails TLS verification inside the local guest: the stage uses the http mirrors.
+		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && git --version",
+		// master only: upstream's other branches (dependabot, release/*) and tags move the object count.
+		`cd ~ && rm -rf orig && git clone -q --single-branch --no-tags https://github.com/tj/commander.js orig && git -C orig rev-parse HEAD`,
+		repack(1), repack(0), repack(1, 2),
+	], { memoryMiB: 96, timeoutSec: 900 });
+	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup/clone", brief(j));
+	must(res(j, 1).out.trim().endsWith(SHA), `commander.js HEAD is not ${SHA} (upstream moved?)`, brief(j));
+	const parse = (r) => { const [sha, n, f] = String(r.out ?? "").trim().split("\n").slice(-3); return { code: r.code, sha, n: Number(n), fsck: f, nf: r.nativeFn }; };
+	const on = parse(res(j, 2)), off = parse(res(j, 3)), th = parse(res(j, 4));
+	const ctx = { on, off, th, ...brief(j) };
+	must(on.code === 0 && off.code === 0, "repack rc", ctx);
+	must(on.fsck === "fsck_rc=0" && off.fsck === "fsck_rc=0", "fsck", ctx);
+	must(on.n === OBJECTS && off.n === OBJECTS, `objects ${on.n}/${off.n}, want ${OBJECTS}`, ctx);
+	must(/^[0-9a-f]{64}$/.test(on.sha) && on.sha === off.sha, "pack sha256 differs between native on and off", ctx);
+	must(on.nf && on.nf.window > 0 && on.nf.sha1 > 0 && on.nf.crc32 > 0, `host counters with native on: ${JSON.stringify(on.nf)}`, ctx);
+	must(!off.nf, `host reached with native off: ${JSON.stringify(off.nf)}`, ctx);
+	must(th.code === 0 && th.fsck === "fsck_rc=0" && th.n === OBJECTS && /^[0-9a-f]{64}$/.test(th.sha), "pack.threads=2: rc, fsck or objects", ctx);
+	// One connection each for repack and pack-objects, one per delta thread; at most 3 open at once, none refused.
+	must(th.nf && th.nf.conns === 4 && th.nf.refused === 0 && th.nf.window > 0 && th.nf.errors === 0, `host counters at pack.threads=2: ${JSON.stringify(th.nf)}`, ctx);
+	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms; threads=2 pack ${th.sha.slice(0, 12)} fsck 0, ${res(j, 4).ms} ms (conns ${th.nf.conns}, window ${th.nf.window})`;
+}]);
+
 let failed = 0;
 const T0 = Date.now();
 const ciRun = !ONLY.length || ONLY.includes("ci") ? ciStart() : undefined;
@@ -306,7 +393,7 @@ for (const [name, fn] of stages) {
 	const t0 = Date.now();
 	let line;
 	const secs = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6);
-	try { const d = await fn(); line = `PASS  ${name.padEnd(14)} ${secs()}s  ${d}`; }
+	try { const d = await fn(); line = d?.skip ? `SKIP  ${name.padEnd(14)} ${secs()}s  ${d.skip}` : `PASS  ${name.padEnd(14)} ${secs()}s  ${d}`; }
 	catch (e) { failed++; line = `FAIL  ${name.padEnd(14)} ${secs()}s  ${String(e.message).slice(0, 300)}`; log(name, e.ctx ?? e.stack); }
 	console.log(line);
 }

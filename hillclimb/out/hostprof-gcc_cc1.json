@@ -1,0 +1,737 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-11-30T02:34:16.406Z",
+  "inspector": "ws://127.0.0.1:9240/ws",
+  "intervalUs": 100,
+  "key": "gcc_cc1",
+  "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-gcc",
+  "kprof": true,
+  "kprofPeriod": 10000,
+  "run": {
+    "ok": true,
+    "cmdMs": 10226,
+    "bootMs": 96,
+    "elapsedMs": 13550,
+    "wallMs": 13590,
+    "code": 0,
+    "out": "-931534592"
+  },
+  "host": {
+    "total": 13576992,
+    "sampleCount": 81104,
+    "nodes": 3021,
+    "startTime": 225584810250,
+    "endTime": 225598422552,
+    "durationUs": 13612302,
+    "self": [
+      {
+        "name": "kw_run",
+        "samples": 10444457,
+        "pct": 76.93
+      },
+      {
+        "name": "(program)",
+        "samples": 379997,
+        "pct": 2.8
+      },
+      {
+        "name": "#sample",
+        "samples": 328116,
+        "pct": 2.42
+      },
+      {
+        "name": "(anonymous)",
+        "samples": 218298,
+        "pct": 1.61
+      },
+      {
+        "name": "folded",
+        "samples": 213478,
+        "pct": 1.57
+      },
+      {
+        "name": "next",
+        "samples": 178826,
+        "pct": 1.32
+      },
+      {
+        "name": "(idle)",
+        "samples": 174217,
+        "pct": 1.28
+      },
+      {
+        "name": "flameSvg",
+        "samples": 117084,
+        "pct": 0.86
+      },
+      {
+        "name": "(garbage collector)",
+        "samples": 103615,
+        "pct": 0.76
+      },
+      {
+        "name": "file:///bundle/dev-entry.js",
+        "samples": 98177,
+        "pct": 0.72
+      },
+      {
+        "name": "now",
+        "samples": 71309,
+        "pct": 0.53
+      },
+      {
+        "name": "exec",
+        "samples": 65718,
+        "pct": 0.48
+      },
+      {
+        "name": "kmem_cache_alloc_node_noprof",
+        "samples": 64618,
+        "pct": 0.48
+      },
+      {
+        "name": "wasm-to-js",
+        "samples": 61780,
+        "pct": 0.46
+      },
+      {
+        "name": "drain",
+        "samples": 59200,
+        "pct": 0.44
+      },
+      {
+        "name": ".La64.decode.exec",
+        "samples": 55529,
+        "pct": 0.41
+      },
+      {
+        "name": "#selftest",
+        "samples": 38053,
+        "pct": 0.28
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.translate",
+        "samples": 35042,
+        "pct": 0.26
+      },
+      {
+        "name": "readElfSparse",
+        "samples": 34533,
+        "pct": 0.25
+      },
+      {
+        "name": "user_mode_loop",
+        "samples": 30349,
+        "pct": 0.22
+      },
+      {
+        "name": "feed",
+        "samples": 29476,
+        "pct": 0.22
+      },
+      {
+        "name": "fnAt",
+        "samples": 28155,
+        "pct": 0.21
+      },
+      {
+        "name": ".La64.tier.Blocks.validate",
+        "samples": 24105,
+        "pct": 0.18
+      },
+      {
+        "name": "findMap",
+        "samples": 21539,
+        "pct": 0.16
+      },
+      {
+        "name": "scatter2",
+        "samples": 20775,
+        "pct": 0.15
+      },
+      {
+        "name": "do_pte_missing",
+        "samples": 19847,
+        "pct": 0.15
+      },
+      {
+        "name": "toArray",
+        "samples": 19005,
+        "pct": 0.14
+      },
+      {
+        "name": "put",
+        "samples": 17935,
+        "pct": 0.13
+      },
+      {
+        "name": "foldedText",
+        "samples": 17551,
+        "pct": 0.13
+      },
+      {
+        "name": "readElfSymbols",
+        "samples": 15754,
+        "pct": 0.12
+      },
+      {
+        "name": "setTimeout",
+        "samples": 14476,
+        "pct": 0.11
+      },
+      {
+        "name": ".La64.opexec.execGeneric",
+        "samples": 14214,
+        "pct": 0.1
+      },
+      {
+        "name": "load_elf_binary",
+        "samples": 12768,
+        "pct": 0.09
+      },
+      {
+        "name": "b642",
+        "samples": 12486,
+        "pct": 0.09
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.loadSlow__anon_23578",
+        "samples": 12406,
+        "pct": 0.09
+      },
+      {
+        "name": "do_wp_page",
+        "samples": 11531,
+        "pct": 0.08
+      },
+      {
+        "name": "#room",
+        "samples": 10098,
+        "pct": 0.07
+      },
+      {
+        "name": "ZSTD_decompressBlock_internal",
+        "samples": 10005,
+        "pct": 0.07
+      },
+      {
+        "name": "__zap_vma_range",
+        "samples": 9984,
+        "pct": 0.07
+      },
+      {
+        "name": ".La64.common.decodeBitMasks",
+        "samples": 9407,
+        "pct": 0.07
+      }
+    ],
+    "inclusive": [
+      {
+        "name": "(root)",
+        "samples": 13576992,
+        "pct": 100
+      },
+      {
+        "name": "ret_from_fork",
+        "samples": 11133583,
+        "pct": 82
+      },
+      {
+        "name": "user_mode_loop",
+        "samples": 11025448,
+        "pct": 81.21
+      },
+      {
+        "name": "kw_run",
+        "samples": 10628627,
+        "pct": 78.28
+      },
+      {
+        "name": "file:///bundle/dev-entry.js",
+        "samples": 740556,
+        "pct": 5.45
+      },
+      {
+        "name": "drain",
+        "samples": 425470,
+        "pct": 3.13
+      },
+      {
+        "name": "(program)",
+        "samples": 379997,
+        "pct": 2.8
+      },
+      {
+        "name": "#sample",
+        "samples": 356033,
+        "pct": 2.62
+      },
+      {
+        "name": "folded",
+        "samples": 291040,
+        "pct": 2.14
+      },
+      {
+        "name": "(anonymous)",
+        "samples": 219858,
+        "pct": 1.62
+      },
+      {
+        "name": "next",
+        "samples": 193274,
+        "pct": 1.42
+      },
+      {
+        "name": "(idle)",
+        "samples": 174217,
+        "pct": 1.28
+      },
+      {
+        "name": "feed",
+        "samples": 172534,
+        "pct": 1.27
+      },
+      {
+        "name": "profRun",
+        "samples": 170688,
+        "pct": 1.26
+      },
+      {
+        "name": "flameSvg",
+        "samples": 123724,
+        "pct": 0.91
+      },
+      {
+        "name": "(garbage collector)",
+        "samples": 103615,
+        "pct": 0.76
+      },
+      {
+        "name": "kw_handle_fault",
+        "samples": 98145,
+        "pct": 0.72
+      },
+      {
+        "name": "do_user_page_fault",
+        "samples": 96578,
+        "pct": 0.71
+      },
+      {
+        "name": "handle_mm_fault",
+        "samples": 92425,
+        "pct": 0.68
+      },
+      {
+        "name": "kthread",
+        "samples": 91682,
+        "pct": 0.68
+      },
+      {
+        "name": "worker_thread",
+        "samples": 81328,
+        "pct": 0.6
+      },
+      {
+        "name": "process_scheduled_works",
+        "samples": 79361,
+        "pct": 0.58
+      },
+      {
+        "name": ".La64.opexec.execGeneric",
+        "samples": 76204,
+        "pct": 0.56
+      },
+      {
+        "name": "exec",
+        "samples": 72916,
+        "pct": 0.54
+      },
+      {
+        "name": "now",
+        "samples": 71309,
+        "pct": 0.53
+      },
+      {
+        "name": ".La64.decode.exec",
+        "samples": 70419,
+        "pct": 0.52
+      },
+      {
+        "name": "do_pte_missing",
+        "samples": 69102,
+        "pct": 0.51
+      },
+      {
+        "name": "readElfSparse",
+        "samples": 67505,
+        "pct": 0.5
+      },
+      {
+        "name": "kwvsock_rx_work",
+        "samples": 66190,
+        "pct": 0.49
+      },
+      {
+        "name": "__alloc_skb",
+        "samples": 66016,
+        "pct": 0.49
+      },
+      {
+        "name": "alloc_skb_with_frags",
+        "samples": 65552,
+        "pct": 0.48
+      },
+      {
+        "name": "kmem_cache_alloc_node_noprof",
+        "samples": 64618,
+        "pct": 0.48
+      },
+      {
+        "name": "wasm-to-js",
+        "samples": 61780,
+        "pct": 0.46
+      },
+      {
+        "name": "#storeTelemetry",
+        "samples": 59721,
+        "pct": 0.44
+      },
+      {
+        "name": "__wasm_sys_execve",
+        "samples": 53856,
+        "pct": 0.4
+      },
+      {
+        "name": "do_execveat_common",
+        "samples": 53545,
+        "pct": 0.39
+      },
+      {
+        "name": "open",
+        "samples": 52215,
+        "pct": 0.38
+      },
+      {
+        "name": "#selftest",
+        "samples": 43376,
+        "pct": 0.32
+      },
+      {
+        "name": "bprm_execve",
+        "samples": 41913,
+        "pct": 0.31
+      },
+      {
+        "name": ".Lemu.kwemu.Cpu.translate",
+        "samples": 35042,
+        "pct": 0.26
+      }
+    ],
+    "classes": {
+      "a64": {
+        "samples": 10570386,
+        "pct": 77.86
+      },
+      "emu": {
+        "samples": 83492,
+        "pct": 0.61
+      },
+      "kernel": {
+        "samples": 1675708,
+        "pct": 12.34
+      },
+      "js": {
+        "samples": 1247406,
+        "pct": 9.19
+      },
+      "other": {
+        "samples": 0,
+        "pct": 0
+      },
+      "generic_fp": {
+        "samples": 506,
+        "pct": 0
+      },
+      "execGeneric": {
+        "samples": 69743,
+        "pct": 0.51
+      },
+      "kw_run": {
+        "samples": 10444457,
+        "pct": 76.93
+      },
+      "translate": {
+        "samples": 35042,
+        "pct": 0.26
+      },
+      "loadstore_slow": {
+        "samples": 35864,
+        "pct": 0.26
+      },
+      "v8_idle": {
+        "samples": 657829,
+        "pct": 4.85
+      }
+    },
+    "unresolved": []
+  },
+  "otel": "no OpenTelemetry spans on this /run path; kwtel is guest PC telemetry only",
+  "kprofSummary": {
+    "total": 144812,
+    "stacks": 41016,
+    "leaf": [
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 5937,
+        "pct": 4.1
+      },
+      {
+        "name": "[anon 0x89a120]",
+        "samples": 3622,
+        "pct": 2.5
+      },
+      {
+        "name": "[anon 0x1156388]",
+        "samples": 3619,
+        "pct": 2.5
+      },
+      {
+        "name": "[anon 0xbac0d4]",
+        "samples": 3203,
+        "pct": 2.21
+      },
+      {
+        "name": "[anon 0x1eb5dc0]",
+        "samples": 2599,
+        "pct": 1.79
+      },
+      {
+        "name": "[anon 0xd5d460]",
+        "samples": 2398,
+        "pct": 1.66
+      },
+      {
+        "name": "[anon 0x1156318]",
+        "samples": 2363,
+        "pct": 1.63
+      },
+      {
+        "name": "[anon 0xbaca3c]",
+        "samples": 2017,
+        "pct": 1.39
+      },
+      {
+        "name": "_Z8ira_initv",
+        "samples": 1781,
+        "pct": 1.23
+      },
+      {
+        "name": "[anon 0xd5d4e4]",
+        "samples": 1626,
+        "pct": 1.12
+      },
+      {
+        "name": "[anon 0x11690e8]",
+        "samples": 1587,
+        "pct": 1.1
+      },
+      {
+        "name": "[anon 0xd5d560]",
+        "samples": 1487,
+        "pct": 1.03
+      },
+      {
+        "name": "[anon 0x114a500]",
+        "samples": 1371,
+        "pct": 0.95
+      },
+      {
+        "name": "[anon 0x117f740]",
+        "samples": 1371,
+        "pct": 0.95
+      },
+      {
+        "name": "[anon 0x1eb7430]",
+        "samples": 1258,
+        "pct": 0.87
+      },
+      {
+        "name": "cc1+0xd562a0",
+        "samples": 1230,
+        "pct": 0.85
+      },
+      {
+        "name": "[anon 0x89a4d8]",
+        "samples": 1206,
+        "pct": 0.83
+      },
+      {
+        "name": "_Z8rtx_costP7rtx_def12machine_mode8rtx_codeib",
+        "samples": 1159,
+        "pct": 0.8
+      },
+      {
+        "name": "[anon 0xd21e90]",
+        "samples": 1136,
+        "pct": 0.78
+      },
+      {
+        "name": "[anon 0xd2dc50]",
+        "samples": 1127,
+        "pct": 0.78
+      },
+      {
+        "name": "[anon 0x1a2fbe4]",
+        "samples": 1071,
+        "pct": 0.74
+      },
+      {
+        "name": "[anon 0xd24b04]",
+        "samples": 1019,
+        "pct": 0.7
+      },
+      {
+        "name": "_Z26ggc_internal_alloc_no_dtormPFvPvEmm",
+        "samples": 991,
+        "pct": 0.68
+      },
+      {
+        "name": "[anon 0x1eb73c0]",
+        "samples": 975,
+        "pct": 0.67
+      },
+      {
+        "name": "_dlstart",
+        "samples": 934,
+        "pct": 0.64
+      }
+    ],
+    "inclusive": [
+      {
+        "name": "cc1",
+        "samples": 127625,
+        "pct": 88.13
+      },
+      {
+        "name": "[anon 0x76e920]",
+        "samples": 98927,
+        "pct": 68.31
+      },
+      {
+        "name": "[anon 0x768288]",
+        "samples": 60373,
+        "pct": 41.69
+      },
+      {
+        "name": "[anon 0xdc3898]",
+        "samples": 56262,
+        "pct": 38.85
+      },
+      {
+        "name": "[anon 0x925ce0]",
+        "samples": 55982,
+        "pct": 38.66
+      },
+      {
+        "name": "[anon 0x923774]",
+        "samples": 55674,
+        "pct": 38.45
+      },
+      {
+        "name": "[anon 0x92229c]",
+        "samples": 41212,
+        "pct": 28.46
+      },
+      {
+        "name": "[anon 0xa6051c]",
+        "samples": 41205,
+        "pct": 28.45
+      },
+      {
+        "name": "ld-musl-aarch64.so.1+0x18200",
+        "samples": 31086,
+        "pct": 21.47
+      },
+      {
+        "name": "[anon 0x76820c]",
+        "samples": 28620,
+        "pct": 19.76
+      },
+      {
+        "name": "[anon 0x7bde28]",
+        "samples": 28600,
+        "pct": 19.75
+      },
+      {
+        "name": "[anon 0x783198]",
+        "samples": 28523,
+        "pct": 19.7
+      },
+      {
+        "name": "[anon 0x83d7f0]",
+        "samples": 28265,
+        "pct": 19.52
+      },
+      {
+        "name": "[anon 0xdc44f4]",
+        "samples": 22090,
+        "pct": 15.25
+      },
+      {
+        "name": "main",
+        "samples": 19108,
+        "pct": 13.2
+      },
+      {
+        "name": "_ZN6toplev4mainEiPPc",
+        "samples": 19019,
+        "pct": 13.13
+      },
+      {
+        "name": "[anon 0x8333f0]",
+        "samples": 17097,
+        "pct": 11.81
+      },
+      {
+        "name": "[anon 0x114bc88]",
+        "samples": 16799,
+        "pct": 11.6
+      },
+      {
+        "name": "[anon 0x122a1b4]",
+        "samples": 16254,
+        "pct": 11.22
+      },
+      {
+        "name": "[anon 0xbd93b4]",
+        "samples": 15171,
+        "pct": 10.48
+      },
+      {
+        "name": "[anon 0xcad7e0]",
+        "samples": 14803,
+        "pct": 10.22
+      },
+      {
+        "name": "[anon 0xcad774]",
+        "samples": 14802,
+        "pct": 10.22
+      },
+      {
+        "name": "[anon 0xcacf48]",
+        "samples": 14744,
+        "pct": 10.18
+      },
+      {
+        "name": "[anon 0x9222fc]",
+        "samples": 14459,
+        "pct": 9.98
+      },
+      {
+        "name": "[anon 0xcad784]",
+        "samples": 13927,
+        "pct": 9.62
+      }
+    ]
+  }
+}

@@ -1,0 +1,283 @@
+{
+  "label": "local-box-native",
+  "at": "2026-11-30T01:57:55.963Z",
+  "host": "Linux grok-bot-vm-15404602 6.12.113+ #1 SMP PREEMPT_DYNAMIC Mon Nov 23 16:05:51 UTC 2026 x86_64 GNU/Linux",
+  "tools": {
+    "gcc": "/usr/bin/gcc",
+    "tcc": null,
+    "jq": "/usr/bin/jq",
+    "awk": "/usr/bin/awk",
+    "gawk": null,
+    "sed": "/usr/bin/sed",
+    "tar": "/usr/bin/tar",
+    "gzip": "/usr/bin/gzip",
+    "busybox": null
+  },
+  "repeats": 5,
+  "benches": {
+    "hello_tcc_or_firstcc": {
+      "cmd": "gcc -O0 -o hello hello.c && ./hello",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        252.006,
+        29.728,
+        30.095,
+        27.057,
+        25.473
+      ],
+      "p50": 29.728,
+      "mean": 72.872,
+      "min": 25.473,
+      "max": 252.006,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "hello-hillclimb"
+    },
+    "hello_gcc": {
+      "cmd": "gcc -O0 -o /tmp/hillclimb-native/hello-gcc hello.c && /tmp/hillclimb-native/hello-gcc",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        25.122,
+        25.157,
+        25.855,
+        27.051,
+        30.934
+      ],
+      "p50": 25.855,
+      "mean": 26.824,
+      "min": 25.122,
+      "max": 30.934,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "hello-hillclimb"
+    },
+    "multifile_gcc": {
+      "cmd": "gcc -O0 -o /tmp/hillclimb-native/mf main.c mod00.c mod01.c mod02.c mod03.c mod04.c mod05.c mod06.c mod07.c mod08.c mod09.c mod10.c mod11.c && /tmp/hillclimb-native/mf",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        197.613,
+        152.946,
+        148.28,
+        163.41,
+        140.737
+      ],
+      "p50": 152.946,
+      "mean": 160.597,
+      "min": 140.737,
+      "max": 197.613,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "-931534592"
+    },
+    "targz": {
+      "cmd": "rm -rf /tmp/hillclimb-native/untar /tmp/hillclimb-native/tree.tar.gz && mkdir -p /tmp/hillclimb-native/untar && tar czf /tmp/hillclimb-native/tree.tar.gz tree && tar xzf /tmp/hillclimb-native/tree.tar.gz -C /tmp/hillclimb-native/untar && test -d /tmp/hillclimb-native/untar/tree",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        133.896,
+        138.184,
+        143.715,
+        135.589,
+        172.795
+      ],
+      "p50": 138.184,
+      "mean": 144.836,
+      "min": 133.896,
+      "max": 172.795,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": ""
+    },
+    "shell_awk_sed": {
+      "cmd": "/usr/bin/awk -f count.awk access.log | wc -l >/tmp/hc-awk.out && sed -f fix.sed access.log | /usr/bin/awk -f count.awk | wc -l >>/tmp/hc-awk.out && cat /tmp/hc-awk.out",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        24.04,
+        22.855,
+        23.079,
+        22.224,
+        24.134
+      ],
+      "p50": 23.079,
+      "mean": 23.266,
+      "min": 22.224,
+      "max": 24.134,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "2\n2"
+    },
+    "jq_ident_1kb": {
+      "cmd": "jq . payload-1kb.json >/dev/null",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        5.428,
+        3.548,
+        4.017,
+        3.976,
+        3.485
+      ],
+      "p50": 3.976,
+      "mean": 4.091,
+      "min": 3.485,
+      "max": 5.428,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": ""
+    },
+    "jq_filter_1kb": {
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' payload-1kb.json",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        3.589,
+        3.282,
+        3.19,
+        3.623,
+        3.594
+      ],
+      "p50": 3.589,
+      "mean": 3.456,
+      "min": 3.19,
+      "max": 3.623,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "22"
+    },
+    "jq_ident_100kb": {
+      "cmd": "jq . payload-100kb.json >/dev/null",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        7.996,
+        8.569,
+        8.846,
+        8.393,
+        8.582
+      ],
+      "p50": 8.569,
+      "mean": 8.477,
+      "min": 7.996,
+      "max": 8.846,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": ""
+    },
+    "jq_filter_100kb": {
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' payload-100kb.json",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        6.241,
+        6.207,
+        6.649,
+        6.619,
+        6.659
+      ],
+      "p50": 6.619,
+      "mean": 6.475,
+      "min": 6.207,
+      "max": 6.659,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "2167"
+    },
+    "jq_ident_1mb": {
+      "cmd": "jq . payload-1mb.json >/dev/null",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        52.062,
+        51.377,
+        53.115,
+        53.758,
+        53.47
+      ],
+      "p50": 53.115,
+      "mean": 52.756,
+      "min": 51.377,
+      "max": 53.758,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": ""
+    },
+    "jq_filter_1mb": {
+      "cmd": "jq '[.items[] | select(.ok == true)] | length' payload-1mb.json",
+      "repeats": 5,
+      "ok": 5,
+      "ms": [
+        43.307,
+        46.197,
+        40.756,
+        41.027,
+        44.159
+      ],
+      "p50": 43.307,
+      "mean": 43.089,
+      "min": 40.756,
+      "max": 46.197,
+      "code": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": "21363"
+    }
+  }
+}

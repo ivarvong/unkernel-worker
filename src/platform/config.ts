@@ -82,6 +82,8 @@ export interface PipelineConfig {
 	budget?: { busyMinutes?: number; hops?: number };
 	/** The GitHub Actions workflow (file name) and job compared against (shadow comparison). */
 	actions?: { workflow?: string; job?: string };
+	/** Storage and memory knobs for every shard and job (store.ts DiskConfig: layout, dirtyBytes, overlay, ...). */
+	disk?: Record<string, unknown>;
 }
 
 /** A job as ci.ts runs it, plus what the platform keeps beside it. */
@@ -222,6 +224,7 @@ export function validate(c0: unknown): string[] {
 		} else if (typeof (j as ExplicitJob).name !== "string" || typeof (j as ExplicitJob).run !== "string") e.push(`jobs[${i}]: needs name and run (or generate)`);
 	}
 	for (const [n, o] of Object.entries(c.overrides ?? {})) opts(o, `overrides[${n}]`);
+	if (c.disk !== undefined && (typeof c.disk !== "object" || c.disk === null || Array.isArray(c.disk))) e.push("disk must be an object (store.ts DiskConfig)");
 	for (const s of c.secrets ?? []) if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(s)) e.push(`secrets: ${s} is not an env name`);
 	return e;
 }

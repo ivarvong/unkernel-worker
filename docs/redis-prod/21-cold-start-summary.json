@@ -1,0 +1,49 @@
+{
+  "worker_version": "90b2fa0a-31b1-4879-827d-0e275d6cfa6e",
+  "times_zone": "America/New_York (EST)",
+  "before": {
+    "source": "Spectrum window 11:58:39 PM\u201312:01:14 AM EST after /stop (stop.sh+sync, no RAM snapshot) + isolate evict",
+    "first_tcp_ping_ms": 24744.3,
+    "first_http_cmd_connectMs_after_60174e0c_evict": 18817,
+    "split_from_logs": {
+      "image_fetch_alpine_erofs_r2_4mb_ms": "80\u2013500 typical, ~100\u2013200",
+      "ram_snapshot_restore_when_valid_ms": "82\u2013129 total boot (historical); not used on the 24.7s path",
+      "why_cold": "/stop only snapshotted on idle; explicit /stop ran stop.sh+sync, disk gen drifted, boot logged 'redis snapshot gen N != disk M; ignoring', then Linux boot + start.sh + AOF",
+      "start_sh_cold_when_provisioned_ms": "11,600\u201315,200 typical; 24,744 measured on that TCP PING"
+    }
+  },
+  "after": {
+    "deploy_new_isolate_first_http_ping": {
+      "at": "2026-11-30 08:47:21 AM EST",
+      "fromSnapshot": true,
+      "path": "snapshot",
+      "boot_totalMs": 186,
+      "imageMs": 185,
+      "restore_and_startSh_added_ms": 1,
+      "connectMs": 186,
+      "client_wall_ms": 1257.5,
+      "dbsize": 102052
+    },
+    "stop_after_marker": {
+      "at": "2026-11-30 08:47:41 AM EST",
+      "mode": "snapshot",
+      "snap_gen": "36",
+      "snap_rows": 45,
+      "stop_wall_ms": 1536.0,
+      "dbsize_after_set_marker": 102053
+    },
+    "first_http_ping_after_stop_and_180s_evict": {
+      "at": "2026-11-30 08:50:53 AM EST",
+      "fromSnapshot": true,
+      "path": "snapshot",
+      "boot_totalMs": 92,
+      "imageMs": 91,
+      "connectMs": 92,
+      "client_wall_ms": 685.0,
+      "warm_ping_wall_ms": 186.2,
+      "dbsize": 102053,
+      "marker_survived": true
+    }
+  },
+  "spectrum": "skipped; HTTP /cmd proved snapshot resume. ssh.softref.com tcp/22 still ssh, banner SSH-2.0-sshw_0.1 at 172.65.116.160:22 (08:51:08 AM EST)"
+}

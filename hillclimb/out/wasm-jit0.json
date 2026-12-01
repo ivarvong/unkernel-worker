@@ -1,0 +1,65 @@
+{
+  "label": "local-node24",
+  "at": "2026-11-30T20:44:05.130Z",
+  "path": "/workspace/unkernel-jit0/hillclimb/out/unkernel-jit0.wasm",
+  "name": "unkernel-jit0.wasm",
+  "sizeBytes": 10588414,
+  "sha256": "a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54",
+  "imports": 82,
+  "exports": [
+    "__indirect_function_table",
+    "linux_banner",
+    "kw_resume",
+    "ret_from_fork",
+    "_start",
+    "wasm_host_irqs",
+    "kw_prof",
+    "kw_tel",
+    "_end",
+    "kw_abi_version"
+  ],
+  "jitImports": [],
+  "kw_host_jit_compile": false,
+  "kw_host_jit_caps": false,
+  "compileMs": [
+    21.075,
+    21.878,
+    21.127,
+    15.801,
+    14.596,
+    14.747,
+    14.571
+  ],
+  "compileMsP50": 15.801,
+  "compileMsFirst": 21.075,
+  "instantiate": [
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    },
+    {
+      "ok": false,
+      "error": "WebAssembly.instantiate(): Import #0 \"env\" \"memory\": memory import has 1 pages which is smaller than the declared initial of 175"
+    }
+  ]
+}

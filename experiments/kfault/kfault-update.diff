@@ -1,0 +1,1154 @@
+--- /dev/null
++++ b/js/core/faults.ts
+@@ -0,0 +1,481 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// Fault injection (CreateKernelOptions.faults): the host side of the
++// kernel's kfault (arch/wasm/kernel/kfault.c, asm/kfault.h).
++//
++// The host compiles a spec (FaultSpec) into the rules of the exported
++// struct kw_fault and sets `armed`, before _start or at any time later (the
++// kernel is suspended whenever this code runs: UP only). The kernel matches
++// system calls, kwblk requests and network frames against the rules and
++// injects errors, delays, short reads and writes, lost frames, flipped
++// bytes, clock steps and OOM kills; guest user space sees only the effect.
++// Triggers depend on what the guest did (match ordinals, a seeded hash, the
++// CPU's user instruction count), never on time, so the same spec on the
++// same instruction stream injects at the same points. Each injection is a
++// KW_TEL_KFAULT record in kfault's own ring (and in kwtel's when telemetry
++// is on), which this side drains into `events`.
++
++/** One rule. Exactly one of syscall / blk / net says what it matches; one action. */
++export interface FaultRule {
++	/** A label for the log. */
++	name?: string;
++	/** System calls: names (arm64), numbers, or groups ("reads", "writes", "sleeps", "waits", "opens", "*"). */
++	syscall?: string | number | (string | number)[];
++	/** kwblk requests: device index (wda = 0, ...), op(s), sector range [lo, hi). */
++	blk?: { dev?: number; op?: string | string[]; sectors?: [number, number] };
++	/** Frames: direction(s) ("tx", "rx" on eth0, "lo"), protocol, port (either end). */
++	net?: { dir?: string | string[]; proto?: "tcp" | "udp"; port?: number };
++	/** The task's comm: exact, or a prefix with a trailing "*". */
++	comm?: string;
++	/** The task's tgid. */
++	pid?: number;
++	/** Path prefix: the fd's file, an *at() call's path (made absolute), an AF_UNIX socket's address or its peer's. */
++	path?: string;
++	/** Kind of fd: file, dir, pipe, socket, unix, tcp, udp, other (or a list). */
++	fd?: string | string[];
++	/** TCP/UDP port of the fd's socket, either end. */
++	port?: number;
++	/** Request id (kwaf attribution; 0 never matches). */
++	req?: number;
++
++	// ---- action (one) ----
++	/** Fail with this errno (name or number); the call is not made. blk: the request fails. */
++	errno?: string | number;
++	/** Sleep this many ms of guest time first, then make the call. */
++	delayMs?: number;
++	/** Cap a read's or write's count at this many bytes (0 or true: half). */
++	short?: number | boolean;
++	/** net: lose the frame. syscall: a write reported as done but not made. */
++	drop?: boolean;
++	/** Flip a byte of what a read returned, at this offset (-1 or true: picked by the hash). Needs allowCorrupt. */
++	corrupt?: number | boolean;
++	/** Step CLOCK_REALTIME by this many ms, then make the call. */
++	clockJumpMs?: number;
++	/** Kill the task's process as the OOM killer does (its message, oom_kill in vmstat). */
++	oom?: boolean;
++
++	// ---- trigger ----
++	/** First unit (1-based) that may fire. Default 1. */
++	nth?: number;
++	/** Most injections (0: no limit). Default: 1 with nth, else 0. */
++	times?: number;
++	/** Fire with this probability per unit, decided by hash(seed, rule, unit ordinal). */
++	prob?: number;
++	/** Units counted and decided: each call (default), each socket ("conn"), each request id ("req"). */
++	per?: "call" | "conn" | "req";
++	/** Only once the CPU's user instruction count is at least this. */
++	afterInsns?: number;
++	/** This rule's seed (default: the spec's). */
++	seed?: number;
++}
++
++export interface FaultSpec {
++	rules: FaultRule[];
++	/** Default seed of the rules' probabilities. Default 0. */
++	seed?: number;
++	/** Allow `corrupt` actions (off by default: they change data). */
++	allowCorrupt?: boolean;
++}
++
++/** CreateKernelOptions.faults: a spec, or just its rules. */
++export type FaultOptions = FaultSpec | FaultRule[];
++
++/** One injection, decoded from its KW_TEL_KFAULT record. */
++export interface FaultEvent {
++	/** Guest monotonic clock, ms since boot. */
++	t: number;
++	/** The CPU's user instructions at the injection. */
++	icount: number;
++	/** The task's own user instructions (counted while armed). */
++	taskInsns: number;
++	tid: number;
++	tgid: number;
++	comm: string;
++	rule: number;
++	name?: string;
++	/** The unit ordinal it fired at. */
++	hit: number;
++	kind: "syscall" | "blk" | "net";
++	/** syscall: its name (or number). */
++	syscall?: string;
++	action: string;
++	arg: number;
++	/** sys: x0..x3; blk: dev, sector, bytes, op; net: dir, proto, sport, dport. */
++	args: number[];
++	/** What the caller got: sys x0, blk status, net frame length. */
++	ret: number;
++	path?: string;
++	req?: number;
++}
++
++export interface FaultStats {
++	armed: boolean;
++	rules: number;
++	injected: number;
++	dropped: number;
++	/** Per rule: units counted and injections. */
++	perRule: { name?: string; hits: number; fired: number }[];
++}
++
++/** What FaultInjector needs of the Kernel (kernel.ts). */
++export interface FaultKernel {
++	memory: WebAssembly.Memory;
++	exports: WebAssembly.Exports | undefined;
++	log: (msg: string) => void;
++}
++
++// ---- layout (asm/kfault.h; kfault.c checks these with BUILD_BUG_ON) ----
++const KW_FAULT_VERSION = 1;
++const F_ARMED = 4, F_NRULES = 8, F_FLAGS = 12, F_GEN = 16, F_LOG = 24, F_LOGSIZE = 28, F_HEAD = 32, F_TAIL = 36, F_DROPPED = 40, F_INJECTED = 44, F_RULES = 48;
++const RULE = 296, MAX_RULES = 16, PATH = 96;
++const R = { kind: 0, action: 4, match: 8, fdkinds: 12, sys: 16, pid: 80, port: 84, proto: 86, ops: 87, dev: 88, scope: 92, seclo: 96, sechi: 104, req: 112, comm: 120, path: 136, pathlen: 232, prob: 236, nth: 240, times: 248, after: 256, seed: 264, arg: 272, hits: 280, fired: 288 };
++const FK = { SYS: 1, BLK: 2, NET: 3 };
++const FA = { ERRNO: 1, DELAY: 2, SHORT: 3, DROP: 4, CORRUPT: 5, CLOCK: 6, OOM: 7 };
++const FA_NAME = ["", "errno", "delay", "short", "drop", "corrupt", "clock", "oom"];
++const FM = { COMM: 1, COMM_PREFIX: 2, PID: 4, PATH: 8, FD: 0x10, PORT: 0x20, REQ: 0x40, DEV: 0x80, SECTOR: 0x100 };
++const FD: Record<string, number> = { file: 1, dir: 2, pipe: 4, socket: 8, sock: 8, unix: 0x10, tcp: 0x20, udp: 0x40, other: 0x80 };
++const FB: Record<string, number> = { read: 1, write: 2, flush: 4, discard: 8 };
++const FN: Record<string, number> = { tx: 1, rx: 2, lo: 4 };
++const KW_TEL_KFAULT = 14, HDR = 16, REC = 176;
++
++/** asm-generic errno numbers (arm64). */
++export const ERRNO: Record<string, number> = {
++	EPERM: 1, ENOENT: 2, EINTR: 4, EIO: 5, ENXIO: 6, E2BIG: 7, EBADF: 9, EAGAIN: 11, EWOULDBLOCK: 11, ENOMEM: 12, EACCES: 13,
++	EFAULT: 14, EBUSY: 16, EEXIST: 17, ENODEV: 19, ENOTDIR: 20, EISDIR: 21, EINVAL: 22, ENFILE: 23, EMFILE: 24, EFBIG: 27,
++	ENOSPC: 28, ESPIPE: 29, EROFS: 30, EMLINK: 31, EPIPE: 32, ENAMETOOLONG: 36, ENOSYS: 38, ENOTEMPTY: 39, ELOOP: 40,
++	EPROTO: 71, EOVERFLOW: 75, ENOTSOCK: 88, EMSGSIZE: 90, EOPNOTSUPP: 95, EADDRINUSE: 98, EADDRNOTAVAIL: 99,
++	ENETDOWN: 100, ENETUNREACH: 101, ECONNABORTED: 103, ECONNRESET: 104, ENOBUFS: 105, ENOTCONN: 107, ETIMEDOUT: 110,
++	ECONNREFUSED: 111, EHOSTUNREACH: 113, EALREADY: 114, EINPROGRESS: 115, EDQUOT: 122,
++};
++
++/** arm64 (asm-generic) system call numbers. */
++export const SYSCALLS: Record<string, number> = {
++	io_setup: 0, io_submit: 2, getcwd: 17, eventfd2: 19, epoll_create1: 20, epoll_ctl: 21, epoll_pwait: 22, dup: 23, dup3: 24,
++	fcntl: 25, inotify_add_watch: 27, ioctl: 29, flock: 32, mknodat: 33, mkdirat: 34, unlinkat: 35, symlinkat: 36, linkat: 37,
++	umount2: 39, mount: 40, statfs: 43, fstatfs: 44, truncate: 45, ftruncate: 46, fallocate: 47, faccessat: 48, chdir: 49,
++	fchdir: 50, chroot: 51, fchmod: 52, fchmodat: 53, fchownat: 54, fchown: 55, openat: 56, close: 57, pipe2: 59, getdents64: 61,
++	lseek: 62, read: 63, write: 64, readv: 65, writev: 66, pread64: 67, pwrite64: 68, preadv: 69, pwritev: 70, sendfile: 71,
++	pselect6: 72, ppoll: 73, splice: 76, readlinkat: 78, newfstatat: 79, fstat: 80, sync: 81, fsync: 82, fdatasync: 83,
++	sync_file_range: 84, timerfd_create: 85, timerfd_settime: 86, utimensat: 88, exit: 93, exit_group: 94, waitid: 95,
++	futex: 98, nanosleep: 101, getitimer: 102, setitimer: 103, clock_settime: 112, clock_gettime: 113, clock_nanosleep: 115,
++	sched_yield: 124, kill: 129, tgkill: 131, rt_sigaction: 134, rt_sigprocmask: 135, rt_sigtimedwait: 137, setpgid: 154,
++	uname: 160, getrusage: 165, umask: 166, prctl: 167, gettimeofday: 169, getpid: 172, getppid: 173, getuid: 174, gettid: 178,
++	sysinfo: 179, shmget: 194, socket: 198, socketpair: 199, bind: 200, listen: 201, accept: 202, connect: 203,
++	getsockname: 204, getpeername: 205, sendto: 206, recvfrom: 207, setsockopt: 208, getsockopt: 209, shutdown: 210,
++	sendmsg: 211, recvmsg: 212, brk: 214, munmap: 215, mremap: 216, clone: 220, execve: 221, mmap: 222, fadvise64: 223,
++	swapon: 224, mprotect: 226, msync: 227, mlock: 228, madvise: 233, accept4: 242, recvmmsg: 243, wait4: 260,
++	prlimit64: 261, renameat2: 276, getrandom: 278, memfd_create: 279, execveat: 281, copy_file_range: 285, preadv2: 286,
++	pwritev2: 287, statx: 291, io_uring_setup: 425, io_uring_enter: 426, clone3: 435, openat2: 437, faccessat2: 439,
++	epoll_pwait2: 441, fchmodat2: 452, sendmmsg: 269,
++};
++const GROUPS: Record<string, string[]> = {
++	reads: ["read", "readv", "pread64", "preadv", "preadv2", "recvfrom", "recvmsg", "recvmmsg"],
++	writes: ["write", "writev", "pwrite64", "pwritev", "pwritev2", "sendto", "sendmsg", "sendmmsg"],
++	sleeps: ["nanosleep", "clock_nanosleep"],
++	waits: ["epoll_pwait", "epoll_pwait2", "ppoll", "pselect6", "futex"],
++	opens: ["openat", "openat2"],
++	syncs: ["fsync", "fdatasync", "sync", "sync_file_range", "msync"],
++};
++const SYSNAME = new Map(Object.entries(SYSCALLS).map(([k, v]) => [v, k]));
++
++function list<T>(v: T | T[] | undefined): T[] {
++	return v === undefined ? [] : Array.isArray(v) ? v : [v];
++}
++
++function errnoOf(e: string | number): number {
++	const n = typeof e === "number" ? e : ERRNO[String(e).toUpperCase()] ?? Number(e);
++	if (!Number.isInteger(n) || n < 1 || n > 4095) throw new Error(`faults: unknown errno ${JSON.stringify(e)}`);
++	return n;
++}
++
++/** The spec of FaultOptions, checked. */
++export function faultSpec(o: FaultOptions): FaultSpec {
++	const s = Array.isArray(o) ? { rules: o } : o;
++	if (!s || !Array.isArray(s.rules)) throw new Error("faults: expected an array of rules or { rules: [...] }");
++	if (s.rules.length > MAX_RULES) throw new Error(`faults: at most ${MAX_RULES} rules`);
++	return s;
++}
++
++interface Compiled { flags: number; rules: Uint8Array[]; names: (string | undefined)[] }
++
++/** Compile a spec into struct kw_fault_rule images. */
++export function compileFaults(spec: FaultSpec): Compiled {
++	const enc = new TextEncoder();
++	const out: Uint8Array[] = [];
++	for (const [i, r] of spec.rules.entries()) {
++		const b = new Uint8Array(RULE), dv = new DataView(b.buffer);
++		const kinds = (r.syscall !== undefined ? 1 : 0) + (r.blk ? 1 : 0) + (r.net ? 1 : 0);
++		if (kinds !== 1) throw new Error(`faults: rule ${i}: exactly one of syscall, blk, net`);
++		let match = 0;
++		const kind = r.syscall !== undefined ? FK.SYS : r.blk ? FK.BLK : FK.NET;
++		dv.setUint32(R.kind, kind, true);
++		// action
++		const acts: [number, number][] = [];
++		if (r.errno !== undefined) acts.push([FA.ERRNO, errnoOf(r.errno)]);
++		if (r.delayMs !== undefined) acts.push([FA.DELAY, Math.max(0, Math.round(r.delayMs))]);
++		if (r.short !== undefined && r.short !== false) acts.push([FA.SHORT, r.short === true ? 0 : Math.max(0, Math.floor(r.short))]);
++		if (r.drop) acts.push([FA.DROP, 0]);
++		if (r.corrupt !== undefined && r.corrupt !== false) {
++			if (!spec.allowCorrupt) throw new Error(`faults: rule ${i}: corrupt needs allowCorrupt: true`);
++			acts.push([FA.CORRUPT, r.corrupt === true ? -1 : Math.floor(r.corrupt)]);
++		}
++		if (r.clockJumpMs !== undefined) acts.push([FA.CLOCK, Math.round(r.clockJumpMs * 1e6)]);
++		if (r.oom) acts.push([FA.OOM, 0]);
++		if (acts.length !== 1) throw new Error(`faults: rule ${i}: exactly one action (errno, delayMs, short, drop, corrupt, clockJumpMs, oom)`);
++		const [action, arg] = acts[0]!;
++		if (kind === FK.BLK && action !== FA.ERRNO) throw new Error(`faults: rule ${i}: blk rules take errno only`);
++		if (kind === FK.NET && action !== FA.DROP) throw new Error(`faults: rule ${i}: net rules take drop only`);
++		dv.setUint32(R.action, action, true);
++		dv.setBigInt64(R.arg, BigInt(arg), true);
++		// match
++		if (kind === FK.SYS) {
++			const nums = new Set<number>();
++			let any = false;
++			for (const x of list(r.syscall)) {
++				if (x === "*") { any = true; continue; }
++				const names = typeof x === "string" && GROUPS[x] ? GROUPS[x]! : [x];
++				for (const n of names) {
++					const nr = typeof n === "number" ? n : SYSCALLS[n] ?? (/^\d+$/.test(n) ? Number(n) : NaN);
++					if (!Number.isInteger(nr) || nr < 0 || nr >= 512) throw new Error(`faults: rule ${i}: unknown syscall ${JSON.stringify(n)}`);
++					nums.add(nr);
++				}
++			}
++			if (!any) {
++				if (!nums.size) throw new Error(`faults: rule ${i}: no syscall`);
++				for (const nr of nums) dv.setBigUint64(R.sys + (nr >> 6) * 8, dv.getBigUint64(R.sys + (nr >> 6) * 8, true) | (1n << BigInt(nr & 63)), true);
++			}
++		} else if (kind === FK.BLK) {
++			const blk = r.blk!;
++			if (blk.dev !== undefined) { match |= FM.DEV; dv.setUint32(R.dev, blk.dev, true); }
++			let ops = 0;
++			for (const o of list(blk.op)) { const v = FB[o]; if (!v) throw new Error(`faults: rule ${i}: blk op ${o}`); ops |= v; }
++			dv.setUint8(R.ops, ops);
++			if (blk.sectors) {
++				match |= FM.SECTOR;
++				dv.setBigUint64(R.seclo, BigInt(blk.sectors[0]), true);
++				dv.setBigUint64(R.sechi, BigInt(blk.sectors[1]), true);
++			}
++		} else {
++			const net = r.net!;
++			let ops = 0;
++			for (const d of list(net.dir)) { const v = FN[d]; if (!v) throw new Error(`faults: rule ${i}: net dir ${d}`); ops |= v; }
++			dv.setUint8(R.ops, ops);
++			if (net.proto) dv.setUint8(R.proto, net.proto === "tcp" ? 6 : 17);
++			if (net.port !== undefined) { match |= FM.PORT; dv.setUint16(R.port, net.port, true); }
++		}
++		if (r.comm !== undefined) {
++			const prefix = r.comm.endsWith("*");
++			const c = enc.encode(prefix ? r.comm.slice(0, -1) : r.comm).subarray(0, 15);
++			b.set(c, R.comm);
++			match |= prefix ? FM.COMM_PREFIX : FM.COMM;
++		}
++		if (r.pid !== undefined) { match |= FM.PID; dv.setInt32(R.pid, r.pid, true); }
++		if (r.path !== undefined) {
++			const p = enc.encode(r.path);
++			if (p.length > PATH) throw new Error(`faults: rule ${i}: path longer than ${PATH} bytes`);
++			b.set(p, R.path);
++			dv.setUint32(R.pathlen, p.length, true);
++			match |= FM.PATH;
++		}
++		if (r.fd !== undefined) {
++			let k = 0;
++			for (const f of list(r.fd)) { const v = FD[f]; if (!v) throw new Error(`faults: rule ${i}: fd kind ${f}`); k |= v; }
++			dv.setUint32(R.fdkinds, k, true);
++			match |= FM.FD;
++		}
++		if (r.port !== undefined && kind === FK.SYS) { match |= FM.PORT; dv.setUint16(R.port, r.port, true); }
++		if (r.req !== undefined) { match |= FM.REQ; dv.setBigUint64(R.req, BigInt(r.req), true); }
++		dv.setUint32(R.match, match, true);
++		// trigger
++		const scope = r.per === "conn" ? 1 : r.per === "req" ? 2 : 0;
++		if (scope === 1 && kind !== FK.SYS) throw new Error(`faults: rule ${i}: per "conn" is for syscalls`);
++		dv.setUint32(R.scope, scope, true);
++		if (r.prob !== undefined) {
++			if (!(r.prob >= 0 && r.prob <= 1)) throw new Error(`faults: rule ${i}: prob in [0, 1]`);
++			// 0 in the struct means "no probability": a prob of 0 never fires (times stays at 0 fired, nth past any count).
++			if (r.prob === 0) dv.setBigUint64(R.nth, 0xffffffffffffffffn, true);
++			else dv.setUint32(R.prob, Math.min(0xffffffff, Math.round(r.prob * 2 ** 32)), true);
++		}
++		if (r.nth !== undefined) dv.setBigUint64(R.nth, BigInt(Math.max(1, Math.floor(r.nth))), true);
++		const times = r.times ?? (r.nth !== undefined && r.prob === undefined ? 1 : 0);
++		dv.setBigUint64(R.times, BigInt(Math.max(0, Math.floor(times))), true);
++		if (r.afterInsns !== undefined) dv.setBigUint64(R.after, BigInt(Math.max(0, Math.floor(r.afterInsns))), true);
++		const seed = BigInt.asUintN(64, BigInt(Math.floor(r.seed ?? spec.seed ?? 0)));
++		dv.setBigUint64(R.seed, seed, true);
++		out.push(b);
++	}
++	return { flags: spec.allowCorrupt ? 1 : 0, rules: out, names: spec.rules.map((r) => r.name) };
++}
++
++/** The kernel's struct kw_fault, if it has one. */
++function faultAddr(k: FaultKernel): number | undefined {
++	const g = k.exports?.kw_fault;
++	if (!(g instanceof WebAssembly.Global)) return undefined;
++	const addr = Number(g.value);
++	return new DataView(k.memory.buffer).getUint32(addr, true) === KW_FAULT_VERSION ? addr : undefined;
++}
++
++const DRAIN_MS = 20;
++
++export class FaultInjector {
++	k: FaultKernel | undefined;
++	addr = 0;
++	spec: FaultSpec;
++	names: (string | undefined)[] = [];
++	events: FaultEvent[] = [];
++	/** Most events kept (later ones are counted in `lost`). */
++	maxEvents: number;
++	lost = 0;
++	timer: ReturnType<typeof setInterval> | undefined;
++	ended = false;
++	/** Called with each event as it is drained. */
++	onEvent: ((e: FaultEvent) => void) | undefined;
++
++	constructor(opts: FaultOptions, maxEvents = 100_000) {
++		this.spec = faultSpec(opts);
++		compileFaults(this.spec); // throws on a bad spec before boot
++		this.maxEvents = maxEvents;
++	}
++
++	/** Before _start (or later): arm the kernel with the spec. False if this kernel has no kfault. */
++	attach(k: FaultKernel): boolean {
++		const addr = faultAddr(k);
++		if (addr === undefined) {
++			k.log("[host] faults: this kernel has no kfault (kw_fault); nothing is injected");
++			return false;
++		}
++		this.k = k;
++		this.addr = addr;
++		this.set(this.spec);
++		this.timer = setInterval(() => this.drain(), DRAIN_MS);
++		(this.timer as { unref?: () => void }).unref?.();
++		return true;
++	}
++
++	/** Replace the rules (counts start again). Runs while the kernel is suspended, so the change is atomic for it. */
++	set(opts: FaultOptions): void {
++		const k = this.k;
++		if (!k) return;
++		this.drain();
++		const spec = faultSpec(opts);
++		const c = compileFaults(spec);
++		const dv = new DataView(k.memory.buffer), u8 = new Uint8Array(k.memory.buffer);
++		const a = this.addr;
++		dv.setUint32(a + F_ARMED, 0, true);
++		u8.fill(0, a + F_RULES, a + F_RULES + RULE * MAX_RULES);
++		c.rules.forEach((r, i) => u8.set(r, a + F_RULES + i * RULE));
++		dv.setUint32(a + F_NRULES, c.rules.length, true);
++		dv.setUint32(a + F_FLAGS, c.flags, true);
++		dv.setUint32(a + F_GEN, (dv.getUint32(a + F_GEN, true) + 1) >>> 0, true);
++		dv.setUint32(a + F_ARMED, c.rules.length ? 1 : 0, true);
++		this.spec = spec;
++		this.names = c.names;
++	}
++
++	/** Disarm (the rules stay, with their counts). */
++	disarm(): void {
++		if (this.k) new DataView(this.k.memory.buffer).setUint32(this.addr + F_ARMED, 0, true);
++	}
++
++	stop(): void {
++		if (!this.k || this.ended) return;
++		this.drain();
++		this.ended = true;
++		clearInterval(this.timer);
++		this.timer = undefined;
++	}
++
++	stats(): FaultStats {
++		const k = this.k;
++		if (!k) return { armed: false, rules: 0, injected: 0, dropped: 0, perRule: [] };
++		const dv = new DataView(k.memory.buffer), a = this.addr;
++		const n = Math.min(MAX_RULES, dv.getUint32(a + F_NRULES, true));
++		const perRule = [];
++		for (let i = 0; i < n; i++) {
++			const r = a + F_RULES + i * RULE;
++			perRule.push({ name: this.names[i], hits: Number(dv.getBigUint64(r + R.hits, true)), fired: Number(dv.getBigUint64(r + R.fired, true)) });
++		}
++		return { armed: !!dv.getUint32(a + F_ARMED, true), rules: n, injected: dv.getUint32(a + F_INJECTED, true), dropped: dv.getUint32(a + F_DROPPED, true), perRule };
++	}
++
++	/** Take every record of the kernel's log. */
++	drain(): void {
++		const k = this.k;
++		if (!k || this.ended) return;
++		const buf = k.memory.buffer, dv = new DataView(buf);
++		const a = this.addr;
++		const ring = dv.getUint32(a + F_LOG, true);
++		if (!ring) return;
++		const size = dv.getUint32(a + F_LOGSIZE, true);
++		const head = dv.getUint32(a + F_HEAD, true);
++		let tail = dv.getUint32(a + F_TAIL, true);
++		while (tail !== head) {
++			const off = tail & (size - 1);
++			const p = ring + off;
++			const type = dv.getUint16(p, true);
++			const len = dv.getUint16(p + 2, true);
++			if (type === 0) { tail = (tail + (size - off)) >>> 0; continue; }
++			if (len < HDR || type !== KW_TEL_KFAULT) {
++				k.log(`[host] faults: bad record (type ${type}, len ${len}); log reset`);
++				tail = head;
++				break;
++			}
++			const e = decodeFault(dv, p, this.names);
++			if (this.events.length < this.maxEvents) this.events.push(e);
++			else this.lost++;
++			try { this.onEvent?.(e); } catch {}
++			tail = (tail + len) >>> 0;
++		}
++		dv.setUint32(a + F_TAIL, tail, true);
++	}
++}
++
++const dec = new TextDecoder();
++function cstr(u8: Uint8Array): string {
++	const z = u8.indexOf(0);
++	return dec.decode(z < 0 ? u8 : u8.subarray(0, z));
++}
++
++/** A KW_TEL_KFAULT record at p (header included), in kfault's log or kwtel's. */
++export function decodeFault(dv: DataView, p: number, names: (string | undefined)[] = []): FaultEvent {
++	const b = p + HDR;
++	const u8 = new Uint8Array(dv.buffer, dv.byteOffset);
++	const kindN = dv.getUint16(b + 92, true);
++	const nr = dv.getInt32(b + 84, true);
++	const rule = dv.getUint16(b + 88, true);
++	const pathlen = dv.getUint16(b + 94, true);
++	const action = dv.getUint16(b + 90, true);
++	const e: FaultEvent = {
++		t: Number(dv.getBigUint64(p + 8, true)) / 1e6,
++		icount: Number(dv.getBigUint64(b, true)),
++		taskInsns: Number(dv.getBigUint64(b + 8, true)),
++		tid: dv.getUint32(p + 4, true),
++		tgid: dv.getUint32(b + 80, true),
++		comm: cstr(u8.subarray(b + 96, b + 112)),
++		rule,
++		hit: Number(dv.getBigUint64(b + 16, true)),
++		kind: kindN === FK.SYS ? "syscall" : kindN === FK.BLK ? "blk" : "net",
++		action: FA_NAME[action] ?? String(action),
++		arg: Number(dv.getBigInt64(b + 56, true)),
++		args: [0, 1, 2, 3].map((i) => Number(dv.getBigInt64(b + 24 + i * 8, true))),
++		ret: Number(dv.getBigInt64(b + 64, true)),
++	};
++	if (names[rule]) e.name = names[rule];
++	if (kindN === FK.SYS) e.syscall = SYSNAME.get(nr) ?? String(nr);
++	if (pathlen) e.path = cstr(u8.subarray(b + 112, b + 112 + Math.min(64, pathlen)));
++	const req = Number(dv.getBigUint64(b + 72, true));
++	if (req) e.req = req;
++	if (e.kind === "syscall" && e.ret < 0 && e.ret >= -4095) {
++		const name = Object.entries(ERRNO).find(([, v]) => v === -e.ret)?.[0];
++		if (name) (e as FaultEvent & { retName?: string }).retName = `-${name}`;
++	}
++	return e;
++}
++
++/** One line per event, for logs and diffs. */
++export function formatFault(e: FaultEvent): string {
++	const what = e.kind === "syscall" ? `${e.syscall}(${e.args.slice(0, 3).map((x) => "0x" + x.toString(16)).join(", ")})` :
++		e.kind === "blk" ? `blk dev=${e.args[0]} sector=${e.args[1]} bytes=${e.args[2]} op=${e.args[3]}` :
++		`net dir=${e.args[0]} proto=${e.args[1]} ${e.args[2]}->${e.args[3]}`;
++	return `t=${e.t.toFixed(3)}ms icount=${e.icount} task_insns=${e.taskInsns} ${e.comm}[${e.tgid}/${e.tid}] rule=${e.rule}${e.name ? `(${e.name})` : ""} hit=${e.hit} ${what}${e.path ? ` path=${e.path}` : ""} -> ${e.action}(${e.arg}) ret=${e.ret}`;
++}
+--- /dev/null
++++ b/js/core/det.ts
+@@ -0,0 +1,134 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Ivar Vong
++// Deterministic execution (KernelConfig.deterministic): the guest's clocks,
++// entropy and host events as functions of what the guest did, so that one
++// boot with the same inputs replays instruction for instruction (fault
++// injection, faults.ts, relies on it to hit the same point every run).
++//
++// - Clocks: monotonic = icount * nsPerInsn + reads * readNs + warp, where
++//   icount is kwemu's count of user instructions (kw_cpu.icount) and reads
++//   counts the guest's clock reads (so a kernel loop that waits on the clock
++//   still sees it move). The realtime clock is epochMs plus that.
++// - Idle: when the guest waits with a timeout and nothing is pending, the
++//   clock jumps to the deadline (warp) instead of waiting; with no timeout
++//   it waits for an external event, as before.
++// - Host events: at each idle and yield the host first settles (quiesce):
++//   every block request in flight completes, the event loop takes a few
++//   turns, and the completions are handed over in the order they were
++//   submitted. The kernel only sees host events at those points, which are
++//   themselves at fixed points of the instruction stream.
++// - Host timers that the guest's progress depends on (detSleep, wasi.ts:
++//   tty.ts retries a connection after 100 ms) run on the guest's clock.
++// - Entropy (random_get): a seeded generator.
++// - kwemu's JIT is off (its compiles finish on the host's schedule).
++//
++// What it cannot make deterministic: input from outside (the network, a
++// person typing, a host that sends commands on its own clock) and SMP.
++
++export interface DeterministicOptions {
++	/** Seed of the guest's entropy (random_get). Default 1. */
++	seed?: number;
++	/** Guest ns per user instruction. Default 10 (a 100 MIPS clock). */
++	nsPerInsn?: number;
++	/** Guest ns added by each clock read. Default 1000. */
++	readNs?: number;
++	/** The realtime clock at boot (ms since the epoch). Default 2026-01-01T00:00:00Z. */
++	epochMs?: number;
++}
++
++export class DetClock {
++	nsPerInsn: number;
++	readNs: number;
++	epochNs: number;
++	warpNs = 0;
++	reads = 0;
++	/** Clock jumps at idle (warps) and their total (ns). */
++	warps = 0;
++	quiesces = 0;
++	/**
++	 * Host timers on the guest's clock (detSleep, wasi.ts: tty.ts retries a
++	 * connection after 100 ms): they fire when the guest's clock passes them,
++	 * at a quiesce, and an idle guest's clock jumps to the first of them.
++	 */
++	timers: { at: number; fire: () => void }[] = [];
++	#icount: () => number = () => 0;
++	#s: bigint;
++
++	constructor(o: DeterministicOptions = {}) {
++		this.nsPerInsn = o.nsPerInsn ?? 10;
++		this.readNs = o.readNs ?? 1000;
++		this.epochNs = (o.epochMs ?? Date.UTC(2026, 0, 1)) * 1e6;
++		this.#s = BigInt.asUintN(64, BigInt(Math.floor(o.seed ?? 1)) * 0x9e3779b97f4a7c15n + 1n);
++	}
++
++	/** Where kwemu's instruction count is (the kernel's wasm_kw_cpu pointer, then kw_cpu.icount). */
++	bind(icount: () => number): void {
++		this.#icount = icount;
++	}
++
++	/** The monotonic clock without counting a read (ns). */
++	peekNs(): number {
++		return this.#icount() * this.nsPerInsn + this.reads * this.readNs + this.warpNs;
++	}
++
++	/** A guest read of the monotonic clock (ns). */
++	readNsNow(): number {
++		this.reads++;
++		return this.peekNs();
++	}
++
++	/** Jump the clock forward to `ns` (an idle wait's deadline). */
++	warpTo(ns: number): void {
++		const now = this.peekNs();
++		if (ns > now) {
++			this.warpNs += ns - now;
++			this.warps++;
++		}
++	}
++
++	#next(): bigint {
++		// splitmix64
++		this.#s = BigInt.asUintN(64, this.#s + 0x9e3779b97f4a7c15n);
++		let z = this.#s;
++		z = BigInt.asUintN(64, (z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
++		z = BigInt.asUintN(64, (z ^ (z >> 27n)) * 0x94d049bb133111ebn);
++		return z ^ (z >> 31n);
++	}
++
++	/** A host timer `ms` from now on the guest's clock. */
++	sleep(ms: number): Promise<void> {
++		return new Promise<void>((r) => {
++			this.timers.push({ at: this.peekNs() + ms * 1e6, fire: r });
++			this.timers.sort((a, b) => a.at - b.at);
++		});
++	}
++
++	/** The first host timer's time, or Infinity. */
++	nextTimer(): number {
++		return this.timers.length ? this.timers[0]!.at : Infinity;
++	}
++
++	/** Fire the host timers that are due; true if any was. */
++	fireDue(): boolean {
++		const now = this.peekNs();
++		let any = false;
++		while (this.timers.length && this.timers[0]!.at <= now) {
++			this.timers.shift()!.fire();
++			any = true;
++		}
++		return any;
++	}
++
++	/** `n` bytes of the seeded entropy. */
++	random(n: number): Uint8Array {
++		const out = new Uint8Array(n);
++		const dv = new DataView(out.buffer);
++		let i = 0;
++		for (; i + 8 <= n; i += 8) dv.setBigUint64(i, this.#next(), true);
++		if (i < n) {
++			const last = this.#next();
++			for (let j = 0; i < n; i++, j++) out[i] = Number((last >> BigInt(8 * j)) & 0xffn);
++		}
++		return out;
++	}
++}
+--- a/js/core/kernel.ts
++++ b/js/core/kernel.ts
+@@ -39,6 +39,8 @@
+ import { InputHost, type InputState } from "./input.ts";
+ import { Profiler, profileOff, type ProfileOptions, type SamplerHandle, type SamplerInit } from "./profile.ts";
+ import { Telemetry, type TelemetryOptions } from "./telemetry.ts";
++import { FaultInjector, type FaultOptions } from "./faults.ts";
++import { DetClock, type DeterministicOptions } from "./det.ts";
+ import { JIT_MIRROR_WORDS, JitHost, jitBufFromMirror, jitStatsFromMirror, sumJitStats, type JitStats, type KwemuStats } from "./jit.ts";
+ import { SoundHost, type SoundOption } from "./sound.ts";
+ import { ShmDevice } from "./shm.ts";
+@@ -46,7 +48,7 @@
+ import { VirtioHost } from "./virtio.ts";
+ import { VirtioGpu, type GpuBackend } from "./virtio-gpu.ts";
+ import { VsockDevice } from "./vsock.ts";
+-import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, guestPeekMs, stackDropped } from "./wasi.ts";
++import { STACK_DROPPED, WasiHost, dropStack, guestNowMs, guestPeekMs, stackDropped, vclock } from "./wasi.ts";
+ import { errorText } from "./output.ts";
+ 
+ const IRQ_CONSOLE = 1;
+@@ -239,6 +241,14 @@
+ 	profile?: ProfileOptions;
+ 	/** Forced telemetry (telemetry.ts): armed at boot; not for a restored snapshot. */
+ 	telemetry?: TelemetryOptions;
++	/** Fault injection (faults.ts): armed before _start, or after a restore (the snapshot's rules are replaced). */
++	faults?: FaultOptions;
++	/**
++	 * Deterministic execution (det.ts): guest clocks from the instruction
++	 * count, seeded entropy, host events at settled points, no JIT. UP only;
++	 * one such kernel per process (the clock is the process's vclock).
++	 */
++	deterministic?: boolean | DeterministicOptions;
+ 	/** Start the time sampler's thread (Platform.spawnSampler). */
+ 	spawnSampler?: (init: SamplerInit) => SamplerHandle;
+ }
+@@ -419,6 +429,33 @@
+ 	profiler: Profiler | null = null;
+ 	/** Forced telemetry (KernelConfig.telemetry), once attached. */
+ 	telemetry: Telemetry | null = null;
++	/** Fault injection (KernelConfig.faults, or setFaults()), once attached. */
++	faults: FaultInjector | null = null;
++	/** Deterministic execution (KernelConfig.deterministic). */
++	det: DetClock | null = null;
++
++	/**
++	 * Deterministic execution: let the host settle before the guest goes on
++	 * (at its idles and yields): every block request in flight completes, the
++	 * event loop takes a few more turns, and the completions are handed over
++	 * in submission order. Resolves at once without det.
++	 */
++	async quiesce(): Promise<void> {
++		const d = this.det;
++		if (!d) return;
++		d.quiesces++;
++		const turn = () => new Promise<void>((r) => (typeof setImmediate === "function" && !(globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent?.includes("Cloudflare") ? setImmediate(r) : setTimeout(r, this.block.inflight ? 1 : 0)));
++		d.fireDue();
++		// Promise chains first (the host's reactions to what the guest sent), then event loop turns until no block
++		// request is in flight, then one more turn for what their completions start.
++		for (let i = 0; i < 16; i++) await Promise.resolve();
++		for (let i = 0, settled = 0; i < 100000 && settled < 1; i++) {
++			await turn();
++			settled = this.block.inflight ? 0 : settled + 1;
++		}
++		for (let i = 0; i < 16; i++) await Promise.resolve();
++		this.block.sortDone();
++	}
+ 	/** wasm_tel_clock calls (telemetry: a drain every 2048). */
+ 	telClockCalls = 0;
+ 
+@@ -441,6 +478,7 @@
+ 			this.conRing?.close();
+ 			this.profiler?.stop();
+ 			this.telemetry?.stop();
++			this.faults?.stop();
+ 			this.result = res;
+ 			// A snapshot asked for that never reached its consistent point.
+ 			const w = this.snapshotWaiter;
+@@ -464,7 +502,18 @@
+ 		// Memory and its type are read at call time: boot() may retry with
+ 		// the other memory type. Another CPU's host has a JitHost of its own
+ 		// (cpu.ts), which mirrors its counters (jitMirrors).
+-		this.jit = new JitHost({ enabled: opts.jit, memory: () => this.memory, memory64: () => this.memory64, log: this.log });
++		if (opts.deterministic) {
++			const d = new DetClock(opts.deterministic === true ? {} : opts.deterministic);
++			this.det = d;
++			vclock.det = d;
++			d.bind(() => {
++				const g = this.exports?.wasm_kw_cpu;
++				if (!(g instanceof WebAssembly.Global) || this.disposed) return 0;
++				const dv = this.dv(), p = dv.getUint32(Number(g.value), true);
++				return p ? Number(dv.getBigUint64(p + 32, true)) : 0;
++			});
++		}
++		this.jit = new JitHost({ enabled: opts.deterministic ? false : opts.jit, memory: () => this.memory, memory64: () => this.memory64, log: this.log });
+ 		this.netRx = [];
+ 		this.display = new DisplayHost({ enabled: opts.display, memory: () => this.memory, onChange: opts.onDisplay, log: this.log });
+ 		this.evdev = new InputHost({ enabled: !!opts.display, memory: () => this.memory, raise: () => this.raiseIrq(IRQ_INPUT), onChange: opts.onInput });
+@@ -516,6 +565,12 @@
+ 			const dv = this.dv();
+ 			dv.setUint32(this.irqAddr, dv.getUint32(this.irqAddr, true) | bits, true);
+ 		}
++	}
++
++	/** wasm_host_irqs has a bit set (UP). */
++	irqPending(): boolean {
++		if (this.irqAddr === undefined) return false;
++		return this.dv().getUint32(this.irqAddr, true) !== 0;
+ 	}
+ 
+ 	/** Clear `bits` in wasm_host_irqs, as setIrqBits() sets them. */
+@@ -807,6 +862,7 @@
+ 		if (!this.result) this.stop({ reason: "disposed", ...res });
+ 		if (this.disposed) return;
+ 		this.disposed = true;
++		if (this.det && vclock.det === this.det) vclock.det = null;
+ 		// An idle wait in progress sees the exit and parks itself (parkWith), unwound below.
+ 		this.wake();
+ 		for (const reject of this.#parked) reject(STACK_DROPPED);
+@@ -1147,6 +1203,8 @@
+ 			// guest that rarely yields), and the ring then drops records.
+ 			wasm_tel_clock: (): bigint => {
+ 				if ((++k.telClockCalls & 2047) === 0) k.telemetry?.drain();
++				// kfault's log too (each injection reads this clock): its ring is small.
++				if ((k.telClockCalls & 63) === 0) k.faults?.drain();
+ 				return BigInt(Math.round((guestPeekMs() + k.wasi.monoOffset) * 1e6));
+ 			},
+ 			// SMP (CONFIG_SMP kernels import these).
+@@ -1367,6 +1425,11 @@
+ 		if (this.opts.telemetry && !restore) {
+ 			const t = new Telemetry(this.opts.telemetry);
+ 			if (t.attach(this)) this.telemetry = t;
++		}
++		// After a snapshot's memory too: its kw_fault (rules and counts) is replaced.
++		if (this.opts.faults) {
++			const f = new FaultInjector(this.opts.faults);
++			if (f.attach(this)) this.faults = f;
+ 		}
+ 		const entry = restore ? "kw_resume" : "_start";
+ 		const start = WebAssembly.promising(ex[entry] as () => unknown);
+--- a/js/core/instance.ts
++++ b/js/core/instance.ts
+@@ -13,6 +13,7 @@
+ import type { JitStats, KwemuStats } from "./jit.ts";
+ import type { ProfileOptions, ProfileReport, SamplerHandle, SamplerInit } from "./profile.ts";
+ import type { TelemetryOptions, TelemetryStats } from "./telemetry.ts";
++import { FaultInjector, type FaultEvent, type FaultOptions, type FaultStats } from "./faults.ts";
+ import type { SoundHost, SoundOption, SoundState, SoundStats } from "./sound.ts";
+ import { VsockHost, type Vsock, type VsockStats } from "./vsock.ts";
+ import { inlineShm, type Shm, type ShmClient, type ShmStats } from "./shm.ts";
+@@ -289,6 +290,10 @@
+ 	profile?: boolean | ProfileOptions;
+ 	/** Forced telemetry (telemetry.ts; read it with telemetry()): armed at boot. Default: off. */
+ 	telemetry?: TelemetryOptions;
++	/** Fault injection (faults.ts; read it with faults(), change it with setFaults()): armed at boot. Default: none. */
++	faults?: FaultOptions;
++	/** Deterministic execution (det.ts): clocks from the instruction count, seeded entropy, settled host events, no JIT. */
++	deterministic?: boolean | import("./det.ts").DeterministicOptions;
+ 	/**
+ 	 * @internal Worker mode with the shared transport: the console ring the
+ 	 * owner reads (KernelConfig.consoleRing; console-ring.ts).
+@@ -906,6 +911,27 @@
+ 	/** With the profile option: the samples so far (profile.ts), else undefined. */
+ 	profile(): Promise<ProfileReport | undefined> {
+ 		return Promise.resolve(this.kernel.profiler?.report());
++	}
++
++	/** Injected faults so far (faults.ts) and the rules' counts; undefined if none were ever set. */
++	faults(): { events: FaultEvent[]; stats: FaultStats; lost: number } | undefined {
++		const f = this.kernel.faults;
++		if (!f) return undefined;
++		f.drain();
++		return { events: f.events.slice(), stats: f.stats(), lost: f.lost };
++	}
++
++	/** Replace the fault rules of the running kernel (an empty list disarms). False if it has no kfault. */
++	setFaults(opts: FaultOptions): boolean {
++		const k = this.kernel;
++		if (!k.faults) {
++			const f = new FaultInjector(opts);
++			if (!f.attach(k as unknown as import("./faults.ts").FaultKernel)) return false;
++			k.faults = f;
++			return true;
++		}
++		k.faults.set(opts);
++		return true;
+ 	}
+ 
+ 	/** With the telemetry option: the drained log and its stats (telemetry.ts), else undefined. */
+@@ -1092,6 +1118,8 @@
+ 		flushOutput: opts.flushOutput,
+ 		profile: opts.profile === true ? {} : opts.profile || undefined,
+ 		telemetry: opts.telemetry,
++		faults: opts.faults,
++		deterministic: opts.deterministic,
+ 		spawnSampler: platform.spawnSampler,
+ 		restore: opts.restore,
+ 		display: opts.display ?? (opts.gpu ? true : undefined),
+--- a/js/core/wasi.ts
++++ b/js/core/wasi.ts
+@@ -23,6 +23,7 @@
+ // the suspending imports park it for good instead of letting it run on.
+ 
+ import type { Kernel } from "./kernel.ts";
++import type { DetClock } from "./det.ts";
+ 
+ export const ERRNO = {
+ 	SUCCESS: 0,
+@@ -106,6 +107,8 @@
+  */
+ export const vclock = {
+ 	minStepMs: 0,
++	/** Deterministic execution (det.ts): the clocks and entropy come from it. One kernel per process. */
++	det: null as DetClock | null,
+ 	/** Last value given to the guest (ms, before monoOffset). */
+ 	last: 0,
+ 	reads: 0,
+@@ -140,9 +143,19 @@
+ 	},
+ };
+ 
++/**
++ * A host-side wait that the guest's progress depends on (a retry delay):
++ * on the guest's clock with deterministic execution (det.ts), else setTimeout.
++ */
++export function detSleep(ms: number): Promise<void> {
++	const d = vclock.det;
++	return d ? d.sleep(ms) : new Promise<void>((r) => setTimeout(r, ms));
++}
++
+ /** performance.now() for the guest's monotonic clock, through vclock (ms, before monoOffset). */
+ export function guestNowMs(): number {
+ 	const v = vclock;
++	if (v.det) return v.det.readNsNow() / 1e6;
+ 	const real = performance.now();
+ 	v.reads++;
+ 	if (starve.onReads && v.reads % starve.readsEvery === 0) starve.onReads(v.reads, real);
+@@ -163,6 +176,7 @@
+  */
+ export function guestPeekMs(): number {
+ 	const v = vclock;
++	if (v.det) return v.det.peekNs() / 1e6;
+ 	const real = performance.now();
+ 	return v.minStepMs > 0 ? Math.max(v.last, real) : real;
+ }
+@@ -172,6 +186,8 @@
+ }
+ 
+ function realtimeNs(): bigint {
++	const d = vclock.det;
++	if (d) return BigInt(Math.round(d.epochNs + d.readNsNow()));
+ 	return BigInt(Date.now()) * 1000000n;
+ }
+ 
+@@ -541,6 +557,10 @@
+ 			},
+ 			random_get(buf: number, len: number): number {
+ 				const u8 = w.u8();
++				if (vclock.det) {
++					u8.set(vclock.det.random(len), buf);
++					return ERRNO.SUCCESS;
++				}
+ 				// Through a copy: getRandomValues refuses a shared memory's view in browsers.
+ 				for (let off = 0; off < len; off += 65536) {
+ 					const n = Math.min(len - off, 65536);
+@@ -660,6 +680,37 @@
+ 				let wait = Infinity;
+ 				for (const s of subs)
+ 					if (s.tag === EVENTTYPE_CLOCK) wait = Math.min(wait, Number(s.deadline! - w.clockNs(s.clock!)) / 1e6);
++				// Deterministic (det.ts): settle the host, then jump to the deadline rather than wait.
++				const det = vclock.det;
++				if (det) return (async () => {
++					for (;;) {
++						await k.quiesce();
++						if (k.result) return k.park();
++						const ev = w.ready(subs);
++						// A host event (an interrupt) or a ready subscription: back to the guest at this time.
++						if (ev.length || k.irqPending()) {
++							w.writeEvents(out, nevents, ev);
++							return ERRNO.SUCCESS;
++						}
++						// Jump to the guest's deadline or the first host timer (detSleep), whichever is first.
++						const dl = wait === Infinity ? Infinity : det.peekNs() + Math.max(0, wait) * 1e6;
++						const ht = det.nextTimer();
++						if (ht < dl) {
++							det.warpTo(ht);
++							det.fireDue();
++							continue;
++						}
++						if (dl !== Infinity) {
++							det.warpTo(dl);
++							w.writeEvents(out, nevents, w.ready(subs));
++							return ERRNO.SUCCESS;
++						}
++						// Nothing until the host acts: wait for it, time standing still.
++						vclock.enterIdle();
++						await new Promise<void>((r) => { k.idleWake = () => { k.idleWake = null; r(); }; });
++						vclock.leaveIdle();
++					}
++				})();
+ 				return new Promise<number>((resolve, reject) => {
+ 					let timer: ReturnType<typeof setTimeout> | null = null;
+ 					let settled = false;
+@@ -687,6 +738,7 @@
+ 			sched_yield: new WebAssembly.Suspending(() => {
+ 				if (k.result) return k.park();
+ 				k.stats.yields++;
++				if (vclock.det) return k.quiesce().then(() => (k.result ? k.park() : ERRNO.SUCCESS));
+ 				starve.note(yieldGate.pending ? "yieldGated" : "yield");
+ 				return yieldToEventLoop().then(() => (k.result ? k.park() : ERRNO.SUCCESS));
+ 			}),
+--- a/js/core/block.ts
++++ b/js/core/block.ts
+@@ -266,6 +266,7 @@
+ 
+ 		this.stats.async++;
+ 		this.inflight++;
++		this.seqOf.set(p, ++this.seq);
+ 		r.then(() => 0, (e) => {
+ 			this.k.log(`[host] block: wd${String.fromCharCode(97 + dev)} op ${op} @${off}+${bytes}: ${e?.message ?? e}`);
+ 			return -EIO;
+@@ -277,6 +278,19 @@
+ 			this.raise();
+ 		});
+ 		return 1;
++	}
++
++	/** Submission order of the async requests in flight or done (deterministic execution: sortDone). */
++	seqOf = new Map<number, number>();
++	seq = 0;
++
++	/** Deterministic execution (Kernel.quiesce): hand the completions over in submission order. */
++	sortDone(): void {
++		if (this.done.length > 1) this.done.sort((a, b) => (this.seqOf.get(Number(a)) ?? 0) - (this.seqOf.get(Number(b)) ?? 0));
++		if (this.seqOf.size > 4096) {
++			const keep = new Set(this.done.map(Number));
++			for (const p of this.seqOf.keys()) if (!keep.has(p) && this.inflight === 0) this.seqOf.delete(p);
++		}
+ 	}
+ 
+ 	raise(): void {
+--- a/js/core/tty.ts
++++ b/js/core/tty.ts
+@@ -68,6 +68,7 @@
+ // connect() that returns a pair of web streams.
+ 
+ import type { Vsock, VsockConnection } from "./vsock.ts";
++import { detSleep } from "./wasi.ts";
+ 
+ /** The guest server's vsock port (guest/src/kwtty.c KWTTY_PORT). Privileged, so no unprivileged guest program can take it. */
+ export const TTY_PORT = 1022;
+@@ -933,7 +934,7 @@
+ 			if (code === "ECONNREFUSED") {
+ 				// The guest server is not listening yet (still booting, or respawning).
+ 				const wait = Math.min(RETRY_MS, deadline - performance.now());
+-				if (wait > 0) await guard(new Promise((r) => setTimeout(r, wait)), Infinity, timedOut, signal);
++				if (wait > 0) await guard(detSleep(wait), Infinity, timedOut, signal);
+ 				continue;
+ 			}
+ 			if (code === "ETIMEDOUT") throw timedOut();
+--- a/cf-worker/src/index.ts
++++ b/cf-worker/src/index.ts
+@@ -19,6 +19,8 @@
+ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+ import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
+ import type { TelDecoder } from "../../js/core/kwtel-report.ts";
++import { compileFaults, faultSpec, type FaultOptions } from "../../js/core/faults.ts";
++import type { DeterministicOptions } from "../../js/core/det.ts";
+ 
+ const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.2.0-261127-3b71fa5";
+ const MEMORY_MIB = 96;
+@@ -383,7 +385,7 @@
+ 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
+ 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
+ 	 */
+-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
++	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string }; budgetMiB?: number; faults?: FaultOptions; deterministic?: boolean | DeterministicOptions } = {}): Promise<Record<string, unknown>> {
+ 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
+ 		const job = this.#jobs.running();
+ 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
+@@ -402,7 +404,7 @@
+ 		const outMax = Math.max(2000, Math.min(Number(opts.outMax) || 2000, 960000));
+ 		const env = opts.env && typeof opts.env === "object" ? Object.fromEntries(Object.entries(opts.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string" && v.length <= 4096).slice(0, 64)) : undefined;
+ 		const r0 = this.#acct.rows;
+-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
++		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, { faults: opts.faults, deterministic: opts.deterministic }); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+ 	}
+ 
+ 	/** LOCAL kprof only: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
+@@ -432,7 +434,7 @@
+ 		return out;
+ 	}
+ 
+-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0): Promise<Record<string, unknown>> {
++	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string }, budgetMiB = 0, kf: { faults?: FaultOptions; deterministic?: boolean | DeterministicOptions } = {}): Promise<Record<string, unknown>> {
+ 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
+ 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
+ 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
+@@ -482,10 +484,14 @@
+ 				disks: [data],
+ 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
+ 				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
++				// Fault injection (js/core/faults.ts) and deterministic execution (js/core/det.ts), from the /run/ body.
++				...(kf.faults ? { faults: kf.faults } : {}),
++				...(kf.deterministic ? { deterministic: kf.deterministic } : {}),
+ 				onOutput: (b) => { con += dec.decode(b, { stream: true }); if (con.length > 8192) con = con.slice(-4096); },
+ 				log: (m) => { if (logs.length < 40) logs.push(m.startsWith("[host] block") ? `${m.slice(0, 200)} isolate=${JSON.stringify(isolateInfo())}` : m.slice(0, 200)); },
+ 			}) as KernelInstance;
+ 			vmRef = vm;
++			this.#runVm = vm;
+ 			trackFree(vm);
+ 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
+ 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
+@@ -514,6 +520,12 @@
+ 			}
+ 			if (reset) throw new Error(`storage reset: ${reset}`);
+ 			if (tel) out.telemetry = await this.#storeTelemetry(vm, tel.key ?? `run-${Date.now()}`);
++			{
++				const f = vm.faults();
++				if (f) out.faults = { stats: f.stats, lost: f.lost, events: f.events.slice(0, 5000), eventsTotal: f.events.length };
++				const d = (vm as unknown as { kernel: { det: { warps: number; quiesces: number; reads: number } | null } }).kernel.det;
++				if (d) out.deterministic = { warps: d.warps, quiesces: d.quiesces, clockReads: d.reads };
++			}
+ 			// The host-side sync() alone lost a file written just before it (seen locally): flush in the guest first.
+ 			await within(vm.exec("/bin/sync"), 60000);
+ 			if (reset) throw new Error(`storage reset: ${reset}`);
+@@ -545,6 +557,7 @@
+ 			if (e instanceof IsolateBusy) { out.isolateBusy = true; out.isolate = isolateInfo(); }
+ 		} finally {
+ 			unpulse?.();
++			this.#runVm = undefined;
+ 			vmRef?.dispose({ reason: "run finished" });
+ 			release(admitted);
+ 		}
+@@ -677,8 +690,30 @@
+ 		}
+ 	}
+ 
++	/** The kernel of the /run/ in progress (for /vm/<id>/faults). */
++	#runVm: KernelInstance | undefined;
++
+ 	async fetch(req: Request): Promise<Response> {
+ 		const url = new URL(req.url);
++		// /vm/<id>/faults (the Worker checked the token): the fault injection of this object's running kernel (the /run/
++		// in progress, else its web kernel, else its terminal). GET: injected faults and counts; POST {rules} or [rules]:
++		// replace the rules live; DELETE: disarm.
++		if (/^\/vm\/[A-Za-z0-9_-]{1,64}\/faults$/.test(url.pathname)) {
++			const vm = this.#runVm ?? (this.#web ? await this.#web : this.#vm ? await this.#vm : undefined);
++			if (!vm) return new Response("no kernel is running on this vm\n", { status: 404 });
++			if (req.method === "POST" || req.method === "DELETE") {
++				let spec: FaultOptions = [];
++				if (req.method === "POST") {
++					try { spec = await req.json(); compileFaults(faultSpec(spec)); } catch (e) { return new Response(`bad fault spec: ${(e as Error).message}\n`, { status: 400 }); }
++				}
++				if (!vm.setFaults(spec)) return new Response("this kernel has no kfault\n", { status: 409 });
++			} else if (req.method !== "GET") return new Response("GET, POST or DELETE\n", { status: 405 });
++			const f = vm.faults();
++			const since = Number(url.searchParams.get("since")) || 0;
++			const kk = (vm as unknown as { kernel: { det: { warps: number; quiesces: number; reads: number; timers: unknown[]; peekNs(): number } | null; block: { inflight: number; done: unknown[] }; idleWake: unknown; irqPending(): boolean } }).kernel;
++			const host = { det: kk.det && { warps: kk.det.warps, quiesces: kk.det.quiesces, clockReads: kk.det.reads, timers: kk.det.timers.length, guestMs: kk.det.peekNs() / 1e6 }, blockInflight: kk.block.inflight, blockDone: kk.block.done.length, idleWaiting: !!kk.idleWake, irqPending: kk.irqPending() };
++			return Response.json(f ? { stats: f.stats, lost: f.lost, host, eventsTotal: f.events.length, events: f.events.slice(since, since + 5000) } : { stats: null, host });
++		}
+ 		// /vm/<id>/prof.svg|prof.folded|prof.json[?sec=N&comm=a,b&pid=N]: the guest's flame graph (kprof.ts), of this
+ 		// (run-<id>) object's web kernel, else its terminal's (the Worker checked the token).
+ 		const pm = /^\/vm\/[A-Za-z0-9_-]{1,64}\/prof\.(svg|folded|json)$/.exec(url.pathname);
+@@ -809,8 +844,11 @@
+ 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+ 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string } };
++			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string }; faults?: FaultOptions; deterministic?: boolean | DeterministicOptions };
+ 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
++			// faults (js/core/faults.ts): rules armed at boot; deterministic (js/core/det.ts): replayable execution.
++			if (job.faults !== undefined) { try { compileFaults(faultSpec(job.faults)); } catch (e) { return new Response(`faults: ${(e as Error).message}\n`, { status: 400 }); } }
++			if (job.deterministic !== undefined && typeof job.deterministic !== "boolean" && (typeof job.deterministic !== "object" || job.deterministic === null)) return new Response("deterministic: boolean or {seed, nsPerInsn, readNs, epochMs}\n", { status: 400 });
+ 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
+ 			const call = async (): Promise<Record<string, unknown>> => {
+ 				let replays = 0;
+@@ -818,7 +856,7 @@
+ 				for (let attempt = 0; ; attempt++) {
+ 					const t = Date.now();
+ 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
+-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}) })) as Record<string, unknown>;
++					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined } } : {}), ...(job.faults !== undefined ? { faults: job.faults } : {}), ...(job.deterministic ? { deterministic: job.deterministic } : {}) })) as Record<string, unknown>;
+ 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
+ 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
+ 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
+@@ -844,18 +882,23 @@
+ 			return new Response(readable, { headers: { "content-type": "application/json" } });
+ 		}
+ 		// LOCAL kprof/wp harness only (the KPROF_LOCAL var is "1": dev-local config, never deployed): /disk/<vm> info, /disk/<vm>/import/<name>, /disk/<vm>/wipe; GET /kprof/<name> (a stored telemetry log).
+-		const dm = /^\/disk\/([A-Za-z0-9_-]{1,64})(?:\/(import|wipe)(?:\/([A-Za-z0-9_.-]{1,64}))?)?$/.exec(url.pathname);
+-		const km = /^\/kprof\/([A-Za-z0-9_.-]{1,160})$/.exec(url.pathname);
++		const dm = /^\/disk\/([A-Za-z0-9_-]{1,64})(?:\/(import|wipe|export)(?:\/([A-Za-z0-9_.-]{1,64}))?)?$/.exec(url.pathname);
++		const km = /^\/kprof\/((?:golden\/[A-Za-z0-9_.\/-]{1,200})|[A-Za-z0-9_.-]{1,160})$/.exec(url.pathname);
+ 		if ((dm || km) && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1") {
+ 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
++			// LOCAL kfault harness: PUT /kprof/golden/<key> copies a golden's objects in from another local state.
++			if (km && req.method === "PUT") {
++				await (env as unknown as { GOLDEN: R2Bucket }).GOLDEN.put(km[1]!, await req.arrayBuffer());
++				return Response.json({ put: km[1] });
++			}
+ 			if (km) {
+ 				const o = await (env as unknown as { GOLDEN: R2Bucket }).GOLDEN.get(`kprof/${km[1]}`);
+ 				const ct = km[1]!.endsWith(".svg") ? "image/svg+xml" : km[1]!.endsWith(".gz") ? "application/gzip" : "text/plain; charset=utf-8";
+ 				return o ? new Response(o.body, { headers: { "content-type": ct } }) : new Response("no such log\n", { status: 404 });
+ 			}
+-			const stub = ns.get(ns.idFromName(`run-${dm![1]}`)) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object> };
+-			const r = !dm![2] ? await stub.diskInfo() : dm![2] === "wipe" ? await stub.diskWipe() : await stub.diskImport(dm![3]!);
++			const stub = ns.get(ns.idFromName(`run-${dm![1]}`)) as unknown as { diskInfo(): Promise<object>; diskImport(n: string): Promise<object>; diskWipe(): Promise<object>; diskExport(n: string, replace?: boolean): Promise<object> };
++			const r = !dm![2] ? await stub.diskInfo() : dm![2] === "wipe" ? await stub.diskWipe() : dm![2] === "export" ? await stub.diskExport(dm![3]!, true) : await stub.diskImport(dm![3]!);
+ 			return Response.json(r);
+ 		}
+ 		// /job/<vm>[/<id>]: long jobs with save-and-resume across invocations (job.ts). Behind RUN_TOKEN.
+@@ -904,6 +947,18 @@
+ 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) return new Response("unauthorized\n", { status: 401 });
+ 			return ns.get(ns.idFromName(`run-${hm[1]}`)).fetch(req);
+ 		}
++		// /vm/<id>/faults: fault injection on the run-<id> object's running kernel (the /run/ in progress, else its web
++		// kernel), else <id>'s terminal (VM.fetch). Authorization: Bearer <RUN_TOKEN> only.
++		const fm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/faults$/.exec(url.pathname);
++		if (fm) {
++			if (!env.RUN_TOKEN || fm[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
++			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
++			const body = req.method === "POST" ? await req.text() : undefined;
++			const fwd = () => new Request(req.url, { method: req.method, headers: { "content-type": "application/json" }, body });
++			const r = await ns.get(ns.idFromName(`run-${fm[1]}`)).fetch(fwd());
++			if (r.status !== 404) return r;
++			return ns.get(ns.idFromName(fm[1]!)).fetch(fwd());
++		}
+ 		// /vm/<id>/prof.svg|prof.folded|prof.json: the guest's flame graph (kprof.ts) on the run-<id> object (its web
+ 		// kernel; else <id>'s terminal). Authorization: Bearer <RUN_TOKEN>, or the read-only view key HMAC(RUN_TOKEN,
+ 		// "prof:<id>") given once as ?v=, answered with a redirect that sets it as an HttpOnly cookie (ukp) for this

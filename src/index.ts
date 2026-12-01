@@ -6,31 +6,68 @@
 import { DurableObject } from "cloudflare:workers";
 import kernelModule from "./unkernel.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
+import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../unkernel/js/core/snapshot.ts";
+import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redis-bootstrap.ts";
 import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../unkernel/js/core/block.ts";
 import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
-import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows } from "./store.ts";
+import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, socketsBackend } from "./net.ts";
 import { vclock } from "../unkernel/js/core/wasi.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
-import { exportGolden, importGolden, goldenManifest, goldenVersion } from "./golden.ts";
+import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
+import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
+import { baseImage, type ImageHooks } from "./base-image.ts";
 
-const RELEASE = "https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce";
 const MEMORY_MIB = 96;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
 const EXEC_MAX = 1 << 20;
-/** Most 4 KiB blocks of the data disk in JS memory (dirty or held by the save in flight) before a write waits for a flush (4 MiB). */
-const DIRTY_MAX = 1024;
+/** PUT /run/<vm>/file: largest body, bytes (a static guest git is ~3.7 MB). */
+const UPLOAD_MAX = 32 << 20;
+/**
+ * Most bytes of data-disk data in JS memory (CowDisk's blocks, dirty or held by the save in flight, plus
+ * the chunk or segment buffers that save is writing) before a write waits for a flush. Sized against the
+ * isolate: guest RAM (96-128 MiB of wasm memory) + this + readahead (<= 4 MiB) + the store's row cache
+ * (4 MiB) + the isolate's golden chunk cache (12 MiB) stay well under the ~240 MiB an isolate reached in
+ * the headroom agent's probes (notebook).
+ */
+// The value is store.ts DISK_DEFAULTS.dirtyBytes; per VM and job: DiskConfig.dirtyBytes.
+/** DIRTY_MAX (hillclimb, in 4 KiB blocks, 64-16384) overrides DiskConfig.dirtyBytes; null when unset. */
+function dirtyMaxBytes(env: unknown): number | null {
+	const n = Number((env as { DIRTY_MAX?: unknown } | undefined)?.DIRTY_MAX);
+	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) * 4096 : null;
+}
+/** CowDisk readahead knobs (unkernel/js/core/block.ts statics). Defaults: RA_MIN 8, RA_MAX 128, AHEAD_MAX 1024. */
+function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadMax: number } {
+	const e = env as { COW_RA_MIN?: unknown; COW_RA_MAX?: unknown; COW_AHEAD_MAX?: unknown };
+	const clamp = (v: unknown, lo: number, hi: number, d: number) => {
+		const n = Number(v);
+		return Number.isFinite(n) && n >= lo && n <= hi ? Math.floor(n) : d;
+	};
+	const raMin = clamp(e.COW_RA_MIN, 0, 512, 8);
+	const raMax = clamp(e.COW_RA_MAX, 0, 2048, 128);
+	const aheadMax = clamp(e.COW_AHEAD_MAX, 0, 8192, 1024);
+	const C = CowDisk as unknown as { RA_MIN: number; RA_MAX: number; AHEAD_MAX: number };
+	C.RA_MIN = raMin;
+	C.RA_MAX = Math.max(raMin, raMax);
+	C.AHEAD_MAX = aheadMax;
+	return { raMin, raMax: C.RA_MAX, aheadMax };
+}
 /** How long a VM keeps running with no terminal attached (or no HTTP request, /vm/<id>/http/) before it is stopped. */
 const IDLE_MS = 5 * 60 * 1000;
+/** Alarm period while a web kernel is up: flush the data disk and keep the DO isolate scheduled (miniflare otherwise evicts around ~3 min and the in-memory kernel vanishes with no stop hook). */
+const KEEP_MS = 20_000;
+const REDIS_SNAP_ROW = 1 << 20;
+const REDIS_SNAP_ROWS_PER_TX = 8;
+const DATA_DISK_NAME = "do-sqlite:kwdata";
 /** Inbound HTTP (/vm/<id>/http/): most request body bytes, most response body bytes, and wall time per request. */
 const HTTP_BODY_MAX = 32 << 20, HTTP_RESP_MAX = 64 << 20, HTTP_TIMEOUT_MS = 120_000;
 /** Hop-by-hop headers (RFC 9110 7.6.1), never passed through; plus ours, never forwarded to the guest. */
@@ -54,9 +91,6 @@ export function trackFree(vm: KernelInstance): void {
  */
 export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded/;
 const RUN_REPLAYS = 3;
-
-/** alpine.erofs for jobs, once per isolate. */
-let erofs: Promise<{ bytes: Uint8Array; identity: string }> | undefined;
 
 // workerd's clocks stand still while JavaScript runs and move only at some I/O, so the
 // guest's monotonic clock (performance.now() in js/core/wasi.ts) hardly moved: a guest that
@@ -102,64 +136,144 @@ class BytesBase implements DiskBase {
  * from each statement's cursor.rowsWritten. `acct.rows` is this instance's total; each RPC reports
  * its own share, and the CI sums them per job, reset and seed.
  */
-function countRows(sql: SqlStorage, acct: { rows: number; statements: number }): void {
+function countRows(sql: SqlStorage, acct: { rows: number; statements: number; reads?: number }): void {
 	const exec = sql.exec.bind(sql);
+	let last: SqlStorageCursor<Record<string, SqlStorageValue>> | undefined;
 	(sql as { exec: typeof sql.exec }).exec = ((query: string, ...bindings: unknown[]) => {
 		const c = exec(query, ...bindings);
 		// A write statement has run by the time exec() returns; a SELECT writes nothing.
 		acct.rows += c.rowsWritten;
 		acct.statements++;
+		// Rows read are billed too ($0.001 per million). A cursor's rowsRead grows as it is consumed, so
+		// the previous statement's count is taken at the next exec (by then it has been read).
+		if (last) acct.reads = (acct.reads ?? 0) + last.rowsRead;
+		last = c;
 		return c;
 	}) as typeof sql.exec;
+}
+
+
+type HopMark = { loc: string; n: number; t: number; seq: number };
+
+function hopMark(arr: HopMark[], loc: string, n: number): void {
+	arr.push({ loc, n, t: performance.now(), seq: arr.length });
+	if (arr.length > 4096) arr.splice(0, arr.length - 4096);
+}
+
+function hopTap(stream: ReadableStream<Uint8Array>, arr: HopMark[], loc: string): ReadableStream<Uint8Array> {
+	return stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+		transform(c, ctl) { hopMark(arr, loc, c.byteLength); ctl.enqueue(c); },
+	}));
+}
+
+function hopSink(dest: WritableStream<Uint8Array>, arr: HopMark[], loc: string): WritableStream<Uint8Array> {
+	const w = dest.getWriter();
+	return new WritableStream<Uint8Array>({
+		write(c) { hopMark(arr, loc, c.byteLength); return w.write(c); },
+		close() { return w.close(); },
+		abort(r) { return w.abort(r); },
+	});
+}
+
+function hopPct(xs: number[], p: number): number | null {
+	if (!xs.length) return null;
+	const s = [...xs].sort((a, b) => a - b);
+	const k = (p / 100) * (s.length - 1);
+	const lo = Math.floor(k), hi = Math.min(lo + 1, s.length - 1), f = k - lo;
+	return Math.round((s[lo]! * (1 - f) + s[hi]! * f) * 1000) / 1000;
 }
 
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
 	/** Rows written by this instance (countRows). */
-	#acct = { rows: 0, statements: 0 };
+	#acct: { rows: number; statements: number; reads?: number } = { rows: 0, statements: 0, reads: 0 };
 	constructor(ctx: DurableObjectState, env: unknown) {
 		super(ctx, env as never);
 		countRows(ctx.storage.sql, this.#acct);
 	}
 
 	/** The persistent data disk (ext4 "kwdata"): its blocks live in this object's SQLite storage. */
-	async #dataDisk(log: (m: string) => void, { journal = false, onMismatch = "clear", onSaveError }: { journal?: boolean; onMismatch?: "clear" | "refuse"; onSaveError?: (e: unknown) => void } = {}): Promise<CowDisk> {
+	async #dataDisk(log: (m: string) => void, { journal = false, onMismatch = "clear", onSaveError, cfg = this.#cfg() }: { journal?: boolean; onMismatch?: "clear" | "refuse"; onSaveError?: (e: unknown) => void; cfg?: DiskConfig } = {}): Promise<CowDisk> {
 		const gz = bundledBoot(kernelModule as WebAssembly.Module).datadisk;
 		if (!gz) throw new Error("the kernel bundle has no data disk template");
 		const tpl = decodeKwsparse(await gunzipIfNeeded(gz));
 		const base = new ZeroBase(tpl.size);
 		base.identity = `kwdata:${tpl.size}`;
-		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal });
+		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB });
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
 		// CowDisk keeps written blocks in JS memory until a save to SQLite has committed, and a
 		// guest that writes a lot without flushing (its clock, and so ext4's commit timer, stands
 		// still while it computes; swap-out never flushes) grew that without bound. A write that
-		// finds DIRTY_MAX blocks in memory (dirty, or held by the save in flight) first waits for
-		// flushes until fewer are, so the disk's share of the isolate stays near DIRTY_MAX x 4 KiB
-		// (plus the requests already accepted). Flushing only after the write let swap-out reach
+		// finds `cap` bytes held (dirty blocks, or chunk/segment buffers of the save in flight) first
+		// waits for flushes until less is, so the disk's share of the isolate stays near `cap`
+		// (DiskConfig.dirtyBytes, or DIRTY_MAX x 4 KiB; plus the requests already accepted). Flushing only after the write let swap-out reach
 		// 10,634 blocks (41.5 MiB) with DIRTY_MAX 4096.
+		const cap = dirtyMaxBytes(this.env) ?? cfg.dirtyBytes;
+		const ra = applyCowReadahead(this.env);
 		const write = disk.write.bind(disk);
+		const held = () => disk.mem.size * 4096 + store.inflightBytes;
+		const peak = () => {
+			const h = held(), all = h + disk.ahead.size * 4096 + store.memBytes - store.inflightBytes + goldenCacheBytes().bytes;
+			if (h > this.#diskStats.maxDirtyBytes) this.#diskStats.maxDirtyBytes = h;
+			if (all > this.#diskStats.maxHostBytes) this.#diskStats.maxHostBytes = all;
+		};
 		disk.write = (off, views) => {
-			if (disk.mem.size < DIRTY_MAX) {
+			if (held() < cap) {
 				const r = write(off, views);
 				if (disk.mem.size > this.#diskStats.maxDirty) this.#diskStats.maxDirty = disk.mem.size;
+				peak();
 				return r;
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (disk.mem.size >= DIRTY_MAX) await disk.flush();
+				while (held() >= cap) { peak(); await disk.flush(); }
 				await write(off, views);
+				peak();
 			})();
 		};
+		const flush = disk.flush.bind(disk);
+		disk.flush = () => {
+			this.#diskStats.flushes++;
+			const t = Date.now();
+			const r = flush();
+			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
+			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
+			done();
+			return r;
+		};
 		this.#diskStore = store;
+		this.#diskStats.dirtyBytes = cap;
+		this.#diskStats.saveBytes = cfg.saveBytes;
+		this.#diskStats.cowRa = ra;
+		this.#cowDisk = disk;
 		return disk;
 	}
 
 	#diskStore: SqlStore | undefined;
-	#diskStats = { forcedFlushes: 0, maxDirty: 0 };
+	#cowDisk: CowDisk | undefined;
+	#diskStats = { forcedFlushes: 0, maxDirty: 0, maxDirtyBytes: 0, maxHostBytes: 0, dirtyBytes: 4 << 20, saveBytes: 2 << 20, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 }, flushes: 0, lastFlushMs: 0, flushMsTotal: 0 };
+
+	/** The layout of a disk this object creates: DISK_LAYOUT (c64, c128, c256, c1024, log, log4), else DEFAULT_LAYOUT. */
+	#layout(): Layout { return parseLayout((this.env as { DISK_LAYOUT?: string }).DISK_LAYOUT) ?? DEFAULT_LAYOUT; }
+	/** The disk config: store.ts defaults, then this Worker's DISK_CONFIG (JSON) and DISK_LAYOUT, then the request's. */
+	#cfg(over?: unknown): DiskConfig {
+		let base: Partial<DiskConfig> = {};
+		try { base = JSON.parse((this.env as { DISK_CONFIG?: string }).DISK_CONFIG ?? "{}"); } catch { /* ignore a bad var */ }
+		return diskConfig(over, { swapMiB: swapMiB(undefined, this.env), ...base, layout: (base.layout ?? this.#layout()) as Layout });
+	}
+	/** The config the last data disk was opened with. */
+	/**
+	 * Where lazy shards read golden chunks, read only: GOLDEN_RPC (the CI Worker's GoldenReader entrypoint,
+	 * which holds the R2 binding; GOLDEN_READ=r2 forces the direct path) or this Worker's GOLDEN bucket.
+	 */
+	#goldenSource(): GoldenSource | null {
+		const env = this.env as { GOLDEN_RPC?: Parameters<typeof rpcGoldenSource>[0]; GOLDEN?: R2Bucket; GOLDEN_READ?: string };
+		if (env.GOLDEN_RPC && env.GOLDEN_READ !== "r2") return rpcGoldenSource(env.GOLDEN_RPC);
+		return env.GOLDEN ? r2GoldenSource(env.GOLDEN) : null;
+	}
 
 	#vm: Promise<KernelInstance> | undefined;
 	#sockets = new Set<WebSocket>();
@@ -188,11 +302,10 @@ export class VM extends DurableObject {
 		this.#bootedAt = Date.now();
 		let disk: BaseDisk | undefined;
 		if (distro !== "none") {
-			const url = `${RELEASE}/${distro}.erofs`;
-			this.#say(`[worker] fetching ${url}\r\n`);
-			const r = await fetch(url);
-			if (!r.ok) throw new Error(`GET ${url} -> ${r.status}`);
-			disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), `${url}#${r.headers.get("etag") ?? ""}`));
+			this.#say(`[worker] fetching alpine.erofs\r\n`);
+			const img = await baseImage(this.env, "alpine.erofs", (m) => this.#say(`[worker] ${m}\r\n`));
+			this.#say(`[worker] alpine.erofs from ${img.stats.source} (${img.stats.ms} ms, sha256 verified)\r\n`);
+			disk = new BaseDisk(new BytesBase(img.bytes, "alpine.erofs"));
 		}
 		// Isolate memory (isolate.ts): idle web kernels here may be stopped, or this guest gets less RAM (swap covers it).
 		const adm = await admit("term", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env) });
@@ -235,20 +348,17 @@ export class VM extends DurableObject {
 		ctx: this.ctx,
 		platform,
 		distro: async () => {
-			erofs ??= (async () => {
-				const r = await fetch(`${RELEASE}/alpine.erofs`);
-				if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
-				// A stable identity: a restore checks the base disk against the snapshot's.
-				return { bytes: new Uint8Array(await r.arrayBuffer()), identity: `alpine.erofs#${r.headers.get("etag") ?? ""}` };
-			})();
-			const e = await erofs.catch((err) => { erofs = undefined; throw err; });
+			// A stable identity (base-image.ts PinnedImage.identity): a restore checks the base disk against the snapshot's.
+			const e = await baseImage(this.env, "alpine.erofs", (m) => console.log(m));
 			return new BaseDisk(new BytesBase(e.bytes, e.identity));
 		},
-		dataDisk: (log, opts) => this.#dataDisk(log, opts),
+		dataDisk: (log, opts) => this.#dataDisk(log, { ...opts, cfg: this.#cfg(opts.disk) }),
+		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
+		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => trackFree(vm),
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -261,12 +371,15 @@ export class VM extends DurableObject {
 			if (!ns) return;
 			await (ns.get(ns.idFromName(to.run)) as unknown as { jobDone(idx: number, status: Record<string, unknown>): Promise<void> }).jobDone(to.idx, status);
 		},
+		storeTelemetry: (vm, key) => this.#storeTelemetry(vm, key),
 	});
 
 	async jobStart(vm: string, spec: JobSpec): Promise<{ status: number; body: Record<string, unknown> }> {
 		if (this.#web && !(await this.#webStop("a job needs the disk"))) return { status: 409, body: { error: "busy", running: "the web kernel is serving a request" } };
 		if (!this.#running && !this.#jobs.running()) await this.#settleRun();
-		return this.#jobs.start(vm, { ...spec, swap: swapMiB(spec.swap, this.env) });
+		// Job request telemetry arms kprof on each hop (GOLDEN stores kwtel/folded). GET /kprof stays KPROF_LOCAL-only.
+		const tel = spec.telemetry && typeof spec.telemetry === "object" ? { telemetry: spec.telemetry } : {};
+		return this.#jobs.start(vm, { ...spec, swap: swapMiB(typeof spec.disk?.swapMiB === "number" ? spec.disk.swapMiB : spec.swap, this.env), ...tel });
 	}
 	/** Drain (ci.ts, before a deploy): the running job checkpoints and waits, or goes on (job.ts drain). */
 	async jobDrain(on: boolean): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.drain(on); }
@@ -292,70 +405,133 @@ export class VM extends DurableObject {
 	async jobCancel(id: string): Promise<{ status: number; body: Record<string, unknown> }> { return this.#jobs.cancel(id); }
 
 	/** CI golden disks (golden.ts, ci.ts): copy this object's data disk to R2, or replace it with one from R2. */
-	async diskExport(name: string, replace = false): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name, replace)); }
-	async diskImport(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => importGolden(this.ctx.storage, b, name)); }
+	async diskExport(name: string, replace = false): Promise<Record<string, unknown>> { return this.#golden((b) => exportGolden(this.ctx.storage, b, name, replace, this.#goldenSource())); }
+	/** The old import (4 KiB rows) is gone: a shard reads its golden lazily (diskPrepare). */
+	async diskImport(name: string): Promise<Record<string, unknown>> { return this.diskPrepare(name); }
+	/** Make golden `name`'s chunk layout for `layout` (golden.ts rechunkGolden; once per export and size). */
+	async goldenRechunk(name: string, layout: string): Promise<Record<string, unknown>> {
+		const l = parseLayout(layout);
+		if (!l) return { failed: `layout ${layout}?` };
+		return this.#golden(async (b) => { const r = await rechunkGolden(b, name, layoutKib(l)); return { ...r, chunks: r.chunks.length }; });
+	}
+	/** Golden `name`'s logical digest from its c<i> objects (the reference for the reset proof). */
+	async goldenDigest(name: string): Promise<Record<string, unknown>> { return this.#golden((b) => goldenDigest(b, name)); }
 	/**
 	 * Make this object's data disk golden `name` (a CI shard before a job): if the disk is already
 	 * pooled on that golden, roll it back with the pool journal (store.ts resetPool: rows written
 	 * ~ the blocks earlier jobs dirtied); else import it from R2 (~64k rows), unless `noImport`, which
 	 * answers {needImport: true} instead (the CI limits how many imports run at once).
 	 */
-	async diskPrepare(name: string, noImport = false): Promise<Record<string, unknown>> {
-		const r0 = this.#acct.rows;
-		const pool = poolOf(this.ctx.storage.sql);
+	async diskPrepare(name: string, noImport = false, opts: { layout?: string; disk?: Partial<DiskConfig> } = {}): Promise<Record<string, unknown>> {
+		void noImport; // a lazy shard copies nothing: there is no import to hold back
+		const r0 = this.#acct.rows, t0 = Date.now();
+		const cfg = this.#cfg({ ...(opts.disk ?? {}), ...(opts.layout ? { layout: opts.layout } : {}) });
+		const layout = cfg.layout, kib = goldenKibFor(cfg);
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		const m = bucket ? await goldenManifest(bucket, name).catch(() => undefined) : undefined;
 		if (!m) return { failed: `no golden ${name}` };
 		const want = goldenVersion(m);
-		const identity = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'identity'").toArray()[0]?.v as string | undefined;
-		if (pool?.golden === want && identity === m.identity) {
-			if (this.#running || this.#jobs.running() || this.#vm || this.#web) return { failed: "busy: a run, job, terminal or web kernel is using this vm" };
-			this.#running = true;
-			this.#runningUntil = Date.now() + 600000;
-			try {
-				const dirty = poolRows(this.ctx.storage.sql);
+		if (this.#running || this.#jobs.running() || this.#vm || this.#web) return { failed: "busy: a run, job, terminal or web kernel is using this vm" };
+		this.#running = true;
+		this.#runningUntil = Date.now() + 600000;
+		try {
+			const sql = this.ctx.storage.sql;
+			const pool = poolOf(sql);
+			const identity = sql.exec("SELECT v FROM meta WHERE k = 'identity'").toArray()[0]?.v as string | undefined;
+			const fmt = sql.exec("SELECT v FROM meta WHERE k = 'fmt'").toArray()[0]?.v as string | undefined;
+			const segs = sql.exec("SELECT v FROM meta WHERE k = 'seg_blocks'").toArray()[0]?.v as string | undefined;
+			const sameLayout = pool?.lazy && pool.lazy.kib === kib && (fmt === "log") === isLog(layout) && (!isLog(layout) || segs === String(segBlocks(layout)));
+			const eager = sql.exec("SELECT v FROM meta WHERE k = 'eager'").toArray().length > 0;
+			if (pool?.golden === want && identity === m.identity && sameLayout && eager === !cfg.overlay) {
+				const dirty = poolRows(sql);
 				const r = await resetPool(this.ctx.storage);
-				return { reused: true, golden: want, dirtyBlocks: dirty, resetBlocks: r.blocks, resetMs: r.ms, rowsWritten: this.#acct.rows - r0 };
-			} catch (e) { return { failed: String((e as Error).message ?? e) }; } finally { this.#running = false; }
-		}
-		if (noImport) return { needImport: true, pooledOn: pool?.golden ?? null };
-		const r = await this.diskImport(name);
-		return { ...r, reused: false, rowsWritten: this.#acct.rows - r0 };
+				const copy = cfg.overlay ? null : await this.#copyGolden(cfg);
+				return { reused: true, lazy: cfg.overlay, layout, golden: want, dirtyRows: dirty, resetRows: r.chunks, resetMs: r.ms, copy, config: cfg, rowsWritten: this.#acct.rows - r0 };
+			}
+			// The golden's chunk layout for this size: made once per export (the first shard to need it).
+			const rc = await rechunkGolden(bucket!, name, kib);
+			const st = await startLazy(this.ctx.storage, { version: want, name, prefix: goldenPrefix(m), kib, identity: m.identity, gen: m.gen }, layout);
+			if (cfg.overlay) sql.exec("DELETE FROM meta WHERE k = 'eager'"); else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('eager', '1')");
+			const copy = cfg.overlay ? null : await this.#copyGolden(cfg);
+			return { reused: false, lazy: cfg.overlay, copy, config: cfg, layout, golden: want, rechunked: rc.made, rechunkMs: rc.ms, goldenChunks: rc.chunks.length, droppedLegacyRowsWritten: st.dropped, deletedChunkRows: st.chunks, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0 };
+		} catch (e) { return { failed: String((e as Error).message ?? e) }; } finally { this.#running = false; }
 	}
-	/** SHA-256 over the data disk's rows (block number and content, in block order): proves a reset gives back the golden disk. */
+	/**
+	 * Overlay off: copy every golden chunk into this object's own rows (the old import, in the new layout):
+	 * a baseline for the sweeps. Written as flushes of 4096 blocks, outside any journal.
+	 */
+	async #copyGolden(cfg: DiskConfig): Promise<Record<string, unknown>> {
+		const t0 = Date.now(), r0 = this.#acct.rows;
+		const store = new SqlStore(this.ctx.storage, () => new Map(), { journal: false, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes });
+		const identity = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'identity'").one().v as string;
+		const keys = await store.keys(identity);
+		let blocks = 0;
+		for (let i = 0; i < keys.length; i += 4096) {
+			const part = keys.slice(i, i + 4096), m = await store.getBlocks(part);
+			const puts = part.map((b) => [b, m.get(b)!] as [number, Uint8Array]).filter(([, d]) => d.length);
+			blocks += puts.length;
+			await store.save(puts, []);
+		}
+		return { blocks, rows: this.#acct.rows - r0, ms: Date.now() - t0 };
+	}
+
+	/**
+	 * The logical digest of the data disk (store.ts DiskHasher: every non-zero 4 KiB block in order, through
+	 * every layer), so a reset shard, a fresh shard and the golden's own export (goldenDigest) compare.
+	 */
 	async diskDigest(): Promise<Record<string, unknown>> {
 		const sql = this.ctx.storage.sql, t0 = Date.now();
 		const meta = Object.fromEntries(sql.exec("SELECT k, v FROM meta").toArray().map((r) => [r.k, r.v]));
-		// Chunked hash: SHA-256 of the concatenated SHA-256s of 1024-row groups (Workers' crypto has no streaming digest).
-		const parts: Uint8Array[] = [];
-		let last = -1, rows = 0;
-		for (;;) {
-			const rs = sql.exec("SELECT n, d FROM blk WHERE n > ? ORDER BY n LIMIT 1024", last).toArray();
-			if (!rs.length) break;
-			let size = 0;
-			for (const r of rs) size += 8 + (r.d as ArrayBuffer).byteLength;
-			const buf = new Uint8Array(size), dv = new DataView(buf.buffer);
-			let o = 0;
-			for (const r of rs) { const d = new Uint8Array(r.d as ArrayBuffer); dv.setUint32(o, r.n as number, true); dv.setUint32(o + 4, d.length, true); buf.set(d, o + 8); o += 8 + d.length; }
-			parts.push(new Uint8Array(await crypto.subtle.digest("SHA-256", buf)));
-			rows += rs.length; last = rs[rs.length - 1]!.n as number;
-		}
-		const all = new Uint8Array(parts.length * 32);
-		parts.forEach((p, i) => all.set(p, i * 32));
-		const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", all))].map((b) => b.toString(16).padStart(2, "0")).join("");
-		return { rows, sha256: hex, gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, poolRows: poolRows(sql), ms: Date.now() - t0 };
+		const h = new DiskHasher();
+		for await (const part of diskBlocks(this.ctx.storage, this.#goldenSource())) for (const [n, d] of part) await h.add(n, d);
+		return { blocks: h.blocks, sha256: await h.hex(), gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, fmt: meta.fmt ?? null, chunkKiB: meta.chunk_kib ?? null,
+			poolRows: poolRows(sql), chunkRows: sql.exec("SELECT count(*) AS c FROM chk").one().c, segRows: sql.exec("SELECT count(*) AS c FROM seg").one().c, legacyRows: sql.exec("SELECT count(*) AS c FROM blk").one().c, ms: Date.now() - t0 };
 	}
 	/** Rows written by this instance so far, and the pool journal's size. */
 	async acct(): Promise<Record<string, unknown>> {
 		const pool = poolOf(this.ctx.storage.sql) ?? null, rows = poolRows(this.ctx.storage.sql);
-		return { ...this.#acct, pool, poolRows: rows };
+		return { ...this.#acct, pool, poolRows: rows, golden: { ...goldenStats, cache: goldenCacheBytes() } };
 	}
+	/**
+	 * Read amplification of a 4 KiB read from a big row: for rows of 64 KiB .. 4 MiB, the time of `n` random
+	 * substr(d, off, 4096) reads against `n` whole-row reads (and their rows-read counts). In a scratch table,
+	 * dropped after (DROP TABLE: no per-row writes). Diagnostics for the log layout's segment size.
+	 */
+	async storeBench(n = 2000): Promise<Record<string, unknown>> {
+		const sql = this.ctx.storage.sql, out: Record<string, unknown>[] = [];
+		sql.exec("DROP TABLE IF EXISTS bench");
+		sql.exec("CREATE TABLE bench (s INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+		const sizes = [64 << 10, 256 << 10, 1 << 20, 2 << 20, 4 << 20], rows = 16;
+		let x = 12345;
+		const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; return (x >>>= 0); };
+		for (const size of sizes) {
+			sql.exec("DELETE FROM bench");
+			const buf = new Uint8Array(size);
+			for (let i = 0; i < size; i += 4) new DataView(buf.buffer).setUint32(i, rnd());
+			for (let r = 0; r < rows; r++) sql.exec("INSERT INTO bench (s, d) VALUES (?, ?)", r, buf);
+			await this.ctx.storage.sync();
+			let t = performance.now(), rr = 0, bytes = 0;
+			for (let i = 0; i < n; i++) { const c = sql.exec("SELECT substr(d, ?, 4096) AS x FROM bench WHERE s = ?", (rnd() % (size / 4096)) * 4096 + 1, rnd() % rows); bytes += (c.one().x as ArrayBuffer).byteLength; rr += c.rowsRead; }
+			const subMs = performance.now() - t;
+			t = performance.now();
+			const m = Math.max(20, Math.floor(n / Math.max(1, size >> 18)));
+			for (let i = 0; i < m; i++) { const c = sql.exec("SELECT d FROM bench WHERE s = ?", rnd() % rows); bytes += (c.one().d as ArrayBuffer).byteLength; }
+			const fullMs = performance.now() - t;
+			// The same through JS: read the row, slice 4 KiB (what a whole-chunk read costs a 4 KiB guest read).
+			out.push({ rowKiB: size >> 10, substrUsPerRead: +((subMs * 1000) / n).toFixed(1), fullRowUsPerRead: +((fullMs * 1000) / m).toFixed(1), substrRowsRead: rr / n, bytes });
+		}
+		sql.exec("DROP TABLE bench");
+		await this.ctx.storage.sync();
+		return { n, results: out, note: "performance.now() moves only at I/O in production workerd; read locally, or compare the ratios" };
+	}
+
 	/** CI platform GC (src/platform/gc.ts): this object's storage size and disk identity, without booting anything. */
 	async diskInfo(): Promise<Record<string, unknown>> {
 		const sql = this.ctx.storage.sql;
 		const has = (t: string) => sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t).toArray().length > 0;
 		const meta = has("meta") ? Object.fromEntries(sql.exec("SELECT k, v FROM meta WHERE k IN ('identity', 'gen', 'golden')").toArray().map((r) => [r.k as string, r.v as string])) : {};
-		return { databaseSize: sql.databaseSize, blocks: has("blk") ? sql.exec("SELECT count(*) AS c FROM blk").one().c : 0, ...meta, running: this.#running || !!this.#jobs.running() || !!this.#vm || !!this.#web };
+		const count = (t: string) => has(t) ? sql.exec(`SELECT count(*) AS c FROM ${t}`).one().c : 0;
+		return { databaseSize: sql.databaseSize, blocks: count("blk"), chunkRows: count("chk"), segRows: count("seg"), ...meta, running: this.#running || !!this.#jobs.running() || !!this.#vm || !!this.#web };
 	}
 	/** CI platform GC: delete everything this object stores. Refused while a run, job or terminal uses it. */
 	async diskWipe(): Promise<Record<string, unknown>> {
@@ -378,6 +554,8 @@ export class VM extends DurableObject {
 
 	/** A /run/ is in progress in this instance (a caller that went away does not stop it). */
 	#running = false;
+	/** Test only (E2E_HOOKS=1, opts.baseImage): base-image.ts ImageHooks for this run. */
+	#imageHooks: ImageHooks = {};
 	#runningUntil = 0;
 
 	/**
@@ -385,7 +563,7 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
-	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number } = {}): Promise<Record<string, unknown>> {
+	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
 		if (job) return { failed: `busy: job ${job.id} is running on this vm (GET /job/<vm>/${job.id})` };
@@ -404,10 +582,17 @@ export class VM extends DurableObject {
 		const outMax = Math.max(2000, Math.min(Number(opts.outMax) || 2000, 960000));
 		const env = opts.env && typeof opts.env === "object" ? Object.fromEntries(Object.entries(opts.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string" && v.length <= 4096).slice(0, 64)) : undefined;
 		const r0 = this.#acct.rows;
-		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, swapMiB(opts.swap, this.env), Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0); r.rowsWritten = this.#acct.rows - r0; return r; } finally { this.#running = false; }
+		// A request's disk config (DiskConfig): its memoryMiB wins over the argument, its swapMiB over `swap`, and its
+		// zswap knobs run before the commands (the swapfile itself is swap.ts's, on before the first command).
+		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...(opts.disk ?? {}) });
+		if (opts.disk) { memoryMiB = cfg.memoryMiB; if (cmds.length) cmds = [guestPrelude(cfg) + cmds[0], ...cmds.slice(1)]; }
+		const q0 = this.#acct.reads ?? 0;
+		const ob = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? opts.baseImage : undefined;
+		this.#imageHooks = { ...(typeof ob?.upstream === "string" ? { upstream: ob.upstream } : {}), ...(ob?.dropMemory === true ? { dropMemory: true } : {}) };
+		try { const r = await this.#selftest(cmds, memoryMiB, this.#runningUntil, probeMiB, outMax, env, cfg.swapMiB, Number(opts.failSaveAt) || 0, opts.telemetry, (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Number(opts.budgetMiB) || 0 : 0, cfg, opts.input); r.rowsWritten = this.#acct.rows - r0; r.rowsRead = (this.#acct.reads ?? 0) - q0; r.config = cfg; return r; } finally { this.#running = false; this.#imageHooks = {}; }
 	}
 
-	/** LOCAL kprof only: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
+	/** Job (and local) kprof: the telemetry log so far, gzipped into GOLDEN at kprof/<key>.kwtel.gz. */
 	async #storeTelemetry(vm: KernelInstance, key: string): Promise<Record<string, unknown>> {
 		const t = (vm as unknown as { telemetry?: () => { log: Uint8Array[]; stats: Record<string, unknown> } | undefined }).telemetry?.();
 		if (!t) return { error: "no telemetry (kernel without kwtel?)" };
@@ -434,7 +619,7 @@ export class VM extends DurableObject {
 		return out;
 	}
 
-	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string; otel?: boolean }, budgetMiB = 0): Promise<Record<string, unknown>> {
+	async #selftest(cmds: string[], memoryMiB: number, deadline: number, probeMiB: number, outMax = 2000, env?: Record<string, string>, swap = 0, failSaveAt = 0, tel?: { period?: number; key?: string; otel?: boolean }, budgetMiB = 0, cfg: DiskConfig = this.#cfg(), input?: Uint8Array): Promise<Record<string, unknown>> {
 		// Many runs per isolate: each kernel is disposed at the end (Kernel.dispose), which unwinds
 		// its stacks and lets go of its memory. (A stopped kernel used to stay parked with its guest
 		// RAM for the life of the isolate, so a used isolate was recycled by exhausting its memory on
@@ -451,19 +636,20 @@ export class VM extends DurableObject {
 		let unpulse: (() => void) | undefined;
 		let admitted: symbol | undefined;
 		try {
-			const r = await fetch(`${RELEASE}/alpine.erofs`);
-			const disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), "selftest"));
+			const img = await baseImage(this.env, "alpine.erofs", (m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#imageHooks);
+			out.baseImage = img.stats;
+			const disk = new BaseDisk(new BytesBase(img.bytes, "selftest"));
 			out.rolledBackBlocks = await this.#settleRun();
 			{
 				const sql = this.ctx.storage.sql, g = storedGen(sql);
-				sql.exec("DELETE FROM blk_undo");
+				clearJournal(sql);
 				sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('runbase', ?)", g === undefined ? "none" : String(g));
 				await this.ctx.storage.sync();
 			}
 			// A save that fails with the platform's reset stops the kernel at once (no EIO for the guest to act on);
 			// the reply says storageReset and the Worker replays the run, which rolls the disk back first (#settleRun).
 			let reset: string | undefined;
-			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true, onSaveError: (e) => {
+			const data = await this.#dataDisk((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, { journal: true, cfg, onSaveError: (e) => {
 				const msg = String((e as Error)?.message ?? e);
 				if (reset || !STORAGE_RESET.test(msg)) return;
 				reset = msg;
@@ -473,9 +659,10 @@ export class VM extends DurableObject {
 				vmRef?.dispose({ reason: "storage reset" });
 			} });
 			if (failSaveAt > 0 && this.#diskStore) this.#diskStore.failAt = failSaveAt;
-			// Isolate memory (isolate.ts): stop idle web kernels here, else shrink this guest (min 64 MiB), else refuse (503).
+			// LOCAL kotel only (KOTEL=1 and telemetry.otel): per-request trace summaries for the reply.
 			const traceLog = new TraceLog(5, (tgid) => kotelOf()?.comm.get(tgid) ?? "?");
 			const kotelOf = (): Kotel | undefined => (vmRef as unknown as { kernel?: { telemetry?: { kotel?: Kotel } | null } } | undefined)?.kernel?.telemetry?.kotel;
+			// Isolate memory (isolate.ts): stop idle web kernels here, else shrink this guest (min 64 MiB), else refuse (503).
 			const adm = await admit("run", this.ctx.id.toString().slice(0, 8), memoryMiB, { canShrink: true, budget: budgetMiB || isolateBudget(this.env) });
 			admitted = adm.token;
 			out.isolate = adm.isolate;
@@ -492,6 +679,7 @@ export class VM extends DurableObject {
 			}) as KernelInstance;
 			vmRef = vm;
 			trackFree(vm);
+			out.nativeFn = serveNativeFn(vm, this.env);
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -504,7 +692,10 @@ export class VM extends DurableObject {
 				// A guest that waits on nothing (a socket that never answers) uses no CPU, so no limit
 				// ends it: give up on the command after timeoutSec of wall time.
 				const left = deadline - Date.now();
-				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}) }), left) : undefined;
+				// `input` (the upload route) is the first command's stdin.
+				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats };
+				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
+				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, NATIVEFN_PEAKS.has(k) ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;
@@ -535,7 +726,7 @@ export class VM extends DurableObject {
 			await within(vm.exec("/bin/sync"), 60000);
 			if (reset) throw new Error(`storage reset: ${reset}`);
 			out.synced = await vm.sync();
-			out.disk = { ...data.stats, memBytes: data.memBytes, store: this.#diskStore?.stats, ...this.#diskStats };
+			out.disk = { ...data.stats, memBytes: data.memBytes, layout: this.#diskStore?.layout, store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), prefetch: this.#diskStore?.prefetch, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats };
 			// The commands ran but their disk writes are not all durable (a save failed, or the sync
 			// timed out): the run is NOT done. Its reply used to say done with synced:false, and a
 			// caller that did not look lost the writes silently (the golden scripts had to check).
@@ -546,10 +737,13 @@ export class VM extends DurableObject {
 			}
 			// Every write is durable: this run's result stands, drop its journal.
 			this.ctx.storage.transactionSync(() => {
-				this.ctx.storage.sql.exec("DELETE FROM blk_undo");
+				clearJournal(this.ctx.storage.sql);
 				this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'runbase'");
 			});
 			await this.ctx.storage.sync();
+			// The log's overwritten blocks: given back between runs (never while a journal is open).
+			this.#diskStore?.saveHot();
+			out.compact = cfg.compactMiB ? await compactLog(this.ctx.storage, { minDeadBytes: cfg.compactMiB << 20 }) : null;
 			// Headroom probe (job.probeMiB): with the guest still resident, allocate and touch that much more.
 			if (probeMiB > 0) {
 				const held: Uint8Array[] = [];
@@ -578,34 +772,397 @@ export class VM extends DurableObject {
 	#webInflight = 0;
 	#webLast = 0;
 	#webUnpulse: (() => void) | undefined;
+	#webStopping = false;
+	#webGate: Promise<void> = Promise.resolve();
+	#webFromSnap = false;
+	#hopMarks: HopMark[] = [];
+
+	#pulseOn(): void {
+		if (!this.#webUnpulse) this.#webUnpulse = ioPulse(this.ctx.storage);
+	}
+	#pulseOff(): void {
+		this.#webUnpulse?.();
+		this.#webUnpulse = undefined;
+	}
+	/** Keep the isolate scheduled and the guest clock moving while the web kernel is up. */
+	#armKeep(): void {
+		void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
+	}
+
+	async #withWebGate<T>(fn: () => Promise<T>): Promise<T> {
+		let release!: () => void;
+		const prev = this.#webGate;
+		this.#webGate = new Promise<void>((r) => { release = r; });
+		await prev;
+		try { return await fn(); } finally { release(); }
+	}
+
+	#ensureTermLogin(): void {
+		this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS termlogin (k TEXT PRIMARY KEY, typ TEXT NOT NULL, exp INTEGER NOT NULL)");
+	}
+	/** Single-use 10-minute terminal sign-in code. Never log the value. */
+	async termMintCode(): Promise<{ code: string; exp: number }> {
+		this.#ensureTermLogin();
+		const sql = this.ctx.storage.sql;
+		sql.exec("DELETE FROM termlogin WHERE exp < ?", Date.now());
+		const code = randomUrlToken(18);
+		const exp = Date.now() + TERM_CODE_MS;
+		sql.exec("INSERT INTO termlogin (k, typ, exp) VALUES (?, 'code', ?)", code, exp);
+		return { code, exp };
+	}
+	async termRedeem(code: string): Promise<{ ok: boolean; session?: string; error?: string; exp?: number }> {
+		this.#ensureTermLogin();
+		if (!code || !/^[A-Za-z0-9_-]{16,64}$/.test(code)) return { ok: false, error: "invalid" };
+		const sql = this.ctx.storage.sql;
+		sql.exec("DELETE FROM termlogin WHERE exp < ?", Date.now());
+		let session = "", exp = 0, error = "";
+		this.ctx.storage.transactionSync(() => {
+			const row = sql.exec("SELECT typ, exp FROM termlogin WHERE k = ?", code).toArray()[0] as { typ?: string; exp?: number } | undefined;
+			if (!row || row.typ !== "code") { error = "used"; return; }
+			if (Number(row.exp) < Date.now()) { sql.exec("DELETE FROM termlogin WHERE k = ?", code); error = "expired"; return; }
+			sql.exec("DELETE FROM termlogin WHERE k = ?", code);
+			session = randomUrlToken(18);
+			exp = Date.now() + TERM_CODE_MS;
+			sql.exec("INSERT INTO termlogin (k, typ, exp) VALUES (?, 'sess', ?)", session, exp);
+		});
+		if (error || !session) return { ok: false, error: error || "invalid" };
+		return { ok: true, session, exp };
+	}
+	async termSessionOk(sess: string): Promise<boolean> {
+		this.#ensureTermLogin();
+		if (!sess || !/^[A-Za-z0-9_-]{16,64}$/.test(sess)) return false;
+		const row = this.ctx.storage.sql.exec("SELECT typ, exp FROM termlogin WHERE k = ?", sess).toArray()[0] as { typ?: string; exp?: number } | undefined;
+		return !!row && row.typ === "sess" && Number(row.exp) >= Date.now();
+	}
+
+	async redisDropSnap(): Promise<Record<string, unknown>> {
+		const meta = this.#redisSnapMeta();
+		if (!meta.rows) return { ok: true, dropped: false, ...meta };
+		this.#dropRedisSnap();
+		return { ok: true, dropped: true, ...this.#redisSnapMeta() };
+	}
+
+	async redisFsync(mode: string): Promise<Record<string, unknown>> {
+		if (mode !== "always" && mode !== "everysec" && mode !== "no") return { ok: false, error: "mode: always|everysec|no" };
+		const vm = await this.#ensureWeb();
+		const cmd = "echo " + mode + " > /data/redis/appendfsync.mode; "
+			+ "if [ -s /data/redis/requirepass ]; then redis-cli --no-auth-warning -a \"$(cat /data/redis/requirepass)\" CONFIG SET appendfsync " + mode
+			+ "; else redis-cli CONFIG SET appendfsync " + mode + "; fi";
+		const r = await vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: 4096 });
+		const out = ((r.stdout || "") + (r.stderr || "")).slice(0, 200);
+		return { ok: r.exitCode === 0 && out.includes("OK"), mode, out, exitCode: r.exitCode };
+	}
+
+	/** Load n small string keys in-guest via redis-cli --pipe. Never log requirepass. */
+	async redisLoad(n: number, prefix = "snap:"): Promise<Record<string, unknown>> {
+		n = Math.max(1, Math.min(Math.floor(n), 2_000_000));
+		if (!/^[A-Za-z0-9:_-]{1,32}$/.test(prefix)) return { ok: false, error: "bad prefix" };
+		const vm = await this.#ensureWeb();
+		const t0 = Date.now();
+		const awk = "set -e; n=$1; pref=$2; "
+			+ "cli() { if [ -s /data/redis/requirepass ]; then redis-cli --no-auth-warning -a \"$(cat /data/redis/requirepass)\" \"$@\"; else redis-cli \"$@\"; fi; }; "
+			+ "awk -v n=\"$n\" -v p=\"$pref\" 'BEGIN { for (i=0;i<n;i++) { k=p i; printf \"*3\\r\\n$3\\r\\nSET\\r\\n$%d\\r\\n%s\\r\\n$%d\\r\\n%s\\r\\n\", length(k), k, length(k), k } }' "
+			+ "| cli --pipe --pipe-timeout 600; cli DBSIZE; echo LOAD_OK";
+		const r = await vm.exec("/bin/sh", ["-c", awk, "load", String(n), prefix], { maxBuffer: 1 << 16 });
+		const out = ((r.stdout || "") + (r.stderr || "")).slice(-400);
+		return { ok: r.exitCode === 0 && out.includes("LOAD_OK"), n, prefix, ms: Date.now() - t0, out, exitCode: r.exitCode };
+	}
+
+	/** Dispose the web kernel with no stop.sh, no sync, no RAM snapshot — strongest crash we can do in a DO. */
+	async redisCrash(): Promise<Record<string, unknown>> {
+		return this.#withWebGate(async () => {
+			const p = this.#web;
+			if (!p) return { ok: true, crashed: false, reason: "not running" };
+			this.#webStopping = true;
+			try {
+				let vm: KernelInstance | undefined;
+				try { vm = await p; } catch { /* boot failed */ }
+				this.#web = undefined;
+				this.#pulseOff();
+				try { vm?.dispose({ reason: "crash" }); } catch { /* ignore */ }
+				return { ok: true, crashed: true };
+			} finally { this.#webStopping = false; }
+		});
+	}
+
+	/**
+	 * Pipeline n SETs then dispose without sync (mid-write crash).
+	 * acked = +OK replies actually read before the crash.
+	 */
+	async redisFloodAndCrash(n: number, mode: "always" | "everysec" | "no", prefix = "crash:"): Promise<Record<string, unknown>> {
+		n = Math.max(1, Math.min(Math.floor(n), 200_000));
+		if (!/^[A-Za-z0-9:_-]{1,32}$/.test(prefix)) return { ok: false, error: "bad prefix" };
+		if (mode !== "always" && mode !== "everysec" && mode !== "no") return { ok: false, error: "mode" };
+		const t0 = Date.now();
+		const fs = await this.redisFsync(mode);
+		if (!fs.ok) return { ok: false, error: "fsync " + String(fs.out), mode };
+		const vm = await this.#ensureWeb();
+		const sock = await vm.connect(6379, { timeout: 30_000 });
+		const reader = sock.readable.getReader();
+		const writer = sock.writable.getWriter();
+		const enc = new TextEncoder();
+		const dec = new TextDecoder();
+		let buf = new Uint8Array(0);
+		let acked = 0;
+		const countOk = () => (dec.decode(buf).match(/\+OK\r\n/g) || []).length;
+		const consume = (chunk: Uint8Array) => {
+			const nbuf = new Uint8Array(buf.length + chunk.length);
+			nbuf.set(buf); nbuf.set(chunk, buf.length); buf = nbuf;
+			acked = countOk();
+		};
+		/** Read until a complete predicate, or until no byte arrives for idleMs (no wall-clock undercount of already-sent replies). */
+		let inflight: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
+		const readUntilIdle = async (idleMs: number, pred?: () => boolean) => {
+			for (;;) {
+				if (pred?.()) return;
+				inflight ??= reader.read();
+				const got = await Promise.race([
+					inflight.then((v) => ({ v })),
+					new Promise<{ timeout: true }>((r) => setTimeout(() => r({ timeout: true }), idleMs)),
+				]);
+				if ("timeout" in got) return;
+				inflight = undefined;
+				if (got.v.done) return;
+				if (got.v.value) consume(got.v.value);
+			}
+		};
+		const flushes0 = this.#diskStats.flushes;
+		try {
+			const pass = (this.env as Env).REDIS_REQUIREPASS;
+			if (pass) {
+				await writer.write(encodeResp(["AUTH", pass]));
+				await readUntilIdle(5_000, () => dec.decode(buf).includes("+OK"));
+				if (!dec.decode(buf).includes("+OK")) return { ok: false, error: "AUTH failed", mode, ms: Date.now() - t0 };
+				buf = new Uint8Array(0);
+				acked = 0;
+			}
+			const tWrite = Date.now();
+			const chunk = 1000;
+			for (let i = 0; i < n; i += chunk) {
+				const parts: string[] = [];
+				const end = Math.min(n, i + chunk);
+				for (let j = i; j < end; j++) {
+					const k = prefix + String(j);
+					parts.push(`*3\r\n$3\r\nSET\r\n$${k.length}\r\n${k}\r\n$${k.length}\r\n${k}\r\n`);
+				}
+				await writer.write(enc.encode(parts.join("")));
+				// everysec's cron needs the guest clock to move; a tight pipeline never lets it fire.
+				if (mode !== "always") await new Promise((r) => setTimeout(r, 120));
+			}
+			await readUntilIdle(25);
+			const writeMs = Date.now() - tWrite;
+			const disk = {
+				dirty: this.#cowDisk?.mem.size ?? null,
+				saving: !!this.#cowDisk?.saving,
+				flushes: this.#diskStats.flushes - flushes0,
+				forcedFlushes: this.#diskStats.forcedFlushes,
+				maxDirty: this.#diskStats.maxDirty,
+				lastFlushMs: this.#diskStats.lastFlushMs,
+				flushMsTotal: this.#diskStats.flushMsTotal,
+			};
+			console.log(`[web] flood-crash pre-dispose mode=${mode} acked=${acked} n=${n} writeMs=${writeMs} disk=${JSON.stringify(disk)}`);
+			const crashed = await this.redisCrash();
+			return { ok: true, mode, n, prefix, acked, crashed: crashed.crashed, ms: Date.now() - t0, writeMs, disk };
+		} finally {
+			try { writer.releaseLock(); } catch { /* ignore */ }
+			try { reader.releaseLock(); } catch { /* ignore */ }
+			try { await sock.close(); } catch { /* ignore */ }
+		}
+	}
+
+
+	#ensureRedisSnap(): void {
+		const sql = this.ctx.storage.sql;
+		sql.exec("CREATE TABLE IF NOT EXISTS redissnap (i INTEGER PRIMARY KEY, d BLOB NOT NULL)");
+		// Fresh production DOs have no schema until SqlStore/disk init; status must not assume `meta`.
+		sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+	}
+	#redisSnapMeta(): { rows: number; gen: string | null; bytes: number } {
+		this.#ensureRedisSnap();
+		const sql = this.ctx.storage.sql;
+		const rows = Number(sql.exec("SELECT count(*) AS n FROM redissnap").one().n);
+		const meta = new Map(sql.exec("SELECT k, v FROM meta WHERE k IN ('redissnap_gen', 'redissnap_bytes')").toArray().map((r) => [r.k as string, r.v as string]));
+		return { rows, gen: meta.get("redissnap_gen") ?? null, bytes: Number(meta.get("redissnap_bytes") ?? 0) };
+	}
+	#snapSkip: string | null = null;
+	#webBootInfo: Record<string, unknown> = {};
+	#lastStopMode: string | null = null;
+	#loadRedisSnap(): KernelSnapshot | undefined {
+		this.#snapSkip = null;
+		const meta = this.#redisSnapMeta();
+		if (!meta.rows) { this.#snapSkip = "none"; return undefined; }
+		const want = storedGen(this.ctx.storage.sql);
+		if (meta.gen !== null && want !== undefined && meta.gen !== String(want)) {
+			this.#snapSkip = `gen-mismatch snap=${meta.gen} disk=${want}`;
+			console.log(`[web] redis snapshot gen ${meta.gen} != disk ${want}; ignoring`);
+			return undefined;
+		}
+		return streamedSnapshot(() => (function* (sql: SqlStorage) {
+			for (const r of sql.exec("SELECT d FROM redissnap ORDER BY i")) yield new Uint8Array(r.d as ArrayBuffer);
+		})(this.ctx.storage.sql));
+	}
+	#dropRedisSnap(): void {
+		this.#ensureRedisSnap();
+		const sql = this.ctx.storage.sql;
+		sql.exec("DELETE FROM redissnap");
+		sql.exec("DELETE FROM meta WHERE k IN ('redissnap_gen', 'redissnap_bytes')");
+	}
+
+	/**
+	 * RAM snapshot of the live web kernel (job-style, liveMemory) into this object's SQLite.
+	 * hold "stop": guest is left stopped (for an idle park or an explicit restore cycle).
+	 * hold "continue": guest resumes after the snapshot (online checkpoint).
+	 */
+	async #redisCheckpoint(vm: KernelInstance, hold: "stop" | "continue"): Promise<Record<string, unknown>> {
+		// A guest that writes on its own (Postgres's WAL writer, swap writeback) can have block I/O in flight at the
+		// snapshot point; that refusal is transient, so try again a few times (docs/fastapi/README.md).
+		for (let attempt = 1; ; attempt++) {
+			try { return { ...(await this.#checkpointOnce(vm, hold)), attempts: attempt }; } catch (e) {
+				if (attempt >= 8 || !/in flight/.test(String((e as Error)?.message ?? e))) throw e;
+				await new Promise((r) => setTimeout(r, 100 * attempt));
+			}
+		}
+	}
+	async #checkpointOnce(vm: KernelInstance, hold: "stop" | "continue"): Promise<Record<string, unknown>> {
+		const ctx = this.ctx, sql = ctx.storage.sql;
+		this.#ensureRedisSnap();
+		const out: Record<string, unknown> = { hold };
+		const t0 = Date.now();
+		await vm.snapshot({
+			liveMemory: true,
+			commitTimeoutMs: 180000,
+			commit: async (s: KernelSnapshot) => {
+				out.parkMs = Date.now() - t0;
+				out.memoryBytes = s.memory.byteLength;
+				out.freeBytes = s.freeBytes;
+				sql.exec("DELETE FROM redissnap");
+				let rows = 0, bytes = 0;
+				for (const p of encodeSnapshotParts(s, REDIS_SNAP_ROW)) {
+					sql.exec("INSERT INTO redissnap (i, d) VALUES (?, ?)", rows++, p);
+					bytes += p.length;
+					if (rows % REDIS_SNAP_ROWS_PER_TX === 0) await ctx.storage.sync();
+				}
+				const d = s.disks.find((x) => x.name === DATA_DISK_NAME);
+				const gen = d ? String(d.gen) : "";
+				sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", gen);
+				sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(bytes));
+				await ctx.storage.sync();
+				Object.assign(out, { snapBytes: bytes, snapRows: rows, snapGen: gen, writeMs: Date.now() - t0 - (out.parkMs as number) });
+			},
+			hold: () => hold,
+		});
+		out.snapMs = Date.now() - t0;
+		console.log(`[web] redis snapshot ${JSON.stringify(out)}`);
+		return out;
+	}
+
+	async #ensureWeb(): Promise<KernelInstance> {
+		return this.#withWebGate(async () => {
+			if (this.#webStopping) throw new Error("web kernel is stopping");
+			const boot = (this.#web ??= this.#webBoot());
+			this.ctx.waitUntil(boot.then(() => undefined, (e) => { console.log(`[web] boot promise failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`); if (this.#web === boot) this.#web = undefined; }));
+			try { return await boot; } catch (e) {
+				if (this.#web === boot) this.#web = undefined;
+				throw e;
+			}
+		});
+	}
 
 	async #webBoot(): Promise<KernelInstance> {
 		const log = (m: string) => console.log(`[web] ${m.slice(0, 300)}`);
+		const t0 = performance.now();
+		const mark = (k: string) => { this.#webBootInfo[k] = Math.round(performance.now() - t0); };
+		this.#webBootInfo = { path: "cold" };
+		log(`boot begin`);
 		this.#webLast = Date.now(); // not "idle since 1970" while it boots (isolate.ts eviction)
+		this.#webFromSnap = false;
 		await this.#settleRun();
-		const r = await fetch(`${RELEASE}/alpine.erofs`);
-		if (!r.ok) throw new Error(`alpine.erofs -> ${r.status}`);
-		const disk = new BaseDisk(new BytesBase(new Uint8Array(await r.arrayBuffer()), "web"));
+		mark("settleRunMs");
+		log(`settleRun ${this.#webBootInfo.settleRunMs}ms`);
+		const img = await baseImage(this.env, "alpine.erofs", log);
+		mark("imageMs");
+		const alpine = img.bytes;
+		const disk = new BaseDisk(new BytesBase(alpine, "web"));
+		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength} from ${img.stats.source}`);
 		// A save failing with the platform's reset: stop this kernel (no EIO for the guest); the next request boots again.
 		let vmRef: KernelInstance | undefined;
 		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
+		mark("dataDiskMs");
+		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
-		// Isolate memory (isolate.ts). This kernel can itself be stopped for another one once idle (#webStop).
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
-		log(`boot ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)}`);
-		const vm = vmRef = await createKernelOn(platform, {
-			jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data], log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
-			// Forced telemetry (kprof.ts), off unless the KPROF_PERIOD var is set; live traces (kotel.ts) with KOTEL=1.
-			...(kp || kotelOn(this.env) ? { telemetry: { period: kp ?? 100000, keepLog: false, maxSamples: 200000, ...(kotelOn(this.env) ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`) } : {}) } } : {}),
-		}) as KernelInstance;
-		trackFree(vm);
-		const sw = await within(enableSwap(vm, swapMiB(undefined, this.env)), 60000);
-		if (!sw?.ok) log(`swap not enabled: ${sw?.out ?? "timed out"}`);
-		const st = await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 120000);
-		log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"}`);
+		mark("admitMs");
+		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
+		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1.
+		const ko = kotelOn(this.env);
+		const telem = kp || ko ? { telemetry: { period: kp ?? 100000, keepLog: (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1", maxSamples: 200000, ...(ko ? { otel: kotelOptions(this.env, `web-${this.ctx.id.toString().slice(0, 8)}`) } : {}) } } : {};
+		const snap = this.#loadRedisSnap();
+		if (this.#snapSkip) this.#webBootInfo.snapSkip = this.#snapSkip;
+		let vm: KernelInstance;
+		if (snap) {
+			try {
+				vm = vmRef = await createKernelOn(platform, {
+					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
+					consoleSize: { cols: 80, rows: 24 },
+					onOutput: (b) => this.#output(b),
+					log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
+					...telem,
+				}) as KernelInstance;
+				this.#webFromSnap = true;
+				this.#webBootInfo.path = "snapshot";
+				mark("restoreMs");
+				log(`restored RAM snapshot in ${this.#webBootInfo.restoreMs}ms`);
+			} catch (e) {
+				this.#webBootInfo.restoreError = String((e as Error)?.message ?? e).slice(0, 200);
+				log(`restore failed (${this.#webBootInfo.restoreError}); cold boot + start.sh`);
+				this.#dropRedisSnap();
+			}
+		}
+		if (!vmRef) {
+			this.#webBootInfo.path = this.#snapSkip === "none" || !this.#snapSkip ? "cold" : "cold-after-skip";
+			vm = vmRef = await createKernelOn(platform, {
+				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
+				consoleSize: { cols: 80, rows: 24 },
+				onOutput: (b) => this.#output(b),
+				log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
+				...telem,
+			}) as KernelInstance;
+			mark("kernelBootMs");
+			trackFree(vm);
+			const sw = await within(enableSwap(vm, swapMiB(undefined, this.env)), 60000);
+			if (!sw?.ok) log(`swap not enabled: ${sw?.out ?? "timed out"}`);
+			mark("swapMs");
+			try {
+				const env = this.env as Env;
+				const boot = await bootstrapRedis(vm, {
+					requirepass: env.REDIS_REQUIREPASS ?? "",
+					maxmemory: env.REDIS_MAXMEMORY ?? DEFAULT_MAXMEMORY,
+					log,
+				});
+				this.#webBootInfo.bootstrap = boot.detail;
+				log(`bootstrap ${boot.detail}`);
+			} catch (e) {
+				log(`bootstrap error: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+			}
+			mark("bootstrapMs");
+			const st = await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 180000);
+			mark("startShMs");
+			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
+		} else {
+			trackFree(vm!);
+			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
+			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
+			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
+			mark("startShMs");
+			log(`start.sh (resume): ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-200)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
+		}
+		mark("totalMs");
+		log(`boot done path=${this.#webBootInfo.path} ${JSON.stringify(this.#webBootInfo)}`);
 		const me = this.#web;
-		vm.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
-		return vm;
+		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
+		this.#pulseOn();
+		this.#armKeep();
+		return vm!;
 	}
 
 	/**
@@ -620,35 +1177,248 @@ export class VM extends DurableObject {
 	/** RPC: stop the web kernel for another kernel in this isolate (isolate.ts), unless it is serving a request. */
 	async webEvict(): Promise<boolean> { return this.#webStop("stopped for another kernel in this isolate (memory)"); }
 
-	/** Stop the web kernel (stop.sh, sync, dispose). False, and nothing stopped, while it serves a request. */
+	/** Stop the web kernel. Always take a RAM snapshot first so the next boot can restore without AOF replay. */
 	async #webStop(why: string): Promise<boolean> {
-		const p = this.#web;
-		if (!p) return true;
-		if (this.#webInflight > 0) return false;
-		this.#web = undefined;
+		return this.#withWebGate(async () => {
+			const p = this.#web;
+			if (!p) return true;
+			if (this.#webInflight > 0) return false;
+			this.#webStopping = true;
+			this.#lastStopMode = null;
+			try {
+				const vm = await p;
+				let snapped = false;
+				try {
+					await this.#redisCheckpoint(vm, "stop");
+					snapped = true;
+					this.#lastStopMode = "snapshot";
+				} catch (e) {
+					console.log(`[web] snapshot before stop (${why}) failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+				}
+				if (!snapped) {
+					this.#lastStopMode = "stop.sh+sync";
+					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
+					await within(vm.sync(), 60000);
+				}
+				this.#web = undefined;
+				this.#pulseOff();
+				vm.dispose({ code: 0, reason: why });
+			} catch { this.#web = undefined; this.#pulseOff(); }
+			finally { this.#webStopping = false; }
+			console.log(`[web] stopped: ${why} mode=${this.#lastStopMode}`);
+			return true;
+		});
+	}
+
+	async redisStatus(): Promise<Record<string, unknown>> {
+		const snap = this.#redisSnapMeta();
+		return {
+			web: !!this.#web, fromSnapshot: this.#webFromSnap, inflight: this.#webInflight,
+			idleMs: this.#webLast ? Date.now() - this.#webLast : null,
+			stopping: this.#webStopping, snapshot: snap,
+			boot: this.#webBootInfo, lastStopMode: this.#lastStopMode,
+		};
+	}
+	/** GET /vm/<id>/web: the web kernel's status plus this object's SQLite writes and data-disk store counters (write amplification). */
+	async webStats(): Promise<Record<string, unknown>> {
+		let kernel: unknown = null;
+		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+	}
+	async redisStop(): Promise<Record<string, unknown>> {
+		const ok = await this.#webStop("stop");
+		return { ok, stopped: ok, mode: this.#lastStopMode ?? "already-stopped", snapshot: this.#redisSnapMeta() };
+	}
+	async redisSnapshot(hold: "stop" | "continue" = "continue"): Promise<Record<string, unknown>> {
+		const vm = await this.#ensureWeb();
+		return this.#redisCheckpoint(vm, hold);
+	}
+	async redisRestore(): Promise<Record<string, unknown>> {
+		const snap = this.#redisSnapMeta();
+		if (!snap.rows) return { ok: false, error: "no snapshot" };
+		if (this.#webInflight > 0) return { ok: false, error: "busy" };
+		if (this.#web) {
+			const p = this.#web;
+			this.#web = undefined;
+			this.#pulseOff();
+			try {
+				const vm = await p;
+				vm.dispose({ reason: "restore" });
+			} catch (e) {
+				console.log(`[web] restore dispose: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+			}
+		}
+		const t0 = Date.now();
 		try {
-			const vm = await p;
-			await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
-			await within(vm.sync(), 60000);
-			vm.dispose({ code: 0, reason: why });
-		} catch { /* boot had failed */ }
-		console.log(`[web] stopped: ${why}`);
-		return true;
+			await this.#ensureWeb();
+			return { ok: true, restored: this.#webFromSnap, ms: Date.now() - t0, snapshot: this.#redisSnapMeta() };
+		} catch (e) {
+			const msg = String((e as Error)?.stack ?? e).slice(0, 800);
+			console.log(`[web] restore failed: ${msg}`);
+			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
+		}
+	}
+
+	/** Run a Redis command over vm.connect(6379), AUTH if REDIS_REQUIREPASS is set. */
+	async redisCmd(args: string[], timeoutMs = 30_000): Promise<Record<string, unknown>> {
+		if (!Array.isArray(args) || !args.length || !args.every((a) => typeof a === "string")) {
+			return { ok: false, error: "args: non-empty string[]" };
+		}
+		const t0 = Date.now();
+		const vm = await this.#ensureWeb();
+		const sock = await vm.connect(6379, { timeout: timeoutMs });
+		const reader = sock.readable.getReader();
+		const writer = sock.writable.getWriter();
+		const readOne = async (): Promise<unknown> => {
+			let buf = new Uint8Array(0);
+			const deadline = Date.now() + timeoutMs;
+			while (Date.now() < deadline) {
+				const parsed = parseResp(buf);
+				if (parsed) return parsed[0];
+				const left = deadline - Date.now();
+				const got = await Promise.race([
+					reader.read(),
+					new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), Math.max(1, left))),
+				]);
+				if (got.done && !got.value) break;
+				if (got.value) {
+					const n = new Uint8Array(buf.length + got.value.length);
+					n.set(buf); n.set(got.value, buf.length); buf = n;
+				}
+			}
+			throw new Error("redis reply timeout");
+		};
+		const tConn = Date.now();
+		try {
+			const pass = (this.env as Env).REDIS_REQUIREPASS;
+			const connectMs = tConn - t0;
+			let authMs = 0;
+			if (pass) {
+				await writer.write(encodeResp(["AUTH", pass]));
+				const auth = await readOne();
+				authMs = Date.now() - tConn;
+				if (auth !== "OK") return { ok: false, error: "AUTH failed", ms: Date.now() - t0, connectMs, authMs };
+			}
+			const tCmd = Date.now();
+			await writer.write(encodeResp(args));
+			const reply = await readOne();
+			return { ok: true, reply, ms: Date.now() - t0, connectMs, authMs, cmdMs: Date.now() - tCmd, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+		} catch (e) {
+			return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0, fromSnapshot: this.#webFromSnap, boot: this.#webBootInfo };
+		} finally {
+			try { await writer.close(); } catch { /* ignore */ }
+			try { reader.releaseLock(); } catch { /* ignore */ }
+			try { await sock.close(); } catch { /* ignore */ }
+		}
+	}
+
+	/**
+	 * In-DO keepalive (and optional new-connection) Redis loop. No Spectrum.
+	 * Measures the vm.connect(6379) pump only. Never returns the password.
+	 */
+	async redisBench(opts: { n?: number; pipeline?: number; reuse?: boolean; cmd?: string } = {}): Promise<Record<string, unknown>> {
+		const n = Math.max(1, Math.min(20_000, Math.floor(Number(opts.n) || 1000)));
+		const pipeline = Math.max(1, Math.min(64, Math.floor(Number(opts.pipeline) || 1)));
+		const reuse = opts.reuse !== false;
+		const cmd = opts.cmd === "GET" ? "GET" : "SET";
+		const t0 = Date.now();
+		const vm = await this.#ensureWeb();
+		this.#webLast = Date.now();
+		this.#pulseOn();
+		this.#armKeep();
+		const pass = (this.env as Env).REDIS_REQUIREPASS;
+		const times: number[] = [];
+		const readOne = async (reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number): Promise<unknown> => {
+			let buf = new Uint8Array(0);
+			const deadline = Date.now() + timeoutMs;
+			while (Date.now() < deadline) {
+				const parsed = parseResp(buf);
+				if (parsed) return parsed[0];
+				const got = await reader.read();
+				if (got.done) throw new Error("redis closed");
+				if (got.value) {
+					const nb = new Uint8Array(buf.length + got.value.length);
+					nb.set(buf); nb.set(got.value, buf.length); buf = nb;
+				}
+			}
+			throw new Error("redis reply timeout");
+		};
+		const open = async () => {
+			const sock = await vm.connect(6379, { timeout: 30_000 });
+			const reader = sock.readable.getReader();
+			const writer = sock.writable.getWriter();
+			if (pass) {
+				await writer.write(encodeResp(["AUTH", pass]));
+				const auth = await readOne(reader, 30_000);
+				if (auth !== "OK") throw new Error("AUTH failed");
+			}
+			return { sock, reader, writer };
+		};
+		const close = async (s: { sock: { close: () => Promise<void> }; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array> }) => {
+			try { await s.writer.close(); } catch { /* ignore */ }
+			try { s.reader.releaseLock(); } catch { /* ignore */ }
+			try { await s.sock.close(); } catch { /* ignore */ }
+		};
+		const pct = (xs: number[], p: number) => {
+			if (!xs.length) return null;
+			const s = [...xs].sort((a, b) => a - b);
+			const k = (p / 100) * (s.length - 1);
+			const lo = Math.floor(k), hi = Math.min(lo + 1, s.length - 1), f = k - lo;
+			const a = s[lo], b = s[hi];
+			if (a === undefined || b === undefined) return null;
+			return Math.round((a * (1 - f) + b * f) * 1000) / 1000;
+		};
+		this.#webInflight++;
+		try {
+			const tReady = Date.now();
+			let session = reuse ? await open() : undefined;
+			const connectAuthMs = Date.now() - tReady;
+			let i = 0;
+			const tLoop = Date.now();
+			while (i < n) {
+				const batch = Math.min(pipeline, n - i);
+				const t = performance.now();
+				if (!reuse) session = await open();
+				const { reader, writer } = session!;
+				for (let k = 0; k < batch; k++) {
+					const key = `b:${i + k}`;
+					await writer.write(cmd === "GET" ? encodeResp(["GET", key]) : encodeResp(["SET", key, "1"]));
+				}
+				for (let k = 0; k < batch; k++) await readOne(reader, 30_000);
+				times.push(performance.now() - t);
+				if (!reuse) { await close(session!); session = undefined; }
+				i += batch;
+			}
+			const loopMs = Date.now() - tLoop;
+			if (session) await close(session);
+			return {
+				ok: true, n, pipeline, reuse, cmd,
+				bootMs: tReady - t0, connectAuthMs, loopMs,
+				rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+				p50_ms: pct(times, 50), p99_ms: pct(times, 99),
+				min_ms: times.length ? Math.round(Math.min(...times) * 1000) / 1000 : null,
+				max_ms: times.length ? Math.round(Math.max(...times) * 1000) / 1000 : null,
+				batches: times.length,
+			};
+		} catch (e) {
+			return { ok: false, n, pipeline, reuse, cmd, error: String((e as Error)?.message ?? e).slice(0, 200), ms: Date.now() - t0 };
+		} finally {
+			this.#webLast = Date.now();
+			this.#webInflight--;
+			this.#armKeep();
+		}
 	}
 
 	async #webFetch(req: Request, prefix: string, path: string): Promise<Response> {
 		if (this.#running || this.#jobs.running()) return new Response("busy: a run or job is using this vm\n", { status: 409 });
 		const cl = req.headers.get("content-length");
 		if (cl !== null && !(Number(cl) <= HTTP_BODY_MAX)) return new Response("request body too large\n", { status: 413 });
-		const boot = (this.#web ??= this.#webBoot());
 		let vm: KernelInstance;
-		try { vm = await boot; } catch (e) {
-			if (this.#web === boot) this.#web = undefined;
+		try { vm = await this.#ensureWeb(); } catch (e) {
 			if (e instanceof IsolateBusy) return new Response(`${e.message}\n`, { status: 503, headers: { "retry-after": "10" } });
 			return new Response(`guest boot failed: ${(e as Error).message ?? e}\n`, { status: 502 });
 		}
 		const url = new URL(req.url);
-		// Request headers: not hop-by-hop, not our token or view-key cookie; X-Forwarded-* added.
 		const h = new Headers();
 		const conn = (req.headers.get("connection") ?? "").toLowerCase().split(",").map((x) => x.trim());
 		for (const [k, v] of req.headers) {
@@ -663,15 +1433,15 @@ export class VM extends DurableObject {
 		h.set("x-forwarded-prefix", prefix);
 		let body: BodyInit | null = null;
 		if (req.body && req.method !== "GET" && req.method !== "HEAD") {
-			// A known length is sent as is (some guest servers take no chunked bodies); else streamed, chunked, capped.
 			if (cl !== null) body = await req.arrayBuffer();
 			else { let n = 0; body = req.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { n += c.length; if (n > HTTP_BODY_MAX) ctl.error(new Error("request body too large")); else ctl.enqueue(c); } })); }
 		}
 		this.#webLast = Date.now();
-		void this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
-		if (this.#webInflight++ === 0) this.#webUnpulse = ioPulse(this.ctx.storage);
+		this.#pulseOn();
+		this.#armKeep();
+		this.#webInflight++;
 		let ended = false;
-		const end = () => { if (ended) return; ended = true; this.#webLast = Date.now(); if (--this.#webInflight === 0) { this.#webUnpulse?.(); this.#webUnpulse = undefined; } };
+		const end = () => { if (ended) return; ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); };
 		try {
 			const r = await vm.fetch(`http://localhost${path}${url.search}`, { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
 			const out = new Headers();
@@ -694,10 +1464,75 @@ export class VM extends DurableObject {
 		}
 	}
 
+	/**
+	 * Inbound TCP (Workers connect() handler, public beta): raw bytes to a
+	 * TCP port on the guest's loopback, through kwtty CONNECT (vm.connect()).
+	 * The Worker forwards here with stub.redisPump(readable, writable).
+	 * Local listen ports 16379/16380 map to guest 6379 on the per-tenant VM.
+	 * Production TCP uses guest requirepass.
+	 */
+	tcpHopReset(): void { this.#hopMarks.length = 0; }
+	tcpHopStats(): { marks: HopMark[] } { return { marks: this.#hopMarks.slice() }; }
+
+	/**
+	 * Pump Redis bytes between Worker streams and guest :6379.
+	 * One RPC session: ReadableStream/WritableStream stay open for the
+	 * connection lifetime (Workers RPC streams, type: "bytes"). This
+	 * replaces pipeTo(stub.connect()), which cost ~10 ms Worker↔DO RTT
+	 * per request-reply (hop-bench: in-DO stages 0 ms, worker_rtt p50 10 ms).
+	 */
+	async redisPump(readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+		return this.#pumpGuest(6379, readable, writable);
+	}
+
+	async #pumpGuest(port: number, readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+		if (this.#running || this.#jobs.running()) {
+			throw new Error("busy: a run or job is using this vm");
+		}
+		const tConnect = Date.now();
+		console.log(`[tcp] pump begin port=${port} web=${!!this.#web} inflight=${this.#webInflight} lastIdleMs=${this.#webLast ? Date.now() - this.#webLast : -1} fromSnap=${this.#webFromSnap}`);
+		const vm = await this.#ensureWeb();
+		this.#webLast = Date.now();
+		this.#pulseOn();
+		this.#armKeep();
+		this.#webInflight++;
+		let guest: Awaited<ReturnType<KernelInstance["connect"]>> | undefined;
+		try {
+			guest = await vm.connect(port, { timeout: 30_000 });
+			console.log(`[tcp] pump guest :${port} opened in ${Date.now() - tConnect}ms inflight=${this.#webInflight} fromSnap=${this.#webFromSnap}`);
+			this.#hopMarks = [];
+			await Promise.all([
+				hopTap(readable, this.#hopMarks, "d_from_w").pipeTo(hopSink(guest.writable, this.#hopMarks, "d_to_g")),
+				hopTap(guest.readable, this.#hopMarks, "g_from_g").pipeTo(hopSink(writable, this.#hopMarks, "d_to_w")),
+			]);
+			console.log(`[tcp] pump pipes done in ${Date.now() - tConnect}ms`);
+		} catch (e) {
+			console.log(`[tcp] pump error after ${Date.now() - tConnect}ms: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+			throw e;
+		} finally {
+			this.#webLast = Date.now();
+			this.#webInflight--;
+			this.#armKeep();
+			await Promise.allSettled([guest?.close() ?? Promise.resolve()]);
+		}
+	}
+
+	async connect(socket: Socket): Promise<void> {
+		const info = await socket.opened.catch(() => ({ localAddress: "", remoteAddress: "" }) as SocketInfo);
+		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
+		const portMatch = /:(\d+)$/.exec(addr.replace(/\]$/, ""));
+		let port = portMatch ? Number(portMatch[1]) : 6379;
+		if (port < 1 || port > 65535 || port === 16379 || port === 16380 || port === 8789 || port === 8787 || port === 8788) port = 6379;
+		try {
+			await this.#pumpGuest(port, socket.readable, socket.writable);
+		} finally {
+			await Promise.allSettled([socket.close()]);
+		}
+	}
+
 	async fetch(req: Request): Promise<Response> {
+
 		const url = new URL(req.url);
-		// /vm/<id>/prof.svg|prof.folded|prof.json[?sec=N&comm=a,b&pid=N]: the guest's flame graph (kprof.ts), of this
-		// (run-<id>) object's web kernel, else its terminal's (the Worker checked the token).
 		const pm = /^\/vm\/[A-Za-z0-9_-]{1,64}\/prof\.(svg|folded|json)$/.exec(url.pathname);
 		if (pm) {
 			const p = this.#web ?? this.#vm;
@@ -707,10 +1542,94 @@ export class VM extends DurableObject {
 			t?.drain();
 			return profResponse(vm, t?.decoder, pm[1] as "svg" | "folded" | "json", profQuery(url));
 		}
+		// LOCAL only (KOTEL_LOCAL=1): /vm/<id>/guest-exec  POST {cmd} on the running web kernel (does not stop it).
+		const ge = /^\/vm\/([A-Za-z0-9_-]{1,64})\/guest-exec$/.exec(url.pathname);
+		if (ge && (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1") {
+			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+			let body: { cmd?: string; timeoutMs?: number };
+			try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+			const cmd = String(body.cmd ?? "");
+			if (!cmd || cmd.length > 20000) return new Response("cmd required\n", { status: 400 });
+			const boot = (this.#web ??= this.#webBoot());
+			const vm = await boot;
+			const timeoutMs = Math.min(180000, Math.max(5000, Number(body.timeoutMs) || 30000));
+			const res = await within(vm.exec("/usr/bin/sudo", ["-n", "/bin/sh", "-c", cmd], { maxBuffer: EXEC_MAX }), timeoutMs);
+			if (!res) return Response.json({ rc: -1, out: "timed out" }, { status: 504 });
+			return Response.json({ rc: res.exitCode, out: (res.stdout + res.stderr).slice(0, EXEC_MAX) });
+		}
+		// LOCAL only (KOTEL_LOCAL=1): /vm/<id>/kotel?path=/x — one guest HTTP GET bracketed by kwtel; returns the
+		// kwtel log (base64). With KOTEL=1 on a kwtel v2 kernel the log carries DATA records: the first
+		// KOTEL_DATA_CAP bytes of every socket read and write (scripts/decode-kotel.mjs reassembles the SQL).
+		// /vm/<id>/kotel-verify?path=/x — the same GET, with MariaDB general_log + STATUS (+ InnoDB) taken on
+		// a separate root admin connection immediately before and after (sql_log_off=1 so admin is not logged).
+		const ko = /^\/vm\/([A-Za-z0-9_-]{1,64})\/kotel(-verify)?$/.exec(url.pathname);
+		if (ko && (this.env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1") {
+			const path = url.searchParams.get("path") ?? "/";
+			const boot = (this.#web ??= this.#webBoot());
+			const vm = await boot;
+			const t = (vm as unknown as { kernel?: { telemetry?: { drain(): void; clear(): void; log(): Uint8Array[]; stats(): unknown } | null } }).kernel?.telemetry;
+			if (!t) return new Response("no telemetry (KPROF_PERIOD unset?)\n", { status: 409 });
+			const verify = !!ko[2];
+			const sh = (c: string, ms = 30000) => within(vm.exec("/bin/sh", ["-c", c], { maxBuffer: EXEC_MAX }), ms);
+			let pre: { rc: number; out: string; os?: string } | undefined;
+			if (verify) {
+				// Admin session uses sql_log_off so it does not appear in general_log and does not change what WP sends.
+				const rpre = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
+SET sql_log_off=1;
+SET GLOBAL log_output='TABLE';
+SET GLOBAL general_log=ON;
+TRUNCATE TABLE mysql.general_log;
+SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Com_select','Com_set_option','Com_init_db','Com_change_db','Com_query','Connections','Threads_connected','Created_tmp_tables','Created_tmp_disk_tables','Slow_queries','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Innodb_data_reads','Innodb_data_writes','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_rows_read','Innodb_rows_inserted','Innodb_rows_updated','Innodb_rows_deleted');
+SHOW GLOBAL STATUS LIKE 'Innodb%';
+"`);
+				pre = rpre ? { rc: rpre.exitCode ?? -1, out: (rpre.stdout + rpre.stderr).slice(0, EXEC_MAX) } : { rc: -1, out: "pre timed out" };
+				const rpos = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; echo '---PIDFILES---'; cat /run/mysqld/mysqld.pid 2>/dev/null; echo; pidof nginx php-fpm83 php-fpm mysqld mariadbd 2>/dev/null; true");
+				pre.os = rpos ? (rpos.stdout + rpos.stderr).slice(0, 8000) : "os timed out";
+			}
+			t.clear();
+			const t0 = Date.now();
+			const r = await this.#webFetch(new Request(`http://localhost/vm/${ko[1]}/http${path}`, { headers: { "user-agent": "kotel" } }), `/vm/${ko[1]}/http`, path);
+			const body = new Uint8Array(await r.arrayBuffer());
+			const wallMs = Date.now() - t0;
+			await new Promise((res) => setTimeout(res, 50));
+			t.drain();
+			// Snapshot the kwtel log NOW, before post-SQL admin work
+			// (those run on the same kernel and would otherwise append to this window).
+			const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+			const logParts = t.log(); const nLog = logParts.reduce((a, x) => a + x.length, 0); const log = new Uint8Array(nLog); let o = 0; for (const x of logParts) { log.set(x, o); o += x.length; }
+			const statsSnap = t.stats();
+			let post: { rc: number; out: string; os?: string } | undefined;
+			if (verify) {
+				const rpost = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
+SET sql_log_off=1;
+SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Com_select','Com_set_option','Com_init_db','Com_change_db','Com_query','Connections','Threads_connected','Created_tmp_tables','Created_tmp_disk_tables','Slow_queries','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Innodb_data_reads','Innodb_data_writes','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_rows_read','Innodb_rows_inserted','Innodb_rows_updated','Innodb_rows_deleted');
+SHOW GLOBAL STATUS LIKE 'Innodb%';
+SELECT '---GENLOG---';
+SELECT CONCAT_WS('||', event_time, user_host, thread_id, command_type, HEX(IFNULL(argument,''))) FROM mysql.general_log ORDER BY event_time, thread_id;
+SELECT '---INNODB---';
+SHOW ENGINE INNODB STATUS
+SELECT '---PSTATUS---';
+SHOW GLOBAL VARIABLES WHERE Variable_name IN ('performance_schema','general_log','log_output');
+"`, 60000);
+				const rps = await sh(`sudo mysql --socket=/run/mysqld/mysqld.sock -u root --batch --raw -e "
+SET sql_log_off=1;
+SELECT '---PSTMTS---';
+SELECT CONCAT_WS('||', THREAD_ID, EVENT_ID, EVENT_NAME, DIGEST_TEXT, SQL_TEXT, ROWS_EXAMINED, ROWS_SENT, CREATED_TMP_TABLES, CREATED_TMP_DISK_TABLES, TIMER_WAIT, CURRENT_SCHEMA, MYSQL_ERRNO) FROM performance_schema.events_statements_history_long ORDER BY TIMER_START;
+SELECT '---PSTAGES---';
+SELECT CONCAT_WS('||', THREAD_ID, NESTING_EVENT_ID, EVENT_NAME, TIMER_WAIT) FROM performance_schema.events_stages_history_long ORDER BY TIMER_START LIMIT 200;
+"`, 20000);
+				post = rpost ? { rc: rpost.exitCode ?? -1, out: (rpost.stdout + rpost.stderr).slice(0, EXEC_MAX) + (rps ? "\n" + (rps.stdout + rps.stderr).slice(0, EXEC_MAX) : "\nP_S skipped") } : { rc: -1, out: "post timed out" };
+				const rpos2 = await sh("echo '---PS---'; ps -o pid,ppid,comm,rss,args; echo '---FREE---'; free -m; true");
+				if (post) post.os = rpos2 ? (rpos2.stdout + rpos2.stderr).slice(0, 8000) : "os timed out";
+			}
+			return Response.json({ status: r.status, wallMs, bodyBytes: body.length, bodyHead: new TextDecoder().decode(body.subarray(0, 400)), stats: statsSnap,
+				log: b64(log),
+				...(verify ? { verify: true, pre, post } : {}) });
+		}
 		const web = /^\/vm\/([A-Za-z0-9_-]{1,64})\/http(\/.*)?$/.exec(url.pathname);
 		if (web) return this.#webFetch(req, `/vm/${web[1]}/http`, web[2] ?? "/");
 		if (req.headers.get("upgrade") !== "websocket") {
-			return Response.json({ running: !!this.#vm, sockets: this.#sockets.size, bootedAt: this.#bootedAt || null });
+			return Response.json({ running: !!this.#vm, web: !!this.#web, fromSnapshot: this.#webFromSnap, sockets: this.#sockets.size, bootedAt: this.#bootedAt || null, snapshot: this.#redisSnapMeta() });
 		}
 		const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
 		server.accept();
@@ -719,14 +1638,37 @@ export class VM extends DurableObject {
 		const distro = url.searchParams.get("distro") === "none" ? "none" : "alpine";
 		for (const chunk of this.#scroll) server.send(chunk);
 		this.#sockets.add(server);
-		void this.ctx.storage.deleteAlarm();
-		this.#vm ??= this.#boot(distro, size);
-		const vm = this.#vm;
+		const redisId = (this.env as Env).REDIS_VM && /^[A-Za-z0-9_-]{1,64}$/.test((this.env as Env).REDIS_VM!) ? (this.env as Env).REDIS_VM! : "redis96";
+		const pathId = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname)?.[1];
+		// Same 96 MiB web kernel as Redis. A second console kernel cannot fit in the 110 MiB isolate budget.
+		const attachWeb = req.headers.get("X-Unkernel-Attach") === "web" || pathId === redisId;
+		if (attachWeb) {
+			if (this.#vm) {
+				const leftover = this.#vm;
+				this.#vm = undefined;
+				this.#gen++;
+				void leftover.then((k) => k.dispose({ reason: "attach-web" }), () => {});
+			}
+			this.#webLast = Date.now();
+			this.#armKeep();
+		} else {
+			void this.ctx.storage.deleteAlarm();
+		}
+		const vm: Promise<KernelInstance> = attachWeb
+			? this.#ensureWeb().then((k) => {
+				this.#webLast = Date.now();
+				this.#say(`[worker] attached to the redis96 guest (same kernel as Redis; no second 96 MiB console)\r\n`);
+				k.resize(size.cols, size.rows);
+				return k;
+			})
+			: (this.#vm ??= this.#boot(distro, size));
+		if (!attachWeb) this.#vm = vm;
 		vm.catch((e) => {
-			this.#say(`\r\n[worker] boot failed: ${(e as Error).stack ?? e}\r\n`);
-			if (this.#vm === vm) this.#vm = undefined;
+			this.#say(`\r\n[worker] boot failed: ${String((e as Error)?.stack ?? e).slice(0, 400)}\r\n`);
+			if (!attachWeb && this.#vm === vm) this.#vm = undefined;
 		});
 		server.addEventListener("message", (ev) => {
+			this.#webLast = Date.now();
 			void vm.then((k) => {
 				if (typeof ev.data === "string") {
 					let m: { resize?: { cols: number; rows: number }; ping?: number };
@@ -740,21 +1682,33 @@ export class VM extends DurableObject {
 		});
 		const gone = () => {
 			if (!this.#sockets.delete(server)) return;
-			// Last terminal gone: stop the kernel after IDLE_MS unless someone reconnects (see alarm()).
-			if (this.#sockets.size === 0 && this.#vm) void this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+			if (this.#sockets.size === 0) {
+				if (this.#web) this.#armKeep();
+				else if (this.#vm) void this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+			}
 		};
 		server.addEventListener("close", gone);
 		server.addEventListener("error", gone);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	/** Idle stop: with no terminal attached since the grace period began, stop the kernel; the next socket boots a fresh one. */
+	/** Keepalive while the web kernel is up; clean idle stop (with RAM snapshot) after IDLE_MS. */
 	async alarm(): Promise<void> {
-		// A job's hop (job.ts), else the terminal's idle stop.
+		// A job's hop (job.ts), else the web kernel's keepalive / idle stop, else the terminal's idle stop.
 		if (await this.#jobs.alarm()) return;
 		if (this.#web) {
-			if (this.#webInflight > 0 || Date.now() - this.#webLast < IDLE_MS) await this.ctx.storage.setAlarm(Math.max(Date.now(), this.#webLast) + IDLE_MS);
-			else await this.#webStop("idle");
+			if (this.#webInflight > 0 || this.#sockets.size > 0 || Date.now() - this.#webLast < IDLE_MS) {
+				this.#pulseOn();
+				try {
+					const vm = await this.#web;
+					await within(vm.sync(), 15_000);
+				} catch (e) {
+					console.log(`[web] keepalive sync: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+				}
+				this.#armKeep();
+			} else {
+				await this.#webStop("idle");
+			}
 			return;
 		}
 		if (this.#sockets.size > 0 || !this.#vm) return;
@@ -807,7 +1761,46 @@ function sameToken(a: string, b: string): boolean {
 	return d === 0;
 }
 
-interface Env { VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string }
+function cookieVal(header: string | null, name: string): string {
+	if (!header) return "";
+	for (const p of header.split(";")) {
+		const i = p.indexOf("=");
+		if (i < 0) continue;
+		if (p.slice(0, i).trim() === name) return p.slice(i + 1).trim();
+	}
+	return "";
+}
+
+function randomUrlToken(bytes = 18): string {
+	const b = new Uint8Array(bytes);
+	crypto.getRandomValues(b);
+	let s = "";
+	for (const x of b) s += String.fromCharCode(x);
+	return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+const TERM_CODE_MS = 10 * 60 * 1000;
+
+/** Local TCP listen port → VM id (e.g. "16379:redis96,16380:redis97"). */
+export function parseRedisPorts(s: string | undefined): Map<number, string> {
+	const m = new Map<number, string>();
+	for (const part of (s ?? "16379:redis96,16380:redis97").split(",")) {
+		const [p, id] = part.split(":");
+		const port = Number(p);
+		if (port > 0 && port < 65536 && id && /^[A-Za-z0-9_-]{1,64}$/.test(id)) m.set(port, id);
+	}
+	return m;
+}
+
+function redisVmId(env: Env, listenPort: number | undefined): string {
+	if (listenPort) {
+		const id = parseRedisPorts(env.REDIS_PORTS).get(listenPort);
+		if (id) return id;
+	}
+	return (env.REDIS_VM && /^[A-Za-z0-9_-]{1,64}$/.test(env.REDIS_VM)) ? env.REDIS_VM : "redis96";
+}
+
+interface Env { VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
 
 /** Forced telemetry's sample period (KPROF_PERIOD, user instructions; unset, 0 or invalid: off). */
 function kprofPeriod(env: unknown): number | undefined {
@@ -820,13 +1813,67 @@ export default {
 		const url = new URL(req.url);
 		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
 		if (!ns) return new Response("no VM namespace\n", { status: 500 });
+		// One-time 10-minute terminal sign-in code. Minted with RUN_TOKEN; visiting /?code= sets HttpOnly cookie ukt.
+		if (url.pathname === "/terminal/code") {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "POST" && req.method !== "GET") return new Response("POST or GET\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const minted = await ns.get(ns.idFromName("term-auth")).termMintCode();
+			const link = new URL("/", url);
+			link.search = "";
+			link.searchParams.set("vm", env.REDIS_VM || "redis96");
+			link.searchParams.set("code", minted.code);
+			return Response.json({ ok: true, expires: minted.exp, url: link.toString() });
+		}
+		if ((url.pathname === "/" || url.pathname === "/index.html") && url.searchParams.get("code")) {
+			const raw = url.searchParams.get("code") ?? "";
+			const redeemed = await ns.get(ns.idFromName("term-auth")).termRedeem(raw);
+			const loc = new URL("/", url);
+			loc.search = "";
+			url.searchParams.forEach((v, k) => { if (k !== "code") loc.searchParams.set(k, v); });
+			if (!redeemed.ok) {
+				loc.searchParams.set("login", redeemed.error || "invalid");
+				return new Response(null, { status: 303, headers: { location: loc.pathname + loc.search, "referrer-policy": "no-referrer", "cache-control": "no-store" } });
+			}
+			const maxAge = Math.max(1, Math.floor(((redeemed.exp ?? (Date.now() + TERM_CODE_MS)) - Date.now()) / 1000));
+			return new Response(null, { status: 303, headers: {
+				location: loc.pathname + loc.search,
+				"referrer-policy": "no-referrer",
+				"cache-control": "no-store",
+				"set-cookie": `ukt=${redeemed.session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`,
+			} });
+		}
+		if ((url.pathname === "/" || url.pathname === "/index.html") && req.method === "GET" && req.headers.get("upgrade") !== "websocket") {
+			const assets = (env as Env).ASSETS;
+			if (assets) return assets.fetch(req);
+		}
+		// PUT /run/<vm>/file?path=/abs/path (body = the file's bytes, at most UPLOAD_MAX): write one executable file into
+		// that VM's disk (a /run/ whose first command reads the body on stdin). For guest binaries built on the host
+		// (tools/nativefn/golden.sh). Behind RUN_TOKEN; no server-side fetching; path segments [A-Za-z0-9_.-] only.
+		const up = /^\/run\/([A-Za-z0-9_-]{1,64})\/file$/.exec(url.pathname);
+		if (up) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "PUT") return new Response("PUT only\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const path = url.searchParams.get("path") ?? "", segs = path.split("/").slice(1);
+			if (!path.startsWith("/") || path.length > 200 || !segs.length || !segs.every((g) => /^[A-Za-z0-9_.-]{1,64}$/.test(g) && g !== "." && g !== "..")) return new Response("path: /seg/seg... of [A-Za-z0-9_.-]\n", { status: 400 });
+			if (Number(req.headers.get("content-length") ?? NaN) > UPLOAD_MAX) return new Response(`body over ${UPLOAD_MAX} B\n`, { status: 413 });
+			const bytes = new Uint8Array(await req.arrayBuffer());
+			if (!bytes.length || bytes.length > UPLOAD_MAX) return new Response(`body: 1..${UPLOAD_MAX} B\n`, { status: 413 });
+			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
+			const cmd = `mkdir -p '${dir}' && cat > '${path}.part' && chmod 755 '${path}.part' && mv '${path}.part' '${path}' && sha256sum '${path}'`;
+			const stub = ns.get(ns.idFromName(`run-${up[1]}`));
+			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
+			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
+			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
 		if (run) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string } };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			const call = async (): Promise<Record<string, unknown>> => {
@@ -835,7 +1882,7 @@ export default {
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = ns.get(ns.idFromName(`run-${run[1]}`));
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: (job.telemetry as { otel?: unknown }).otel === true } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
@@ -903,6 +1950,191 @@ export default {
 			const ci = (env as { CI_WORKER?: Fetcher }).CI_WORKER;
 			return ci ? ci.fetch(req) : new Response("not found\n", { status: 404 });
 		}
+		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
+		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop))?$/.exec(url.pathname);
+		if (wb) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const stub = ns.get(ns.idFromName(`run-${wb[1]}`));
+			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
+			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
+			if (wb[2] === "snapshot") {
+				let hold: "stop" | "continue" = "continue";
+				try { const b = await req.json() as { hold?: string }; if (b.hold === "stop") hold = "stop"; } catch { /* empty body is continue */ }
+				return Response.json(await stub.redisSnapshot(hold));
+			}
+			return Response.json(wb[2] === "restore" ? await stub.redisRestore() : await stub.redisStop());
+		}
+		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
+		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench))?$/.exec(url.pathname);
+		if (rds) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
+			if (!rds[2] && req.method === "GET") return Response.json(await stub.redisStatus());
+			if (rds[2] === "snapshot" && req.method === "POST") {
+				let hold: "stop" | "continue" = "continue";
+				try { const b = await req.json() as { hold?: string }; if (b.hold === "stop" || b.hold === "continue") hold = b.hold; } catch { /* empty body is continue */ }
+				return Response.json(await stub.redisSnapshot(hold));
+			}
+			if (rds[2] === "restore" && req.method === "POST") return Response.json(await stub.redisRestore());
+			if (rds[2] === "cmd" && req.method === "POST") {
+				let b: { args?: unknown };
+				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+				if (!Array.isArray(b.args) || !b.args.length || !b.args.every((a) => typeof a === "string")) return new Response("args: non-empty string[]\n", { status: 400 });
+				return Response.json(await stub.redisCmd(b.args as string[]));
+			}
+			if (rds[2] === "stop" && req.method === "POST") {
+				let drop = false;
+				try { const b = await req.json() as { dropSnapshot?: boolean }; drop = !!b.dropSnapshot; } catch { /* empty */ }
+				if (drop) await stub.redisDropSnap();
+				const stopped = await stub.redisStop() as Record<string, unknown>;
+				return Response.json({ ...stopped, droppedSnapshot: drop });
+			}
+			if (rds[2] === "load" && req.method === "POST") {
+				let b: { n?: unknown; prefix?: unknown };
+				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+				if (typeof b.n !== "number") return new Response("n: number\n", { status: 400 });
+				return Response.json(await stub.redisLoad(b.n, typeof b.prefix === "string" ? b.prefix : "snap:"));
+			}
+			if (rds[2] === "crash" && req.method === "POST") return Response.json(await stub.redisCrash());
+			if (rds[2] === "drop-snap" && req.method === "POST") return Response.json(await stub.redisDropSnap());
+			if (rds[2] === "fsync" && req.method === "POST") {
+				let b: { mode?: unknown };
+				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+				if (b.mode !== "always" && b.mode !== "everysec" && b.mode !== "no") return new Response("mode: always|everysec|no\n", { status: 400 });
+				return Response.json(await stub.redisFsync(b.mode));
+			}
+			if (rds[2] === "hop-bench" && req.method === "POST") {
+				let n = 50, pipeline = 1;
+				try { const b = await req.json() as { n?: number; pipeline?: number }; if (typeof b.n === "number") n = b.n; if (typeof b.pipeline === "number") pipeline = b.pipeline; } catch { /* defaults */ }
+				n = Math.max(1, Math.min(2000, Math.floor(n)));
+				pipeline = Math.max(1, Math.min(16, Math.floor(pipeline)));
+				const stub = ns.get(ns.idFromName(`run-${rds[1]}`));
+				await stub.tcpHopReset();
+				const toDo = new IdentityTransformStream();
+				const fromDo = new IdentityTransformStream();
+				const marks: HopMark[] = [];
+				const tOpen = performance.now();
+				const pumpP = stub.redisPump(toDo.readable, fromDo.writable);
+				const writer = hopSink(toDo.writable, marks, "w_to_do").getWriter();
+				const reader = hopTap(fromDo.readable, marks, "w_from_do").getReader();
+				const openMs = performance.now() - tOpen;
+				let hold = new Uint8Array(0);
+				const readOne = async (): Promise<unknown> => {
+					const deadline = performance.now() + 15_000;
+					for (;;) {
+						const parsed = parseResp(hold);
+						if (parsed) { hold = new Uint8Array(parsed[1]); return parsed[0]; }
+						if (performance.now() >= deadline) throw new Error("hop-bench reply timeout");
+						const got = await reader.read();
+						if (got.done) throw new Error("hop-bench closed");
+						if (got.value) {
+							const nb = new Uint8Array(hold.length + got.value.length);
+							nb.set(hold); nb.set(got.value, hold.length); hold = nb;
+						}
+					}
+				};
+				const pass = env.REDIS_REQUIREPASS;
+				if (pass) {
+					await writer.write(encodeResp(["AUTH", pass]));
+					const auth = await readOne();
+					if (auth !== "OK") throw new Error("hop-bench AUTH failed");
+					// Keep the same #hopMarks array the connect() pipes close over.
+					// Worker marks are cleared in place; DO marks stay so AUTH is included
+					// and identifiable as the first d_from_w. In-place tcpHopReset is used
+					// only before connect().
+					marks.length = 0;
+				}
+				const rtts: number[] = [];
+				const tLoop = performance.now();
+				let i = 0;
+				while (i < n) {
+					const batch = Math.min(pipeline, n - i);
+					const t = performance.now();
+					for (let k = 0; k < batch; k++) await writer.write(encodeResp(["SET", `h:${i + k}`, "1"]));
+					for (let k = 0; k < batch; k++) await readOne();
+					rtts.push(performance.now() - t);
+					i += batch;
+				}
+				const loopMs = performance.now() - tLoop;
+				try { await writer.close(); } catch { /* ignore */ }
+				try { await reader.cancel(); } catch { /* ignore */ }
+				try { await Promise.race([pumpP, new Promise((r) => setTimeout(r, 2000))]); } catch { /* pump ends with the streams */ }
+				const doStats = await stub.tcpHopStats();
+				const doMarks = doStats.marks ?? [];
+				// Pair d_from_w -> d_to_g -> g_from_g -> d_to_w in order
+				const dFrom: number[] = [], dToG: number[] = [], gFrom: number[] = [], dToW: number[] = [];
+				for (const m of doMarks) {
+					if (m.loc === "d_from_w") dFrom.push(m.t);
+					else if (m.loc === "d_to_g") dToG.push(m.t);
+					else if (m.loc === "g_from_g") gFrom.push(m.t);
+					else if (m.loc === "d_to_w") dToW.push(m.t);
+				}
+				const pair = (a: number[], b: number[]) => {
+					const n = Math.min(a.length, b.length);
+					const xs: number[] = [];
+					for (let i = 0; i < n; i++) xs.push(b[i]! - a[i]!);
+					return xs;
+				};
+				const wTo: number[] = [], wFrom: number[] = [];
+				for (const m of marks) {
+					if (m.loc === "w_to_do") wTo.push(m.t);
+					else if (m.loc === "w_from_do") wFrom.push(m.t);
+				}
+				return Response.json({
+					ok: true, n, pipeline, openMs,
+					loopMs: Math.round(loopMs * 1000) / 1000,
+					rps: loopMs > 0 ? Math.round((n * 1000 / loopMs) * 10) / 10 : null,
+					worker_rtt_p50: hopPct(rtts, 50), worker_rtt_p99: hopPct(rtts, 99),
+					worker_write_to_read_p50: hopPct(pair(wTo, wFrom), 50),
+					do_recv_to_guest_write_p50: hopPct(pair(dFrom, dToG), 50),
+					guest_write_to_reply_p50: hopPct(pair(dToG, gFrom), 50),
+					guest_reply_to_do_send_p50: hopPct(pair(gFrom, dToW), 50),
+					do_recv_to_send_p50: hopPct(pair(dFrom, dToW), 50),
+					counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
+					do_dt_p50: {
+						d_from_w_to_d_to_g: hopPct(pair(dFrom, dToG), 50),
+						d_to_g_to_g_from_g: hopPct(pair(dToG, gFrom), 50),
+						g_from_g_to_d_to_w: hopPct(pair(gFrom, dToW), 50),
+					},
+					chunk_bytes: {
+						wTo: marks.filter((m) => m.loc === "w_to_do").map((m) => m.n),
+						wFrom: marks.filter((m) => m.loc === "w_from_do").map((m) => m.n),
+						dFrom: doMarks.filter((m) => m.loc === "d_from_w").map((m) => m.n),
+						dToG: doMarks.filter((m) => m.loc === "d_to_g").map((m) => m.n),
+						gFrom: doMarks.filter((m) => m.loc === "g_from_g").map((m) => m.n),
+						dToW: doMarks.filter((m) => m.loc === "d_to_w").map((m) => m.n),
+					},
+					do_marks_rel: (() => {
+						const t0 = doMarks[0]?.t ?? 0;
+						return doMarks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
+					})(),
+					worker_marks_rel: (() => {
+						const t0 = marks[0]?.t ?? 0;
+						return marks.slice(0, 24).map((m) => ({ loc: m.loc, n: m.n, dt: Math.round((m.t - t0) * 1000) / 1000 }));
+					})(),
+				});
+			}
+			if (rds[2] === "bench" && req.method === "POST") {
+				let b: { n?: unknown; pipeline?: unknown; reuse?: unknown; cmd?: unknown } = {};
+				try { b = await req.json(); } catch { /* defaults */ }
+				return Response.json(await stub.redisBench({
+					n: typeof b.n === "number" ? b.n : undefined,
+					pipeline: typeof b.pipeline === "number" ? b.pipeline : undefined,
+					reuse: typeof b.reuse === "boolean" ? b.reuse : undefined,
+					cmd: typeof b.cmd === "string" ? b.cmd : undefined,
+				}));
+			}
+			if (rds[2] === "flood-crash" && req.method === "POST") {
+				let b: { n?: unknown; mode?: unknown; prefix?: unknown };
+				try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+				if (typeof b.n !== "number") return new Response("n: number\n", { status: 400 });
+				if (b.mode !== "always" && b.mode !== "everysec" && b.mode !== "no") return new Response("mode: always|everysec|no\n", { status: 400 });
+				return Response.json(await stub.redisFloodAndCrash(b.n, b.mode, typeof b.prefix === "string" ? b.prefix : "crash:"));
+			}
+			return new Response("method not allowed\n", { status: 405 });
+		}
 		// /vm/<id>/http/<path>: inbound HTTP to the guest's port 80 on the run-<id> object (the disk of /run/<id>).
 		// Authorization: Bearer <RUN_TOKEN>, or the read/write view key HMAC(RUN_TOKEN, "http:<id>") given once as ?v=,
 		// which is answered with a redirect that sets it as an HttpOnly cookie (ukv) for this prefix and drops it from
@@ -941,11 +2173,46 @@ export default {
 			if (r.status !== 404) return r;
 			return ns.get(ns.idFromName(pr[1]!)).fetch(req);
 		}
+		const kt = /^\/vm\/([A-Za-z0-9_-]{1,64})\/(kotel(?:-verify)?|guest-exec)$/.exec(url.pathname);
+		if (kt && (env as { KOTEL_LOCAL?: string }).KOTEL_LOCAL === "1" && env.RUN_TOKEN && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return ns.get(ns.idFromName(`run-${kt[1]}`)).fetch(req);
 		const m = /^\/vm\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
-		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a terminal's.
+		// "run-<vm>" is the object of /run/<vm>, /job/<vm> and the CI shards: not a generic terminal's.
 		if (!m || m[1]!.startsWith("run-")) return new Response("not found\n", { status: 404 });
-		// The terminal is a shell on the VM: only with ?t=<VM_TOKEN>, and never when the secret is unset.
-		if (!env.VM_TOKEN || !sameToken(url.searchParams.get("t") ?? "", env.VM_TOKEN)) return new Response("unauthorized\n", { status: 401 });
-		return ns.get(ns.idFromName(m[1]!)).fetch(req);
+		// Terminal: ?t=<VM_TOKEN>, or HttpOnly session cookie ukt from a one-time /?code= link.
+		const tTok = url.searchParams.get("t") ?? "";
+		const byToken = !!env.VM_TOKEN && sameToken(tTok, env.VM_TOKEN);
+		const sess = cookieVal(req.headers.get("cookie"), "ukt");
+		const byCookie = !byToken && !!sess && await ns.get(ns.idFromName("term-auth")).termSessionOk(sess);
+		if (!byToken && !byCookie) return new Response("unauthorized\n", { status: 401 });
+		// /?vm=redis96 must attach to the Redis DO (run-redis96), not a fresh object.
+		const redisId = env.REDIS_VM && /^[A-Za-z0-9_-]{1,64}$/.test(env.REDIS_VM) ? env.REDIS_VM : "redis96";
+		const attachWeb = m[1] === redisId;
+		const obj = attachWeb ? `run-${redisId}` : m[1]!;
+		const fwd = new Headers(req.headers);
+		if (attachWeb) fwd.set("X-Unkernel-Attach", "web");
+		return ns.get(ns.idFromName(obj)).fetch(new Request(req, { headers: fwd }));
+	},
+	/**
+	 * Inbound TCP (public beta). Local: triggers.connect on 127.0.0.1:16379.
+	 * Spectrum delivers here in production. Bytes go to the DO via redisPump
+	 * (one RPC with streamed Readable/Writable), then vm.connect(6379).
+	 * Do not pass the inbound Socket over RPC — that reset connections in ~33 ms.
+	 */
+	async connect(socket: Socket, env: Env, ctx: ExecutionContext): Promise<void> {
+		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
+		if (!ns) throw new Error("no VM namespace");
+		const info = await socket.opened.catch(() => ({ localAddress: "", remoteAddress: "" }) as SocketInfo);
+		const addr = String((info as { localAddress?: string })?.localAddress ?? "");
+		const listen = Number(/:(\d+)$/.exec(addr.replace(/\]$/, ""))?.[1] ?? 0) || undefined;
+		const vmId = redisVmId(env, listen);
+		const stub = ns.get(ns.idFromName(`run-${vmId}`));
+		const t0 = Date.now();
+		try {
+			console.log(`[tcp] worker redisPump begin vm=${vmId}`);
+			await stub.redisPump(socket.readable, socket.writable);
+			console.log(`[tcp] worker redisPump done vm=${vmId} ${Date.now() - t0}ms`);
+		} finally {
+			await Promise.allSettled([socket.close()]);
+		}
 	},
 };

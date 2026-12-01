@@ -1,0 +1,62 @@
+{
+  "ok": true,
+  "elapsedMs": 11364,
+  "bootMs": 120,
+  "wallMs": 11433,
+  "memoryMiB": 96,
+  "isolate": {
+    "id": "2606c185",
+    "kernels": 1,
+    "wasmMiB": 96,
+    "live": [
+      "run:3466b5d3:96"
+    ],
+    "crossObjectPulses": 0
+  },
+  "swap": {
+    "mib": 0,
+    "ok": true,
+    "ms": 0
+  },
+  "disk": {
+    "storeReads": 614,
+    "storeBlocksRead": 13656,
+    "aheadBlocks": 4871,
+    "aheadHits": 1317,
+    "saves": 7,
+    "blocksSaved": 34,
+    "blocksDeleted": 1,
+    "rmw": 0,
+    "saveErrors": 0,
+    "memBytes": 0,
+    "store": {
+      "saves": 7,
+      "chunks": 7,
+      "rows": 35,
+      "maxSaveRows": 12,
+      "syncMs": 11,
+      "journaled": 35
+    },
+    "forcedFlushes": 0,
+    "maxDirty": 12,
+    "dirtyMax": 1024,
+    "saveChunk": 1024,
+    "cowRa": {
+      "raMin": 8,
+      "raMax": 128,
+      "aheadMax": 1024
+    }
+  },
+  "synced": true,
+  "results": [
+    {
+      "cmd": "cd /tmp && rm -f mf-gcc && gcc -O0 -o mf-gcc /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf-g",
+      "code": 0,
+      "state": "done",
+      "ms": 8979,
+      "insns": null,
+      "mips": null,
+      "out": "-931534592"
+    }
+  ]
+}

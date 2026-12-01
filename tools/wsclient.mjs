@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // usage: node wsclient.mjs "<ws-url>/vm/<id>?t=<VM_TOKEN>" <seconds> [cmd...]
 const [url, secs, ...cmds] = process.argv.slice(2);
 const ws = new WebSocket(url); ws.binaryType = "arraybuffer";
