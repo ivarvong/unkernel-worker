@@ -61,3 +61,9 @@ comment POST requests, n=100 after a warm-up.
   written in 4.1 s, and restored in 73 ms.
 - 20 job-API jobs with budgets of 30-45 s (269 hops, 234 restores): 20/20 passed on the first try. All 15 hop
   deaths were platform resets ("code was updated"), and every one was replayed.
+
+## Native functions for git (local, opt-in)
+
+Off by default (`NATIVE_FN`). On commander.js, a forced `git repack -f` took 3.7-4.3 s with native functions on
+instead of 29.6-32.0 s with the same patched git computing locally (same pack bytes; local `cf dev`, n=3 each).
+Details: [tools/nativefn/README.md](../tools/nativefn/README.md).

@@ -15,8 +15,9 @@ as `/run/`, and `/run/` refuses while a job runs.
   first part of a save, so a partial save can never pass the restore's generation check.
 - Restore: `streamedSnapshot()` fills the fresh instance's memory straight from the rows, so no buffer the size of
   the machine is needed.
-- Crash safety: the first change to each block since the last checkpoint keeps the old row (`blk_undo`) in the
-  same transaction. A watchdog alarm, re-armed every 20 s, finds a hop that died. The disk is rolled back and the
+- Crash safety: on the default log layout a checkpoint records the last segment (`undo_seg`), and a rollback
+  deletes the segments written after it. On an in-place chunk layout the first change to each chunk since the
+  last checkpoint keeps the old row (`chk_undo`) in the same transaction. A watchdog alarm, re-armed every 20 s, finds a hop that died. The disk is rolled back and the
   hop replayed with a short budget. A job is "lost" after four deaths without progress. Deaths right after a
   deploy, or on a fresh object, aren't counted (`env.VERSION`).
 - CPU estimate: workerd doesn't expose CPU time. The estimate is the wall time since the hop started minus the
@@ -41,6 +42,17 @@ as `/run/`, and `/run/` refuses while a job runs.
 workerd settles `Atomics.waitAsync` outside the request's I/O context. The idle wait's `done()` set `settled` and
 then threw on `clearTimeout`, so the wait never resolved, every later wake was ignored, and the guest stalled
 forever with interrupts pending. The SDK no longer uses the short waitAsync wait in workerd.
+
+## Disk
+
+The data disk (`src/store.ts`) is in the object's SQLite, and rows written are what it costs. A new disk is
+log-structured (layout `log`, the default; `DISK_LAYOUT` picks another): each flush appends its 4 KiB blocks,
+whatever their locality, as packed segment rows of up to 1 MiB, and the newest segment with a block wins. The
+index (block to segment and slot) is rebuilt from the segments at open. There is no read-modify-write, so rows
+written are about bytes flushed / 1 MiB. Space held by overwritten blocks comes back by `compactLog()` between
+runs and jobs. A CI shard reads its golden disk's untouched chunks from R2 on demand, so resetting it is
+deleting its own rows. Disks written by older versions (in-place chunks, and before that one 4 KiB block per row)
+keep their layout and are still read.
 
 ## Memory
 
@@ -68,3 +80,10 @@ stack per task on BL, BLR and RET, so stacks are exact without frame pointers or
 the generated code is unchanged. The host drains the ring every 20 ms and every 2048 records, and
 `kwtel-report.ts` folds the samples into flame graphs. Record times come from their own import
 (`wasm_tel_clock`), because reading the guest clock would step it.
+
+## Native functions (opt-in)
+
+With `NATIVE_FN=1` and a built `src/nativefn.wasm`, a patched guest git sends its hot buffer functions (delta
+window search, zlib, SHA-1, crc32) over AF_VSOCK to the host, which runs the same C as wasm and answers. It is
+off by default, and git falls back to computing locally when the host side is off. Details and measurements:
+[tools/nativefn/README.md](../tools/nativefn/README.md).
