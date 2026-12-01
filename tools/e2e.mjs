@@ -4,7 +4,7 @@
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
 // stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
 // object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
-import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
 const RUN = process.env.E2E_RUN_TOKEN ?? "", VMT = process.env.E2E_VM_TOKEN ?? "";
@@ -322,6 +322,49 @@ if (FULL) stages.push(["swap/terminal", async () => {
 	const out = await term(`${tag}-t2`, [hog(192)], /^HOG_OK \d+MB/m, 240000);
 	must(/^HOG_OK \d+MB/m.test(out), "hog in the terminal", out.slice(-2000));
 	return out.match(/^HOG_OK \d+MB.*/m)[0];
+}]);
+
+if (process.env.E2E_LLMGW === "1") stages.push(["llmgw", async () => {
+	// The LLM gateway (src/net.ts handleLlm; e2e.sh --llmgw starts tools/llmgw-mock.mjs, which 401s any other key).
+	// The key is a fresh random canary in the dev server's .dev.vars; the guest only ever gets "dummy". Checks the
+	// injection (the mock saw the canary on every request, never a guest credential), the refusals, the budget, and
+	// that the canary (raw, hex, base64) is in no /run/ reply (guest env, /proc, an upstream that echoes the
+	// request), nor the dev server log, nor the object's storage.
+	const vars = readFileSync(process.env.E2E_DEV_VARS, "utf8"), key = /^LLM_API_KEY=(.*)$/m.exec(vars)[1].trim();
+	const forms = (b) => { const s = Buffer.from(b); return [s, Buffer.from(s.toString("hex")), ...[0, 1, 2].map((k) => Buffer.from(Buffer.concat([Buffer.alloc(k), s]).toString("base64").slice(4, -4)))]; };
+	const hits = (buf) => forms(key).reduce((n, f) => { let i = -1, c = 0; while ((i = buf.indexOf(f, i + 1)) >= 0) c++; return n + c; }, 0);
+	const req = (head, body = "") => `printf '${head.replace(/\n/g, "\\r\\n")}\\r\\n\\r\\n${body}' | nc -w 10 192.0.2.81 80`;
+	const chat = (content, extra = "") => { const b = JSON.stringify({ model: "mock-1", stream: true, messages: [{ role: "user", content }] }); return req(`POST /v1/chat/completions HTTP/1.1\nHost: 192.0.2.81\ncontent-type: application/json\ncontent-length: ${b.length}${extra}\nconnection: close`, b); };
+	const status = (o) => (/^HTTP\/1\.1 (\d+)/.exec(o ?? "") ?? [])[1];
+	const cmds = [
+		chat("hi", "\nauthorization: Bearer GUEST-AUTH\nx-api-key: GUEST-XKEY\ncookie: c=GUEST-COOKIE\napi-key: GUEST-APIKEY"),
+		chat("ECHO_HEADERS"),
+		req("GET /v1/files HTTP/1.1\nHost: x"),
+		req("DELETE /v1/chat/completions HTTP/1.1\nHost: x"),
+		req("GET http://evil.example/v1/models HTTP/1.1\nHost: evil.example"),
+		req("GET /v1/models/../models HTTP/1.1\nHost: x"),
+		req("CONNECT example.com:443 HTTP/1.1\nHost: example.com:443"),
+		`head -c 9437184 /dev/zero > /tmp/big && { printf 'POST /v1/chat/completions HTTP/1.1\\r\\nHost: x\\r\\ncontent-length: 9437184\\r\\n\\r\\n'; cat /tmp/big; } | nc -w 20 192.0.2.81 80 | head -1; rm -f /tmp/big`,
+		"env; for p in /proc/[0-9]*; do cat $p/environ $p/cmdline 2>/dev/null; echo; done",
+		`for i in $(seq 1 ${Number(process.env.E2E_LLM_BUDGET ?? 12)}); do printf 'GET /v1/models HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | nc -w 10 192.0.2.81 80 | head -1; done | sort | uniq -c`,
+	];
+	const n0 = readFileSync(process.env.E2E_LLM_MOCK_LOG, "utf8").split("\n").filter(Boolean).length;
+	const j = await run(`${tag}-llm`, cmds, { timeoutSec: 300, swap: 0, outMax: 20000 });
+	const o = (i) => String(res(j, i).out ?? "");
+	const seen = readFileSync(process.env.E2E_LLM_MOCK_LOG, "utf8").split("\n").filter(Boolean).slice(n0).map((l) => JSON.parse(l));
+	must(status(o(0)) === "200" && (o(0).match(/"content":"/g) ?? []).length >= 10, `chat ${status(o(0))}: injection failed or no stream`, o(0).slice(0, 600));
+	must(seen.length > 0 && seen.every((r) => r.headers.authorization === `Bearer ${key}`) && !JSON.stringify(seen).includes("GUEST-"), "upstream did not get exactly the canary credential", seen.map((r) => ({ url: r.url, ok: r.ok, keys: Object.keys(r.headers) })));
+	must(status(o(1)) === "400" && /\*{20,}/.test(o(1)), `echo ${status(o(1))}: the echoed credential was not masked`, o(1).slice(0, 400).replaceAll(key, "<KEY>"));
+	const codes = [2, 3, 4, 5, 6].map((i) => status(o(i)));
+	must(codes.join() === "403,403,403,403,405", `refusals ${codes.join()} (want 403,403,403,403,405)`, codes);
+	must(/^HTTP\/1\.1 413/.test(o(7)), `oversize: ${o(7).slice(0, 80)}`);
+	const budget = o(9).replace(/\s+/g, " ").trim();
+	must(/429/.test(budget), `budget: no 429 (${budget})`);
+	const leaks = { replies: hits(Buffer.from(JSON.stringify(j))), devLog: process.env.E2E_DEV_LOG ? hits(readFileSync(process.env.E2E_DEV_LOG)) : 0, storage: 0 };
+	const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (e.isFile()) leaks.storage += hits(readFileSync(p)); } };
+	if (process.env.E2E_STATE_DIR && existsSync(process.env.E2E_STATE_DIR)) walk(process.env.E2E_STATE_DIR);
+	must(!leaks.replies && !leaks.devLog && !leaks.storage, `credential bytes found: ${JSON.stringify(leaks)}`, leaks);
+	return `injected on ${seen.length}/${seen.length} upstream requests, guest creds dropped, echo masked, refusals ${codes.join()}, 413, budget "${budget}", canary hits replies/log/storage 0/0/0`;
 }]);
 
 if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {

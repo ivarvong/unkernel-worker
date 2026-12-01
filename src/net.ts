@@ -66,7 +66,16 @@ export function privateAddress(ip: string): boolean {
 
 const HOP = new Set(["host", "connection", "keep-alive", "proxy-connection", "proxy-authorization", "transfer-encoding", "content-length", "te", "trailer", "upgrade", "expect"]);
 
+/** What a gateway handler gets: write to the guest, reply with a short status and close, close, and the closed state. */
+interface GatewayIo { send(bytes: Uint8Array): Promise<void>; reply(status: number, text: string): Promise<void>; finish(err: Error | null): void; closed(): boolean }
+type GatewayHandler = (lines: string[], body: Uint8Array, io: GatewayIo) => Promise<void>;
+
 function gateway(ev: NetConnectionEvents, log: (m: string) => void, policy: EgressPolicy, onEnd: () => void): NetConnection {
+	return httpServer(ev, log, onEnd, (lines, body, io) => handleHttps(lines, body, io, log, policy));
+}
+
+/** One HTTP/1.1 request per connection, read whole (head and body capped), then `handler`. */
+function httpServer(ev: NetConnectionEvents, log: (m: string) => void, onEnd: () => void, handler: GatewayHandler): NetConnection {
 	let closed = false, paused = false, done = false;
 	let wake: (() => void) | undefined;
 	// The request so far: `buf` grows by doubling (it used to be copied whole on every segment), never past the cap.
@@ -120,7 +129,36 @@ function gateway(ev: NetConnectionEvents, log: (m: string) => void, policy: Egre
 		if (!(n >= 0) || n > GATEWAY_BODY_MAX) throw new Error("413");
 		return buf.length < p + n ? undefined : [lines, buf.subarray(p, p + n)];
 	};
-	const handle = async (lines: string[], body: Uint8Array) => {
+	const io: GatewayIo = { send, reply, finish, closed: () => closed };
+	const handle = (lines: string[], body: Uint8Array) => handler(lines, body, io);
+	queueMicrotask(() => ev.onConnect());
+	return {
+		write(data) {
+			if (closed || done) return;
+			if (len + data.length > GATEWAY_HEAD_MAX + GATEWAY_BODY_MAX + 64 * 1024) { done = true; void reply(413, "gateway: request too large"); return; }
+			if (len + data.length > buf.length) {
+				const nb = new Uint8Array(Math.min(GATEWAY_HEAD_MAX + GATEWAY_BODY_MAX + 64 * 1024, Math.max(buf.length * 2, len + data.length)));
+				nb.set(buf.subarray(0, len)); buf = nb;
+			}
+			buf.set(data, len); len += data.length;
+			let req: [string[], Uint8Array] | undefined;
+			try { req = parse(); } catch (e) { done = true; void reply(Number((e as Error).message) || 400, "gateway: bad request"); return; }
+			if (!req) return;
+			done = true;
+			void handle(...req).catch((e) => { log(`[gw] ${e}`); return reply(502, "gateway: upstream request failed"); });
+		},
+		end() { if (!done) { done = true; void reply(400, "gateway: incomplete request"); } },
+		destroy() { if (!closed) onEnd(); closed = true; buf = new Uint8Array(0); wake?.(); },
+		pause() { paused = true; },
+		resume() { paused = false; const f = wake; wake = undefined; f?.(); },
+		// 0, not `len`: the whole request is needed before fetch(), so a closing window would deadlock any body over
+		// RCVBUF (seen: a 32 MiB upload hung). Memory is bounded by the cap in write() instead.
+		get buffered() { return 0; },
+	};
+}
+
+async function handleHttps(lines: string[], body: Uint8Array, { send, reply, finish, closed }: GatewayIo, log: (m: string) => void, policy: EgressPolicy): Promise<void> {
+		const enc = new TextEncoder();
 		const [method = "", target = ""] = lines[0]!.split(" ");
 		const m = /^\/https\/([a-z0-9.-]+)(\/.*)?$/.exec(target);
 		// Under a strict policy the gateway only reads (npm ci, git over HTTPS): no publish, no POSTing data out.
@@ -149,37 +187,106 @@ function gateway(ev: NetConnectionEvents, log: (m: string) => void, policy: Egre
 			const rd = r.body.getReader();
 			for (;;) {
 				const { done: d, value } = await rd.read();
-				if (d || closed) break;
+				if (d || closed()) break;
 				await send(value);
 			}
-			if (closed) void rd.cancel().catch(() => {});
+			if (closed()) void rd.cancel().catch(() => {});
 		}
 		finish(null);
-	};
-	queueMicrotask(() => ev.onConnect());
+}
+
+/**
+ * The LLM gateway (off unless LLM_GATEWAY=1 and the LLM_UPSTREAM, LLM_API_KEY secrets are set). The guest speaks plain
+ * HTTP/1.1 to LLM_GATEWAY_ADDR:80; the Worker forwards an allowlisted request to the fixed upstream origin with the
+ * real credential added, so the key never enters the guest: not its memory, disk, snapshots or traffic. Guest
+ * credential headers are dropped, the upstream answer is streamed back with its headers filtered and every copy of
+ * the key's bytes replaced (defence in depth: an upstream that echoes the request). Counters and a request budget
+ * are per backend (one VM boot).
+ */
+export const LLM_GATEWAY_ADDR = "192.0.2.81";
+const LLM_ROUTES: ReadonlyArray<readonly [method: "GET" | "POST", path: string]> = [["POST", "/v1/messages"], ["POST", "/v1/chat/completions"], ["GET", "/v1/models"]];
+const LLM_BUDGET_DEFAULT = 200;
+/** Request headers from the guest that never go upstream: hop-by-hop, and anything that could carry a credential. */
+const LLM_DROP = /^(host|connection|keep-alive|proxy-.*|transfer-encoding|content-length|te|trailer|upgrade|expect|authorization|cookie|.*api-key|.*token.*|.*auth.*|.*secret.*|x-forwarded-.*|forwarded|cf-.*)$/;
+/** Upstream response headers the guest gets (everything else, set-cookie included, is dropped). */
+const LLM_KEEP = /^(content-type|cache-control|retry-after|x-request-id|request-id|openai-processing-ms|x-ratelimit-.*|anthropic-ratelimit-.*)$/;
+
+export interface LlmGatewayConfig { upstream: string; key: string; header: string; scheme: string; budget: number }
+export interface LlmGatewayStats { requests: number; refused: number; bytesUp: number; bytesDown: number; upstreamMs: number }
+
+/** From the Worker env; null (gateway off) unless LLM_GATEWAY is "1" and the upstream origin and key are set. */
+export function llmGatewayConfig(env: { LLM_GATEWAY?: string; LLM_UPSTREAM?: string; LLM_API_KEY?: string; LLM_AUTH_HEADER?: string; LLM_BUDGET?: string }): LlmGatewayConfig | null {
+	if (env.LLM_GATEWAY !== "1" || !env.LLM_API_KEY || !env.LLM_UPSTREAM) return null;
+	let origin: string;
+	try { origin = new URL(env.LLM_UPSTREAM).origin; } catch { return null; }
+	if (!/^https?:\/\//.test(origin)) return null;
+	// "authorization: Bearer" (the default), or a bare header name such as "x-api-key" (the key as the value).
+	const [h = "authorization", sc] = (env.LLM_AUTH_HEADER ?? "authorization: Bearer").split(":").map((x) => x.trim());
+	const budget = Number(env.LLM_BUDGET ?? LLM_BUDGET_DEFAULT);
+	return { upstream: origin, key: env.LLM_API_KEY, header: h.toLowerCase(), scheme: sc ? `${sc} ` : "", budget: Number.isInteger(budget) && budget >= 0 ? budget : LLM_BUDGET_DEFAULT };
+}
+
+/** Replaces every occurrence of `secret` in a byte stream, holding back only a tail that could start one. */
+export function scrubber(secret: Uint8Array): { push(b: Uint8Array): Uint8Array; flush(): Uint8Array } {
+	const mask = new Uint8Array(secret.length).fill(0x2a); // '*'
+	let carry = new Uint8Array(0);
+	const startsAt = (d: Uint8Array, i: number) => { for (let j = 0; j < secret.length && i + j < d.length; j++) if (d[i + j] !== secret[j]) return false; return true; };
 	return {
-		write(data) {
-			if (closed || done) return;
-			if (len + data.length > GATEWAY_HEAD_MAX + GATEWAY_BODY_MAX + 64 * 1024) { done = true; void reply(413, "gateway: request too large"); return; }
-			if (len + data.length > buf.length) {
-				const nb = new Uint8Array(Math.min(GATEWAY_HEAD_MAX + GATEWAY_BODY_MAX + 64 * 1024, Math.max(buf.length * 2, len + data.length)));
-				nb.set(buf.subarray(0, len)); buf = nb;
+		push(b) {
+			const d = new Uint8Array(carry.length + b.length);
+			d.set(carry); d.set(b, carry.length);
+			let hold = d.length;
+			for (let i = 0; i < d.length; i++) {
+				if (!startsAt(d, i)) continue;
+				if (i + secret.length <= d.length) { d.set(mask, i); i += secret.length - 1; } else { hold = i; break; }
 			}
-			buf.set(data, len); len += data.length;
-			let req: [string[], Uint8Array] | undefined;
-			try { req = parse(); } catch (e) { done = true; void reply(Number((e as Error).message) || 400, "gateway: bad request"); return; }
-			if (!req) return;
-			done = true;
-				void handle(...req).catch((e) => { log(`[gw] ${e}`); return reply(502, "gateway: upstream request failed"); });
+			carry = d.slice(hold);
+			return d.subarray(0, hold);
 		},
-		end() { if (!done) { done = true; void reply(400, "gateway: incomplete request"); } },
-		destroy() { if (!closed) onEnd(); closed = true; buf = new Uint8Array(0); wake?.(); },
-		pause() { paused = true; },
-		resume() { paused = false; const f = wake; wake = undefined; f?.(); },
-		// 0, not `len`: the whole request is needed before fetch(), so a closing window would deadlock any body over
-		// RCVBUF (seen: a 32 MiB upload hung). Memory is bounded by the cap in write() instead.
-		get buffered() { return 0; },
+		flush() { const c = carry; carry = new Uint8Array(0); return c; },
 	};
+}
+
+async function handleLlm(lines: string[], body: Uint8Array, { send, reply, finish, closed }: GatewayIo, log: (m: string) => void, cfg: LlmGatewayConfig, st: LlmGatewayStats): Promise<void> {
+	const [method = "", target = "", version = "", ...rest] = lines[0]!.split(" ");
+	// Origin-form targets that match a route exactly: no absolute URIs, CONNECT, queries, encodings or dot segments.
+	const route = rest.length === 0 && version.startsWith("HTTP/1.") && LLM_ROUTES.some(([m, p]) => m === method && p === target);
+	if (!route) { st.refused++; log(`[llm] refused ${method.slice(0, 10)} ${target.slice(0, 80).split("?")[0]}`); return reply(method === "CONNECT" ? 405 : 403, "llm gateway: route not allowed"); }
+	if (st.requests >= cfg.budget) { st.refused++; log(`[llm] budget ${cfg.budget} spent`); return reply(429, "llm gateway: request budget spent"); }
+	st.requests++;
+	const headers = new Headers();
+	for (const l of lines.slice(1)) {
+		const i = l.indexOf(":");
+		const k = l.slice(0, i).trim().toLowerCase();
+		if (i > 0 && !LLM_DROP.test(k) && k !== cfg.header) headers.append(k, l.slice(i + 1).trim());
+	}
+	headers.set(cfg.header, cfg.scheme + cfg.key);
+	const t = Date.now();
+	const r = await fetch(cfg.upstream + target, { method, headers, body: method === "POST" ? body : undefined, redirect: "manual" });
+	st.bytesUp += body.length;
+	if (r.status >= 300 && r.status < 400) { void r.body?.cancel(); log(`[llm] ${method} ${target} -> ${r.status} refused (redirect)`); return reply(502, "llm gateway: upstream redirect refused"); }
+	const enc = new TextEncoder(), sc = scrubber(enc.encode(cfg.key));
+	let head = `HTTP/1.1 ${r.status} ${(r.statusText || "-").replace(/[^\x20-\x7e]/g, "")}\r\n`;
+	for (const [k, v] of r.headers) if (LLM_KEEP.test(k) && !v.includes(cfg.key)) head += `${k}: ${v.replace(/[\r\n]/g, "")}\r\n`;
+	await send(enc.encode(head + "connection: close\r\n\r\n"));
+	let first = 0;
+	if (r.body) {
+		const rd = r.body.getReader();
+		for (;;) {
+			const { done: d, value } = await rd.read();
+			if (d || closed()) break;
+			if (!first) first = Date.now() - t;
+			const out = sc.push(value);
+			st.bytesDown += out.length;
+			if (out.length) await send(out);
+		}
+		if (closed()) void rd.cancel().catch(() => {});
+		else { const tail = sc.flush(); st.bytesDown += tail.length; if (tail.length) await send(tail); }
+	}
+	const ms = Date.now() - t;
+	st.upstreamMs += ms;
+	log(`[llm] ${method} ${target} -> ${r.status} first=${first}ms total=${ms}ms n=${st.requests}/${cfg.budget} up=${st.bytesUp}B down=${st.bytesDown}B`);
+	finish(null);
 }
 
 const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
@@ -187,7 +294,8 @@ const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
 	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
 };
 
-export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS): NetBackend {
+export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null): NetBackend & { llmStats: LlmGatewayStats } {
+	const llmStats: LlmGatewayStats = { requests: 0, refused: 0, bytesUp: 0, bytesDown: 0, upstreamMs: 0 };
 	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
 	let logged = 0;
 	const log = (m: string) => { if (logged < LOG_MAX) log0(m.slice(0, 300)); else if (logged === LOG_MAX) log0("[net] further log lines dropped"); logged++; };
@@ -196,9 +304,14 @@ export function socketsBackend(log0: (m: string) => void = () => {}, policy: Egr
 	const resolved = new Set<string>();
 	let conns = 0, lookups = 0;
 	return {
+		llmStats,
 		connect({ host, port }, ev) {
 			if (conns >= MAX_CONNS) { log(`[net] refused ${host}:${port}: ${MAX_CONNS} connections open`); return refused(ev, "too many connections"); }
 			if (host === GATEWAY && port === 80) { conns++; let ended = false; return gateway(ev, log, policy, () => { if (!ended) { ended = true; conns--; } }); }
+			if (llm && host === LLM_GATEWAY_ADDR && port === 80) {
+				conns++; let ended = false;
+				return httpServer(ev, log, () => { if (!ended) { ended = true; conns--; } }, (lines, body, io) => handleLlm(lines, body, io, log, llm, llmStats));
+			}
 			if (privateAddress(host) || (!policy.open && (!resolved.has(host) || !policy.ports.includes(port)))) {
 				log(`[net] egress refused ${host}:${port}`);
 				return refused(ev, "egress not allowed");

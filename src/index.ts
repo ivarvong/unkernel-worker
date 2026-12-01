@@ -13,7 +13,7 @@ import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
 import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
-import { egressPolicy, socketsBackend } from "./net.ts";
+import { egressPolicy, llmGatewayConfig, socketsBackend } from "./net.ts";
 import { vclock } from "../unkernel/js/core/wasi.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
@@ -184,6 +184,8 @@ function hopPct(xs: number[], p: number): number | null {
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
+	/** The LLM gateway (net.ts): null unless LLM_GATEWAY=1 with LLM_UPSTREAM and LLM_API_KEY set. */
+	#llm() { return llmGatewayConfig(this.env as Parameters<typeof llmGatewayConfig>[0]); }
 	/** Rows written by this instance (countRows). */
 	#acct: { rows: number; statements: number; reads?: number } = { rows: 0, statements: 0, reads: 0 };
 	constructor(ctx: DurableObjectState, env: unknown) {
@@ -318,7 +320,7 @@ export class VM extends DurableObject {
 			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
 			distro: disk,
 			disks: [data],
-			net: socketsBackend((m) => console.log(m), this.#egress()),
+			net: socketsBackend((m) => console.log(m), this.#egress(), this.#llm()),
 			consoleSize: size,
 			onOutput: (b) => this.#output(b),
 			log: (m) => console.log(m),
@@ -354,6 +356,7 @@ export class VM extends DurableObject {
 		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
+		llm: () => this.#llm(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
 		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); },
@@ -664,7 +667,7 @@ export class VM extends DurableObject {
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
 			const vm = await createKernelOn(platform, {
-				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress()),
+				jit: false, memoryMiB, distro: disk, net: socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), this.#llm()),
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				...(tel ? { telemetry: { period: tel.period ?? 100000 } } : {}),
@@ -1082,7 +1085,7 @@ export class VM extends DurableObject {
 		if (snap) {
 			try {
 				vm = vmRef = await createKernelOn(platform, {
-					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
+					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm()), disks: [data],
 					consoleSize: { cols: 80, rows: 24 },
 					onOutput: (b) => this.#output(b),
 					log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
@@ -1101,7 +1104,7 @@ export class VM extends DurableObject {
 		if (!vmRef) {
 			this.#webBootInfo.path = this.#snapSkip === "none" || !this.#snapSkip ? "cold" : "cold-after-skip";
 			vm = vmRef = await createKernelOn(platform, {
-				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress()), disks: [data],
+				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm()), disks: [data],
 				consoleSize: { cols: 80, rows: 24 },
 				onOutput: (b) => this.#output(b),
 				log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
