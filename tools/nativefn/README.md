@@ -10,6 +10,8 @@ the same C as wasm (inflate and crc32: workerd's native `node:zlib`) and sends t
 | `create_delta_index`, `create_delta` (`diff-delta.c`) | same | other callers (with a `pack.windowMemory` limit, `diff --binary`) |
 | `do_compress` (pack-objects) | zlib deflate (wasm zlib 1.3.2; `NATIVE_DEFLATE=1`: native, packs valid but not byte-identical) | always |
 | `unpack_compressed_entry` (`packfile.c`) | native `node:zlib` inflateSync | entries >= 128 B |
+| `unpack_entry_data` (`builtin/index-pack.c`, first pass) | `ZSCAN`: zlib inflate to stream end + crc32 + sha1dc of the object; data back only for non-deltas | every entry (falls back if the stream does not end in the buffered bytes) |
+| `unpack_data` (`builtin/index-pack.c`, resolving deltas) | native `node:zlib` inflateSync | whole objects, 128 B to 3 MiB |
 | `git_SHA1DCUpdate` (`sha1dc_git.c`) | sha1dc `SHA1DCUpdate`, collision detection on | updates >= 1 KiB |
 | `crc32` (`git-zlib.h`) | native `node:zlib` crc32 | buffers >= 1 KiB |
 
@@ -49,7 +51,8 @@ Needs zig 0.16.0 (checked), curl, and on macOS `llvm-strip` (Homebrew `llvm`) fo
    (RUN_TOKEN; at most 32 MiB), or bake a golden with `tools/nativefn/golden.sh <name>`.
 3. Run it with `GIT_EXEC_PATH=/home/user/kwgit /home/user/kwgit/git ...` (subcommands must find this git, not
    Alpine's). For `clone`/`fetch` over https, link Alpine's `git-remote-https` into that directory (golden.sh does).
-   `GIT_KW_NATIVE=0` turns native functions off for one command.
+   `GIT_KW_NATIVE=0` turns native functions off for one command; `GIT_KW_ZSCAN=0` and `GIT_KW_IPINFLATE=0` turn off
+   only index-pack's first and second pass (for measurements).
 
 `/run/` reports per-command host counters as `nativeFn` (frames, bytes, per-op calls, host ms, `refused`; the
 isolate-wide peaks `srcPeak`, `srcAllPeak`, `openPeak`, `memPeak`).
