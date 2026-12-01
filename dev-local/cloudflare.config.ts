@@ -12,6 +12,9 @@ export default {
 		assets: {},
 		limits: { cpuMs: 300000 },
 		exports: {
+			// Static git mirrors (src/mirror.ts): cached; the default entrypoint stays uncached. Inert unless MIRROR=1.
+			default: exports.worker({ cache: { enabled: false } }),
+			GitMirror: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
 			CI: exports.durableObject({ storage: "sqlite" }),
 			Platform: exports.durableObject({ storage: "sqlite" }),

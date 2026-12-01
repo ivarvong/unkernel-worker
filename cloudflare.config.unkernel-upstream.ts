@@ -15,6 +15,9 @@ export default {
 		observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
 		limits: { cpuMs: 300000 },
 		exports: {
+			// Static git mirrors (src/mirror.ts): cached; the default entrypoint stays uncached. Inert unless MIRROR=1.
+			default: exports.worker({ cache: { enabled: false } }),
+			GitMirror: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {

@@ -16,6 +16,8 @@ import { coreDevices } from "../unkernel/js/core/devices.ts";
 import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
 import { fakeAi } from "./llm-fake.ts";
+import { GitMirror, mirrorRange, mirrorNet } from "./mirror.ts";
+export { GitMirror };
 import { vclock, starve } from "../unkernel/js/core/wasi.ts";
 import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
@@ -197,6 +199,8 @@ function hopPct(xs: number[], p: number): number | null {
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
+	/** The guest's mirror addresses (mirror.ts): upload sink and read route; null unless MIRROR=1. */
+	#mirror() { return mirrorNet(this.env as Parameters<typeof mirrorNet>[0], (this.ctx as unknown as { exports?: { GitMirror?: Fetcher } }).exports?.GitMirror ?? null); }
 	/**
 	 * The LLM gateway (net.ts): null unless LLM_GATEWAY=1 with LLM_UPSTREAM and LLM_API_KEY set, or LLM_UPSTREAM=binding
 	 * with the AI binding (llm-ai.ts; under E2E_HOOKS=1, LLM_FAKE_AI=1 swaps in the recorded fake). The binding mode's
@@ -356,7 +360,7 @@ export class VM extends DurableObject {
 			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
 			distro: disk,
 			disks: [data],
-			net: socketsBackend((m) => console.log(m), this.#egress(), this.#llm()),
+			net: socketsBackend((m) => console.log(m), this.#egress(), this.#llm(), undefined, this.#mirror()),
 			consoleSize: size,
 			onOutput: (b) => this.#output(b),
 			log: (m) => console.log(m),
@@ -393,6 +397,7 @@ export class VM extends DurableObject {
 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
 		llm: () => this.#llm(),
+		mirror: () => this.#mirror(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
 		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
@@ -705,7 +710,7 @@ export class VM extends DurableObject {
 			out.isolate = adm.isolate;
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
-			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm);
+			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm, undefined, this.#mirror());
 			// The gateway's counters in the reply: this boot's, and (binding mode) the VM's ledger with its cost.
 			if (llm) Object.defineProperty(out, "llm", { enumerable: true, get: () => {
 				const boot = { ...net.llmStats, costUsd: llmCostUsd({ input: net.llmStats.inputTokens, output: net.llmStats.outputTokens }) };
@@ -1289,7 +1294,7 @@ export class VM extends DurableObject {
 		if (snap) {
 			try {
 				vm = vmRef = await createKernelOn(platform, {
-					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm(), () => this.#trace), disks: [data],
+					jit: false, restore: snap, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm(), () => this.#trace, this.#mirror()), disks: [data],
 					consoleSize: { cols: 80, rows: 24 },
 					onOutput: (b) => this.#output(b),
 					log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
@@ -1308,7 +1313,7 @@ export class VM extends DurableObject {
 		if (!vmRef) {
 			this.#webBootInfo.path = this.#snapSkip === "none" || !this.#snapSkip ? "cold" : "cold-after-skip";
 			vm = vmRef = await createKernelOn(platform, {
-				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm(), () => this.#trace), disks: [data],
+				jit: false, memoryMiB: adm.mib, distro: disk, net: socketsBackend(log, this.#egress(), this.#llm(), () => this.#trace, this.#mirror()), disks: [data],
 				consoleSize: { cols: 80, rows: 24 },
 				onOutput: (b) => this.#output(b),
 				log: (m) => log(m.startsWith("[host] block") ? `${m} isolate=${JSON.stringify(isolateInfo())}` : m),
@@ -2888,6 +2893,14 @@ export default {
 		const url = new URL(req.url);
 		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
 		if (!ns) return new Response("no VM namespace\n", { status: 500 });
+		// GET/HEAD /git/<host>/<org>/<repo>.git/<file>: a static mirror (mirror.ts), read-only, through the cached
+		// GitMirror entrypoint. Off unless MIRROR=1. Range on objects above the cache's size limit: R2 directly.
+		if (url.pathname.startsWith("/git/") && (env as { MIRROR?: string }).MIRROR === "1") {
+			const big = env.GOLDEN ? await mirrorRange(req, env.GOLDEN) : null;
+			if (big) return big;
+			const gm = (ctx as unknown as { exports?: { GitMirror?: Fetcher } }).exports?.GitMirror;
+			return gm ? gm.fetch(req) : new Response("no GitMirror entrypoint\n", { status: 500 });
+		}
 		// One-time 10-minute terminal sign-in code. Minted with RUN_TOKEN; visiting /?code= sets HttpOnly cookie ukt.
 		if (url.pathname === "/terminal/code") {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });

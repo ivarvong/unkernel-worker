@@ -2,6 +2,7 @@
 // The guest's network on Workers: TCP through cloudflare:sockets connect(),
 // DNS over HTTPS. No UDP (the SDK answers DHCP and DNS itself).
 import { connect } from "cloudflare:sockets";
+import { MIRROR_SINK_ADDR, MIRROR_READ_ADDR, mirrorSinkConn, mirrorReadConn, type MirrorNet } from "./mirror.ts";
 import { LLM_AI_MODEL, aiCompletion, aiModels, aiRequest, aiStream, isEffort, type AiBinding, type AiModeConfig, type AiRequest, type LlmLedger } from "./llm-ai.ts";
 import { chunkKind, type Trace } from "./trace.ts";
 import type { NetBackend, NetConnection, NetConnectionEvents } from "../unkernel/js/core/net.ts";
@@ -409,7 +410,8 @@ const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
 	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
 };
 
-export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null, traceRef: TraceRef = noTrace): NetBackend & { llmStats: LlmGatewayStats } {
+/** `mirror`: the mirror upload sink (MIRROR_SINK_ADDR:80) and read route (MIRROR_READ_ADDR:80), only when given (mirror.ts). */
+export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null, traceRef: TraceRef = noTrace, mirror: MirrorNet | null = null): NetBackend & { llmStats: LlmGatewayStats } {
 	const llmStats: LlmGatewayStats = { requests: 0, refused: 0, bytesUp: 0, bytesDown: 0, upstreamMs: 0, inputTokens: 0, outputTokens: 0 };
 	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
 	let logged = 0;
@@ -427,6 +429,8 @@ export function socketsBackend(log0: (m: string) => void = () => {}, policy: Egr
 				conns++; let ended = false;
 				return httpServer(ev, log, () => { if (!ended) { ended = true; conns--; } }, (lines, body, io) => handleLlm(lines, body, io, log, llm, llmStats, traceRef));
 			}
+			if (mirror?.sink && host === MIRROR_SINK_ADDR && port === 80) { const sink = mirror.sink; conns++; let ended = false; return mirrorSinkConn(ev, log, sink, () => { if (!ended) { ended = true; conns--; } }); }
+			if (mirror?.read && host === MIRROR_READ_ADDR && port === 80) { const read = mirror.read; conns++; let ended = false; return mirrorReadConn(ev, log, read, () => { if (!ended) { ended = true; conns--; } }); }
 			if (privateAddress(host) || (!policy.open && (!resolved.has(host) || !policy.ports.includes(port)))) {
 				log(`[net] egress refused ${host}:${port}`);
 				return refused(ev, "egress not allowed");

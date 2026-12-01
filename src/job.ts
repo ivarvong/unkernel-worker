@@ -20,6 +20,7 @@ import { starve, vclock, yieldGate } from "../unkernel/js/core/wasi.ts";
 import { ioPulse, journalRows, rollbackJournal, storedGen, clearJournal, compactLog, guestPrelude, type DiskConfig } from "./store.ts";
 const guestPreludeOf = (c: Record<string, unknown>) => guestPrelude(c as unknown as DiskConfig);
 import { socketsBackend, type EgressPolicy, type LlmGatewayConfig } from "./net.ts";
+import type { MirrorNet } from "./mirror.ts";
 import { swapLine } from "./swap.ts";
 
 /** Snapshot rows: under the 2 MB SQLite row limit. */
@@ -82,6 +83,8 @@ export interface JobDeps {
 	egress(): EgressPolicy;
 	/** The LLM gateway, or null when it is off (net.ts). */
 	llm(): LlmGatewayConfig | null;
+	/** The guest's mirror addresses (mirror.ts), or null. */
+	mirror?(): MirrorNet | null;
 	/** SQLite rows this instance has written so far (index.ts countRows). */
 	rowsWritten?(): number;
 	/** A job with `notify` ended: hand its status to the CI run (an outgoing call; it never holds an incoming event open on this VM). */
@@ -418,7 +421,7 @@ export class JobRunner {
 			if (!j.checkpoints) {
 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear", disk: j.disk });
 				vm = await createKernelOn(this.#d.platform, {
-					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm()),
+					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm(), undefined, this.#d.mirror?.() ?? null),
 					disks: [data], onOutput: () => {}, log,
 					...(j.telemetry ? { telemetry: { period: j.telemetry.period, keepLog: true, maxSamples: 200000 } } : {}),
 				}) as KernelInstance;
@@ -432,7 +435,7 @@ export class JobRunner {
 				})());
 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse", disk: j.disk });
 				vm = await createKernelOn(this.#d.platform, {
-					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm()),
+					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm(), undefined, this.#d.mirror?.() ?? null),
 					disks: [data], onOutput: () => {}, log,
 					...(j.telemetry ? { telemetry: { period: j.telemetry.period, keepLog: true, maxSamples: 200000 } } : {}),
 				}) as KernelInstance;
