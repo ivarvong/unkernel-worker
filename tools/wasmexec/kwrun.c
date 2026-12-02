@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // kwrun: run a WebAssembly (WASI preview1) program on the HOST as compiled code, with this guest process as its
-// syscall proxy. `kwrun prog.wasm args...` (or `./prog.wasm args...` through binfmt_misc) sends the module, argv,
-// environ to the host over AF_VSOCK port 5556 (src/wasmexec.ts), then executes the host's file/process requests
+// syscall proxy. `kwrun prog.wasm args...` (or `./prog.wasm args...` through binfmt_misc) sends the module's sha256 and
+// size (not its bytes), argv and environ to the host over AF_VSOCK port 5556 (src/wasmexec.ts); a host that has no
+// object for that hash pulls the module once, in 1 MiB OP_PREADs on the module's fd, into R2. Then kwrun executes the host's file/process requests
 // as real Linux syscalls in this process, so fds 0/1/2, pipes, redirection, cwd and exit codes are the shell's.
 // WASI fd n == this process's fd n: fds 3 and 4 are the preopens "/" and ".".
 //
-// Wire (little endian). guest->host HELLO: [u32 len][u32 op=0][u32 argc][u32 envc][u32 wasmlen][argv\0..][env\0..][wasm]
+// Wire (little endian). guest->host HELLO: [u32 len][u32 op=20][u32 argc][u32 envc][u32 module fd][u64 size][32 B sha256][argv\0..][env\0..]
 // host->guest request: [u32 len][u32 op][body] (len counts op + body); guest->host reply: [u32 len][i32 ret][payload] (ret < 0: -errno).
 // Static aarch64 musl: zig cc -target aarch64-linux-musl -O2 kwrun.c -o kwrun
 #define _GNU_SOURCE
@@ -18,16 +19,23 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <sys/syscall.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #include <linux/vm_sockets.h>
 
 #define PORT 5556
-enum { OP_HELLO = 0, OP_EXIT = 1, OP_WRITEV = 2, OP_READ = 3, OP_PREAD = 4, OP_PWRITE = 5, OP_OPENAT = 6, OP_CLOSE = 7,
+enum { OP_HELLO_REF = 20, OP_EXIT = 1, OP_WRITEV = 2, OP_READ = 3, OP_PREAD = 4, OP_PWRITE = 5, OP_OPENAT = 6, OP_CLOSE = 7,
 	OP_SEEK = 8, OP_FSTAT = 9, OP_FSTATAT = 10, OP_GETDENTS = 11, OP_MKDIRAT = 12, OP_UNLINKAT = 13, OP_RENAMEAT = 14,
 	OP_GETFL = 15, OP_READLINKAT = 16, OP_FTRUNCATE = 17, OP_FSYNC = 18, OP_BATCH = 19 };
 
 static int sock;
+// KWT=1: guest-clock stamps (CLOCK_BOOTTIME, the clock of /proc/uptime, s) printed to stderr at exit:
+// start, sha (module hash known), conn (vsock connected), hello (sent), first (first host frame), exit (OP_EXIT), frames.
+static int kwt; static double T[6]; static unsigned long frames;
+static double now_s(void) { struct timespec t; clock_gettime(CLOCK_BOOTTIME, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static void kwt_out(void) { if (kwt) dprintf(2, "kwrun-t start=%.4f sha=%.4f conn=%.4f hello=%.4f first=%.4f exit=%.4f frames=%lu\n", T[0], T[1], T[2], T[3], T[4], now_s(), frames); }
 static uint8_t *out; static size_t outcap;
 
 static void die(const char *m) { dprintf(2, "kwrun: %s: %s\n", m, strerror(errno)); _exit(127); }
@@ -58,7 +66,7 @@ static inline int64_t R(int64_t x) { return x < 0 ? -errno : x; } // a function:
 static int64_t one(uint32_t op, uint8_t *b, uint32_t len, size_t *plen, size_t at) {
 	*plen = 0;
 	switch (op) {
-	case OP_EXIT: _exit((int)u32(b));
+	case OP_EXIT: kwt_out(); _exit((int)u32(b));
 	case OP_WRITEV: { // repeated [u32 fd][u32 n][bytes]: every write is complete or the first error is returned
 		for (uint32_t o = 0; o + 8 <= len;) { int fd = u32(b + o); uint32_t n = u32(b + o + 4); const uint8_t *d = b + o + 8;
 			while (n) { ssize_t r = write(fd, d, n); if (r < 0 && errno == EINTR) continue; if (r < 0) return -errno; d += r; n -= r; }
@@ -110,34 +118,118 @@ static int64_t one(uint32_t op, uint8_t *b, uint32_t len, size_t *plen, size_t a
 	}
 }
 
+// SHA-256 (FIPS 180-4) of the module, streamed in 1 MiB reads.
+static const uint32_t K[64] = { 0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,
+	0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,
+	0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,
+	0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,
+	0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,
+	0xbef9a3f7,0xc67178f2 };
+#define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
+static void sha_block(uint32_t *h, const uint8_t *p) {
+	uint32_t w[64], a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
+	for (int i = 0; i < 16; i++) w[i] = (uint32_t)p[4 * i] << 24 | p[4 * i + 1] << 16 | p[4 * i + 2] << 8 | p[4 * i + 3];
+	for (int i = 16; i < 64; i++) w[i] = w[i - 16] + (ROR(w[i - 15], 7) ^ ROR(w[i - 15], 18) ^ (w[i - 15] >> 3)) + w[i - 7] + (ROR(w[i - 2], 17) ^ ROR(w[i - 2], 19) ^ (w[i - 2] >> 10));
+	for (int i = 0; i < 64; i++) {
+		uint32_t t1 = k + (ROR(e, 6) ^ ROR(e, 11) ^ ROR(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i], t2 = (ROR(a, 2) ^ ROR(a, 13) ^ ROR(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+		k = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+	}
+	h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += k;
+}
+static void sha256_fd(int fd, uint64_t size, uint8_t out32[32]) {
+	uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+	enum { CH = 1 << 20 }; uint8_t *buf = malloc(CH + 128); if (!buf) die("oom");
+	uint64_t off = 0;
+	for (;;) {
+		ssize_t r = pread(fd, buf, CH, off); if (r < 0) die("read wasm");
+		off += r;
+		if (r < CH || off == size) { // last chunk: pad in place
+			size_t n = r, full = n & ~63ul; for (size_t i = 0; i < full; i += 64) sha_block(h, buf + i);
+			size_t rem = n - full; memmove(buf, buf + full, rem); buf[rem++] = 0x80;
+			size_t tot = rem + 8 <= 64 ? 64 : 128; memset(buf + rem, 0, tot - rem);
+			uint64_t bits = off * 8; for (int i = 0; i < 8; i++) buf[tot - 1 - i] = bits >> (8 * i);
+			for (size_t i = 0; i < tot; i += 64) sha_block(h, buf + i);
+			break;
+		}
+		for (size_t i = 0; i < CH; i += 64) sha_block(h, buf + i);
+	}
+	if (off != size) { dprintf(2, "kwrun: module changed while hashing\n"); _exit(127); }
+	free(buf);
+	for (int i = 0; i < 8; i++) { out32[4 * i] = h[i] >> 24; out32[4 * i + 1] = h[i] >> 16; out32[4 * i + 2] = h[i] >> 8; out32[4 * i + 3] = h[i]; }
+}
+// The module's sha256, cached in the xattr user.kwrun.sha256 as "<64 hex> <ino> <size> <mtime ns>" so a module is
+// hashed once, not every run (a whole-file hash is seconds for a 48 MB module in the guest). A stale cache needs a
+// write that keeps size and mtime; an object the host stores is still checked against the hash by R2 on upload.
+// A sidecar "<module>.sha256" holding "<64 hex> <size>", written where the module is built or uploaded, is used first
+// when its size matches and it is not older than the module, so even the first run on a VM does not hash.
+static int hexsha(const char *t, uint8_t sha[32]) {
+	static const char *hx = "0123456789abcdef"; int ok = 1;
+	for (int i = 0; i < 32 && ok; i++) { const char *a = strchr(hx, t[2 * i]), *b = strchr(hx, t[2 * i + 1]); ok = t[2 * i] && t[2 * i + 1] && a && b; if (ok) sha[i] = (a - hx) << 4 | (b - hx); }
+	return ok;
+}
+static int sidecar_sha(const char *path, const struct stat *s, uint8_t sha[32]) {
+	char sp[4096], t[128]; struct stat ss;
+	if (snprintf(sp, sizeof sp, "%s.sha256", path) >= (int)sizeof sp) return 0;
+	int f = open(sp, O_RDONLY | O_CLOEXEC); if (f < 0) return 0;
+	ssize_t n = fstat(f, &ss) == 0 ? read(f, t, sizeof t - 1) : -1; close(f);
+	if (n < 66 || t[64] != ' ') return 0;
+	t[n] = 0;
+	if (strtoull(t + 65, NULL, 10) != (unsigned long long)s->st_size) return 0;
+	if (ss.st_mtim.tv_sec < s->st_mtim.tv_sec || (ss.st_mtim.tv_sec == s->st_mtim.tv_sec && ss.st_mtim.tv_nsec < s->st_mtim.tv_nsec)) return 0;
+	return hexsha(t, sha);
+}
+static void module_sha(const char *path, int fd, const struct stat *s, uint8_t sha[32]) {
+	if (sidecar_sha(path, s, sha)) return;
+	char want[160], got[160]; static const char *hx = "0123456789abcdef";
+	int wl = snprintf(want, sizeof want, " %llu %llu %llu", (unsigned long long)s->st_ino, (unsigned long long)s->st_size,
+		(unsigned long long)(s->st_mtim.tv_sec * 1000000000ull + s->st_mtim.tv_nsec));
+	ssize_t gl = fgetxattr(fd, "user.kwrun.sha256", got, sizeof got - 1);
+	if (gl == 64 + wl && memcmp(got + 64, want, wl) == 0) {
+		int ok = 1;
+		for (int i = 0; i < 32 && ok; i++) { const char *a = strchr(hx, got[2 * i]), *b = strchr(hx, got[2 * i + 1]); ok = a && b && *a && *b; if (ok) sha[i] = (a - hx) << 4 | (b - hx); }
+		if (ok) return;
+	}
+	sha256_fd(fd, s->st_size, sha);
+	for (int i = 0; i < 32; i++) { got[2 * i] = hx[sha[i] >> 4]; got[2 * i + 1] = hx[sha[i] & 15]; }
+	memcpy(got + 64, want, wl);
+	(void)fsetxattr(fd, "user.kwrun.sha256", got, 64 + wl, 0); // best effort: no xattrs means hashing every run
+}
+
 int main(int argc, char **argv, char **envp) {
 	if (argc < 2) { dprintf(2, "usage: kwrun prog.wasm [args...]\n"); return 2; }
-	int wf = open(argv[1], O_RDONLY | O_CLOEXEC); if (wf < 0) die(argv[1]);
+	for (char **e = envp; *e; e++) if (!strcmp(*e, "KWT=1")) kwt = 1;
+	if (kwt) T[0] = now_s();
+	int w0 = open(argv[1], O_RDONLY | O_CLOEXEC); if (w0 < 0) die(argv[1]);
+	int wf = fcntl(w0, F_DUPFD_CLOEXEC, 10); close(w0); // the host pulls a module it lacks with OP_PREAD on this fd
 	struct stat ws; if (fstat(wf, &ws) < 0) die("fstat");
+	uint8_t sha[32]; module_sha(argv[1], wf, &ws, sha);
+	if (kwt) T[1] = now_s();
 	size_t slen = 0; int envc = 0;
 	for (int i = 1; i < argc; i++) slen += strlen(argv[i]) + 1;
 	for (char **e = envp; *e; e++, envc++) slen += strlen(*e) + 1;
-	size_t blen = 12 + slen + ws.st_size;
+	size_t blen = 52 + slen;
 	uint8_t *h = malloc(8 + blen); if (!h) die("oom");
-	put32(h, blen + 4); put32(h + 4, OP_HELLO); put32(h + 8, argc - 1); put32(h + 12, envc); put32(h + 16, ws.st_size);
-	uint8_t *p = h + 20;
+	put32(h, blen + 4); put32(h + 4, OP_HELLO_REF); put32(h + 8, argc - 1); put32(h + 12, envc); put32(h + 16, wf); put64(h + 20, ws.st_size);
+	memcpy(h + 28, sha, 32);
+	uint8_t *p = h + 60;
 	for (int i = 1; i < argc; i++) { size_t l = strlen(argv[i]) + 1; memcpy(p, argv[i], l); p += l; }
 	for (char **e = envp; *e; e++) { size_t l = strlen(*e) + 1; memcpy(p, *e, l); p += l; }
-	for (size_t got = 0; got < (size_t)ws.st_size;) { ssize_t r = read(wf, p + got, ws.st_size - got); if (r <= 0) die("read wasm"); got += r; }
-	close(wf);
 	// fds 3 and 4 are the WASI preopens "/" and "."; everything kwrun owns lives at >= 5.
 	int s = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0); if (s < 0) die("socket");
 	sock = fcntl(s, F_DUPFD_CLOEXEC, 10); close(s);
 	struct sockaddr_vm a = { .svm_family = AF_VSOCK, .svm_cid = VMADDR_CID_HOST, .svm_port = PORT };
 	if (connect(sock, (struct sockaddr *)&a, sizeof a) < 0) die("connect host (wasmexec off?)");
+	if (kwt) T[2] = now_s();
 	int r3 = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC), r4 = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (r3 < 0 || r4 < 0) die("open preopens");
 	if (r3 != 3) { dup2(r3, 3); close(r3); } if (r4 != 4) { dup2(r4, 4); close(r4); }
 	fcntl(3, F_SETFD, FD_CLOEXEC); fcntl(4, F_SETFD, FD_CLOEXEC);
 	writen(sock, h, 8 + blen); free(h);
+	if (kwt) T[3] = now_s();
 	uint8_t *req = NULL; size_t reqcap = 0;
 	for (;;) {
 		uint8_t hd[8]; readn(hd, 8);
+		if (kwt) { if (!frames) T[4] = now_s(); frames++; }
 		uint32_t len = u32(hd) - 4, op = u32(hd + 4); // len counts the op word
 		if (len + 1 > reqcap) { reqcap = len + 1 + (1 << 16); req = realloc(req, reqcap); if (!req) die("oom"); }
 		readn(req, len); req[len] = 0; // paths are NUL terminated by the host; the extra byte keeps b[len-1] in bounds
