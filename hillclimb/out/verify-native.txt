@@ -1,0 +1,26 @@
+PASS  1. every program is a wasm module whose only import is kw.syscall (no WASI, no host calls per syscall)
+      9 modules: kw.syscall
+PASS  2. it runs as a task of the guest kernel: argv, cwd, its own pid and uid, a file it wrote with the mode it asked for, its exit code
+      hello from /data/wasm/test/hello, argc=3, pid=130, uid=1000, PWD=/tmp | /etc/passwd: mode 100644 uid 0 size 739 | exit 42 | 640 user
+PASS  3a. no vsock frame and no Worker Loader isolate is involved (the proxy path's counters do not move)
+      {"frames":0,"loads":0,"native":true,"abi":"linux"}
+PASS  3b. one syscall (getppid) costs under 50 us; through the proxy a round trip measured 190-255 us
+      0.98 us per syscall (200000 calls, 3 runs: 208 ms, 186 ms, 196 ms)
+PASS  4a. bsdtar (unmodified) create + extract keeps every file's mode, mtime, size, owner, contents and a symlink
+      extracted 8d1a55cce058d385 source 8d1a55cce058d385
+PASS  4b. posix_spawnp with file actions and a pipe, a missing program's errno, popen, system; fork is refused
+      spawnp r=0 pid>0=1 out=aarch64 status=0 | missing: 2 (No such file or directory) | popen: popen-42 status=5 | system: 3 | fork: -1 Function not implemented
+PASS  5. jq identity 1 MB: the same output as the interpreted tools, at least 10x faster
+      interpreted 4690 ms, wasm 341/233/221 ms (20x); output c2c096fe1b1d8b7a
+PASS  5. gawk + sed + gawk, 2 MB log: the same output as the interpreted tools, at least 10x faster
+      interpreted 5555 ms, wasm 188/127/127 ms (44x); output 84eb3448cd7b10b3
+PASS  5. GNU make: 13 compiles and a link: the same output as the interpreted tools, at least 10x faster
+      interpreted 12421 ms, wasm 138/119/113 ms (104x); output -931534592 (interpreted: make + gcc; wasm: make + tcc)
+all checks passed
+
+--- pinned kernel (--pin) ---
+PASS  1. every program is a wasm module whose only import is kw.syscall (no WASI, no host calls per syscall)
+      9 modules: kw.syscall
+PASS  P1. on the pinned kernel a Linux-ABI program does not run (it is refused, exit 126), and nothing else changes
+      exit 126 | /data/wasm/test/hello: a Linux-ABI wasm program runs only as a wasm-native process (NATIVE_EXEC, bundled with the Worker)
+all checks passed (pinned kernel)

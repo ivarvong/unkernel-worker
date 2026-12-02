@@ -40,6 +40,10 @@ Local miniflare only, same box and session as #2 and #3 below (night of 2 Dec 20
 - Same tools on both sides: jq 1 MB to a file **1.4x**, tar+gzip and untar **1.3x** warm (1.5x cold: every `/run` boots with an empty page cache), jq filter 1.6-2.2x (89-119 ms over three runs), gawk + sed + gawk 2.4-3.6x (234-358 ms over five runs of the same build, the widest spread in the suite; its stages hand 32 KiB at a time to each other and to an interpreted `wc`, so it is the row most exposed to scheduling between a wasm task and an interpreted one). Not better than #3's 205 ms on that row.
 - An exec of a trivial Linux-ABI program costs **1.5 ms** (40 in a loop: 61-67 ms; the empty loop 8-9 ms; a static aarch64 no-op 0.5 ms).
 
+### Verify
+
+`hillclimb/scripts/verify-native.mjs` checks each claim by an observation that could not come out that way if the claim were false, and prints PASS or FAIL: every module's only import is `kw.syscall`; a program sees the kernel's argv, cwd, pid, uid, file modes and returns its exit code; the proxy path's counters (vsock frames, Loader loads) do not move; **one `getppid` costs 0.98 us** (200,000 calls in 186-208 ms, three runs; through the proxy a round trip was 190-255 us; #3's "about 5 us" was an estimate from WASI requests of several syscalls each, with two clock reads per syscall then); tar's metadata round trip; spawn, popen, system; the same output as the interpreted tools at 20x (jq), 44x (gawk+sed) and 104x (make) their speed. With `--pin` it checks the pinned kernel instead: a Linux-ABI program is refused with exit 126 and nothing else changes. A run of both: [`out/verify-native.txt`](out/verify-native.txt). `scripts/bundle-native-kernel.mjs` makes the kernel bundle from a kernel built in unkernel and the pin's own initramfs (byte-identical to the one these numbers were taken on).
+
 ### Found by profiling on the way (all in kwlibc's `kwsys.c` or the launcher)
 
 | symptom | cause | after |
