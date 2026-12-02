@@ -4,7 +4,8 @@
 V8-compiled wasm in a Worker Loader isolate; kwrun stays in the guest as the program's syscall proxy over vsock port 5556.
 Enable with a `LOADER` (Worker Loader) binding, a `GOLDEN` R2 bucket and `WASM_EXEC=1`. Host side: `src/wasmexec.ts`.
 
-Modules go by reference: kwrun sends the module's sha256 and size (the hash is cached in the xattr `user.kwrun.sha256`);
+Modules go by reference: kwrun sends the module's sha256 and size (the hash is cached in the xattr `user.kwrun.sha256`, or read from a `<module>.sha256` sidecar, `<sha256 hex> <size>`; install one
+next to a root-owned module: the user cannot set its xattr, and hashing git.wasm cost 3.2-4.2 s per run in production);
 the host keeps modules in R2 at `wasm/<sha256>`, and pulls a missing one from kwrun once, 1 MiB at a time, into an R2 put
 that checks the hash. The Loader call is made by `WasmHost`, a stateless entrypoint of the same Worker, which reads the
 module from R2 in its own isolate; the VM's isolate (guest RAM) only relays syscall frames. A loaded isolate is reused
