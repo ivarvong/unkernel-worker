@@ -248,7 +248,12 @@ function wasi(st) {
 		d.setBigUint64(p + 40, sv.getBigUint64(40, true), true); d.setBigUint64(p + 48, sv.getBigUint64(48, true), true); d.setBigUint64(p + 56, sv.getBigUint64(56, true), true);
 	};
 	const iovs = (p, n) => { const d = dv(), a = []; for (let i = 0; i < n; i++) a.push([d.getUint32(p + 8 * i, true), d.getUint32(p + 8 * i + 4, true)]); return a; };
-	const gather = (p, n) => { const a = iovs(p, n), t = a.reduce((s, x) => s + x[1], 0), b = new Uint8Array(t), m = u8(); let o = 0; for (const [q, l] of a) { b.set(m.subarray(q, q + l), o); o += l; } return b; };
+	// gather copies the iovecs out of memory; an iovec outside memory is the guest's fault (EFAULT), recorded in st.fault
+	const gather = (p, n) => {
+		const a = iovs(p, n), t = a.reduce((s, x) => s + x[1], 0), m = u8(), bad = a.find(([q, l]) => q + l > m.length);
+		if (bad) { st.fault = { p, n, iov: bad, memBytes: m.length, total: t }; return null; }
+		const b = new Uint8Array(t); let o = 0; for (const [q, l] of a) { b.set(m.subarray(q, q + l), o); o += l; } return b;
+	};
 	const scatter = (p, n, data) => { const a = iovs(p, n), m = u8(); let o = 0; for (const [q, l] of a) { const k = Math.min(l, data.length - o); if (k <= 0) break; m.set(data.subarray(o, o + k), q); o += k; } return o; };
 	const iovLen = (p, n) => iovs(p, n).reduce((s, x) => s + x[1], 0);
 	// fd 4 is kwrun's cwd, named by its absolute path (PWD) so wasi-libc's longest-prefix match sends absolute paths
@@ -312,14 +317,14 @@ function wasi(st) {
 		fd_prestat_get(fd, p) { const n = preopen[fd]; if (n === undefined) return 8; const d = dv(); d.setUint32(p, 0, true); d.setUint32(p + 4, enc.encode(n).length, true); return 0; },
 		fd_prestat_dir_name(fd, p, n) { const s = preopen[fd]; if (s === undefined) return 8; u8().set(enc.encode(s).subarray(0, n), p); return 0; },
 		fd_write: S(async (fd, ip, n, nw) => {
-			const b = gather(ip, n);
+			const b = gather(ip, n); if (b === null) return 21;
 			if (fd === 1 || fd === 2) { out.push([fd, b]); outN += b.length; if (outN >= 65536) { const r = await flushOut(); if (r < 0) return werr(r); } dv().setUint32(nw, b.length, true); return 0; }
 			await flushOut();
 			const hb = new Uint8Array(8 + b.length), hv = new DataView(hb.buffer); hv.setUint32(0, fd, true); hv.setUint32(4, b.length, true); hb.set(b, 8);
 			const r = await callRaw(OP.WRITEV, [], hb); if (r.ret < 0) return werr(r.ret);
 			dv().setUint32(nw, b.length, true); return 0;
 		}),
-		fd_pwrite: S(async (fd, ip, n, off, nw) => { const b = gather(ip, n); const r = await call(OP.PWRITE, [fd, 0, off], b); if (r.ret < 0) return werr(r.ret); dv().setUint32(nw, r.ret, true); return 0; }),
+		fd_pwrite: S(async (fd, ip, n, off, nw) => { const b = gather(ip, n); if (b === null) return 21; const r = await call(OP.PWRITE, [fd, 0, off], b); if (r.ret < 0) return werr(r.ret); dv().setUint32(nw, r.ret, true); return 0; }),
 		fd_read: S(async (fd, ip, n, nr) => {
 			const w = whole.get(fd), want = iovLen(ip, n);
 			if (w) { const k = scatter(ip, n, w.data.subarray(w.pos)); w.pos += k; dv().setUint32(nr, k, true); return 0; }
@@ -446,7 +451,7 @@ export default class extends WorkerEntrypoint {
 		try { return await this.go(a); } finally { running--; }
 	}
 	async go({ argv, environ, sys }) {
-		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
+		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0, fault: null };
 		const w = wasi(st);
 		const imports = {};
 		const trace = environ.includes("KWTRACE=1") ? [] : null;
@@ -466,12 +471,12 @@ export default class extends WorkerEntrypoint {
 		prevMem = new WeakRef(inst.exports.memory);
 		let code = 0, trap = null;
 		try { await WebAssembly.promising(inst.exports._start)(); }
-		catch (e) { if (e instanceof Exit) code = e.code; else { trap = String(e && e.stack || e); code = 134; } }
+		catch (e) { if (e instanceof Exit) code = e.code; else { trap = String(e && e.stack || e) + " (memory " + inst.exports.memory.buffer.byteLength + " B)"; code = 134; } }
 		try { await w.drain(); await w.flushOut(); } catch {}
 		if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 			const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
 		const total = performance.now() - t0;
-		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
+		return { code, trap, fault: st.fault, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
 	}
 }
 `;

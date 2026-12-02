@@ -37,20 +37,31 @@ while [ "$i" -le "$K" ]; do
 			rm -f "$d/$f"; awk 'NR == 1 && /^#!/ { print; print "// @ts-nocheck"; next } NR == 1 { print "// @ts-nocheck" } { print }' "$f" > "$d/$f"
 		done
 	fi
-	# shellcheck disable=SC2086
-	( cd "$d" && s=$(date +%s); $TSC -p "$PLAN/s$i.json" "$@" > "$here/$R/s$i.out" 2> "$here/$R/s$i.err"; echo $? > "$here/$R/s$i.rc"; echo "$s $(date +%s)" > "$here/$R/s$i.t" ) &
+	echo "$d" > "$R/s$i.dir"
 	i=$((i + 1))
 done
-wait
-rc=0; bad=0; i=1
-while [ "$i" -le "$K" ]; do
-	c=$(cat "$R/s$i.rc"); t=$(cat "$R/s$i.t")
-	junk=$(grep -cvE '^([^ ].*\([0-9]+,[0-9]+\): |error |[[:space:]])' "$R/s$i.out")
-	echo "split-check: s$i rc=$c secs=$(( ${t#* } - ${t% *} )) lines=$(wc -l < "$R/s$i.out" | tr -d ' ') stderr=$(wc -c < "$R/s$i.err" | tr -d ' ')B" >&2
-	if [ "$c" -gt 2 ] || [ -s "$R/s$i.err" ] || [ "$junk" -ne 0 ]; then bad=1; head -c 600 "$R/s$i.err" >&2; fi
-	[ "$c" -gt "$rc" ] && [ "$c" -le 2 ] && rc=$c
-	i=$((i + 1))
+# A shard is incomplete when its exit code is not 0-2, it wrote to stderr, or a line is not a diagnostic (a crash, a
+# memory kill of its isolate). RETRIES (default 2): incomplete shards run again (together); a rerun's output replaces the failed one's.
+# shellcheck disable=SC2086
+run() { n=$1; shift; ( cd "$(cat "$R/s$n.dir")" && s=$(date +%s); $TSC -p "$PLAN/s$n.json" "$@" > "$here/$R/s$n.out" 2> "$here/$R/s$n.err"; echo $? > "$here/$R/s$n.rc"; echo "$s $(date +%s)" > "$here/$R/s$n.t" ); }
+ok() { c=$(cat "$R/s$1.rc"); [ "$c" -le 2 ] && [ ! -s "$R/s$1.err" ] && ! grep -qvE '^([^ ].*\([0-9]+,[0-9]+\): |error |[[:space:]])' "$R/s$1.out"; }
+todo=$(i=1; while [ "$i" -le "$K" ]; do printf '%s ' "$i"; i=$((i + 1)); done); try=0
+while [ -n "$todo" ]; do
+	# JOBS (default K): at most JOBS shards at a time (a batch of JOBS, then the next batch)
+	n=0; for i in $todo; do run "$i" "$@" & n=$((n + 1)); [ "$n" -lt "${JOBS:-$K}" ] || { wait; n=0; }; done
+	wait
+	left=
+	for i in $todo; do
+		t=$(cat "$R/s$i.t")
+		echo "split-check: s$i try=$try rc=$(cat "$R/s$i.rc") secs=$(( ${t#* } - ${t% *} )) lines=$(wc -l < "$R/s$i.out" | tr -d ' ') stderr=$(wc -c < "$R/s$i.err" | tr -d ' ')B" >&2
+		ok "$i" || { left="$left$i "; head -c 300 "$R/s$i.err" >&2; }
+	done
+	todo=$left; try=$((try + 1))
+	[ -z "$todo" ] || [ "$try" -le "${RETRIES:-2}" ] || break
 done
+rc=0; i=1
+while [ "$i" -le "$K" ]; do c=$(cat "$R/s$i.rc"); [ "$c" -gt "$rc" ] && [ "$c" -le 2 ] && rc=$c; i=$((i + 1)); done
+bad=0; [ -z "$todo" ] || bad=1
 echo "split-check: $K shards in $(( $(date +%s) - t0 )) s" >&2
 [ "$bad" -eq 0 ] || { echo "split-check: incomplete" >&2; exit 3; }
 # Union: a record = a header line + its indented continuation lines, joined with \001 for the sort.
