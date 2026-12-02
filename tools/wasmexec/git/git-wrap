@@ -1,24 +1,33 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# git in a GIT_EXEC_PATH overlay: "git index-pack" runs as whole-program wasm on the host (kwrun git.wasm);
-# everything else is the guest's git. Fallback to the guest's index-pack only if the launcher fails a preflight
-# that does not touch stdin or does not admit the run (exit 125, before the program starts); once the wasm run starts, its exit code is the result (no silent fallback).
+# git in a GIT_EXEC_PATH overlay: the subcommands in KW_ROUTE (default "index-pack") run as whole-program wasm on the
+# host (kwrun git.wasm); everything else is the guest's git. repack/gc exec "git pack-objects" through this exec path,
+# so routing pack-objects routes repack's child. Fallback to the guest's git only if the preflight fails or the host
+# does not admit the run (exit 125, before the program starts); once the wasm run starts, its exit code is the result.
 REAL=${KW_REAL_GIT:-/usr/bin/git} K=${KWRUN:-/usr/local/bin/kwrun} M=${GIT_WASM:-/usr/local/lib/git.wasm}
-case "$1" in
-index-pack)
-	if "$K" "$M" --version >/dev/null 2>&1; then
-		GD=$("$REAL" rev-parse --git-dir) || exit 128
-		GIT_DIR=$(cd "$GD" && pwd) || exit 128
-		export GIT_DIR
-		# The loaded isolate's budget is 64 MiB with the module (15.7 MB): KWMEM (wasm memory cap, MiB) + KWWM (write
-		# mirror window, MiB, at most 16) + 5 MiB of I/O must fit, and index-pack's own base cache is kept under its cap
-		# (core.deltaBaseCacheLimit, default 96 MiB). Exit 125: the host did not admit the run (memory budget or
-		# module size) before the program started, so stdin is untouched and the guest's index-pack runs.
-		GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.deltabasecachelimit=${KW_DELTA_CACHE:-8m}'" \
-			env KWMEM=${KWMEM:-24} KWWM=${KWWM:-16} "$K" "$M" "$@"; rc=$?
-		[ $rc -ne 125 ] && exit $rc
-		echo "git-wrap: wasm run not admitted, guest index-pack" >&2
-	fi
-	echo "git-wrap: wasm launcher unavailable, guest index-pack" >&2;;
-esac
+case " ${KW_ROUTE:-index-pack} " in *" $1 "*) route=1;; *) route=0;; esac
+if [ $route = 1 ] && "$K" "$M" --version >/dev/null 2>&1; then
+	GD=$("$REAL" rev-parse --git-dir) || exit 128
+	GIT_DIR=$(cd "$GD" && pwd) || exit 128
+	export GIT_DIR
+	# Relative path arguments (repack passes pack-objects its base name as .git/objects/pack/.tmp-N-pack) do not resolve
+	# against the guest cwd inside the wasm program (measured: rename ENOENT), so make them absolute.
+	n=$#; i=0; while [ $i -lt $n ]; do a=$1; shift; case $a in -*|/*) ;; */*) a=$PWD/$a;; esac; set -- "$@" "$a"; i=$((i+1)); done
+	# Budget 64 MiB per loaded isolate = module (15.7 MB) + KWMEM + KWWM + 5 MiB I/O. index-pack: 24 + 16 (mirror).
+	# pack-objects / fsck do not re-read what they write: no mirror, so KWMEM 40.
+	case $1 in index-pack) dm=24 dw=16;; *) dm=40 dw=0;; esac
+	[ -n "$KWLOG" ] && echo "git-wrap: wasm $1 KWMEM=${KWMEM:-$dm} KWWM=${KWWM:-$dw} $(cut -d' ' -f1 /proc/uptime)" >> "$KWLOG"
+	# fsck spawns "git refs verify", "commit-graph verify", "multi-pack-index verify": a wasm program cannot spawn
+	# (ENOSYS, measured rc 56), so the wasm fsck checks objects + connectivity only and the guest runs refs verify.
+	# NO_MMAP: pack windows are malloc'd inside the wasm memory, so core.packedGitLimit counts against KWMEM; the
+	# wasm runs get tighter caches (KW_CFG overrides): measured express repack -f at 40 MiB hit the cap with 16m/16m/8m;
+	# 1 MiB windows thrash (undici repack read 4.84 GB for a 20 MB pack, 79.8 s; 64 KiB windows: 35 MB, 24.1 s).
+	xc=${KW_CFG-"core.bigfilethreshold=4m' 'core.packedgitlimit=4m' 'core.packedgitwindowsize=64k' 'pack.windowmemory=8m' 'pack.deltacachesize=4m"}; [ "$1" = fsck ] && { xc="$xc' 'core.commitgraph=false' 'core.multipackindex=false"; shift; set -- fsck --no-references "$@"; }
+	GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.deltabasecachelimit=${KW_DELTA_CACHE:-4m}'${xc:+ '$xc'}" \
+		env KWMEM=${KWMEM:-$dm} KWWM=${KWWM:-$dw} "$K" "$M" "$@"; rc=$?
+	[ "$1" = fsck ] && [ $rc -eq 0 ] && { "$REAL" refs verify; rc=$?; }
+	[ -n "$KWLOG" ] && echo "git-wrap: wasm $1 rc=$rc $(cut -d' ' -f1 /proc/uptime)" >> "$KWLOG"
+	[ $rc -ne 125 ] && exit $rc
+	echo "git-wrap: wasm run not admitted, guest $1" >&2
+elif [ $route = 1 ]; then echo "git-wrap: wasm launcher unavailable, guest $1" >&2; fi
 exec "$REAL" "$@"

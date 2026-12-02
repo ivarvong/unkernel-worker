@@ -18,7 +18,10 @@ the run gets a new isolate.
   `node:crypto` / `node:zlib` (`zig cc -target wasm32-wasi -O2 -DHOSTIMP -D_WASI_EMULATED_PROCESS_CLOCKS zs.c -o zs-host.wasm`).
 - `git/build.sh`: git 2.54.1 for wasm32-wasi (downloads sources; the stubs it needs are listed in the script).
 
-- `git/git-wrap` + `git/mk-overlay.sh`: a GIT_EXEC_PATH overlay that runs `git index-pack` (clone/fetch) as git.wasm.
+- `git/git-wrap` + `git/mk-overlay.sh`: a GIT_EXEC_PATH overlay that runs `git index-pack` (clone/fetch) as git.wasm;
+  `KW_ROUTE="index-pack pack-objects fsck rev-list"` also routes repack's/gc's pack-objects child, fsck (objects only; the
+  guest runs `refs verify`) and fetch's connectivity rev-list. Wasm runs get bounded caches (64 KiB pack windows, 4 MiB
+  packedGitLimit, bigFileThreshold 4m); measurements in the repack-limits notes.
   Preflight `kwrun git.wasm --version` (does not read stdin); if it fails, the guest's index-pack runs; once the wasm
   run starts, its exit code is the result.
 
