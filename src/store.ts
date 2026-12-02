@@ -73,6 +73,8 @@ export const DEFAULT_LAYOUT: Layout = "log";
 export const SEG_BLOCKS = 256;
 /** In-isolate cache of whole log segments (bytes; counts against the isolate next to guest RAM): 8 MiB = 8 full segments. */
 export const SEG_CACHE_BYTES = 8 << 20;
+/** Deferred durability (SqlStore.deferSync): most bytes committed but not yet synced before a save waits for a sync. */
+export const UNSYNCED_MAX = 16 << 20;
 export function segBlocks(l: Layout): number { return l === "log4" ? 1024 : l === "log2" ? 512 : 256; }
 export function isLog(l: Layout): boolean { return l === "log" || l === "log2" || l === "log4"; }
 /** Log index: segment * SLOTS + data slot (a segment has at most 1024 slots). */
@@ -763,7 +765,7 @@ export class SqlStore implements OverlayStore {
 	/** Bytes of disk data this store holds in memory (its row cache and the save in flight); the isolate's golden cache is apart. */
 	get memBytes(): number { return this.#rows.bytes + this.#segCacheBytes + this.inflightBytes; }
 	/** Reads and writes so far, for the /run/ reply. */
-	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0, segHits: 0, segLoads: 0, readMsTotal: 0 };
+	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0, segHits: 0, segLoads: 0, readMsTotal: 0, deferred: 0, capSyncs: 0, flushSyncs: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
 	/** Does the guest wait at its next yield for each save's sync (default)? false = EXPERIMENT ONLY (meta 'nogate'): the
@@ -1144,12 +1146,42 @@ export class SqlStore implements OverlayStore {
 		}
 	}
 
+	/**
+	 * Deferred durability (web disks; set by the opener): a save commits its transaction (the blocks are in this
+	 * object's SQLite, and their buffers are released at once) and returns without waiting for storage.sync(). The
+	 * guest's own flushes call syncNow(), which makes every earlier transaction durable too (one sync covers all
+	 * writes before it). So forced saves (the dirty cap: swap-out, big writes the guest has not flushed) no longer
+	 * wait for, or gate the guest on, a sync, and nothing the guest flushed is acknowledged before it is durable.
+	 * At most UNSYNCED_MAX bytes are left unsynced: past that a save waits for a sync (not gating the guest).
+	 */
+	deferSync = false;
+	#unsynced = 0;
+	/** Make every committed transaction durable, holding the guest at its next yield meanwhile (a guest flush). */
+	#syncing: Promise<void> | null = null;
+	syncNow(): Promise<void> {
+		if (this.#unsynced === 0) return this.#syncing ?? Promise.resolve();
+		this.#unsynced = 0;
+		this.stats.flushSyncs++;
+		const p = this.#syncTimed(true).finally(() => { if (this.#syncing === p) this.#syncing = null; });
+		this.#syncing = p;
+		return p;
+	}
 	async #sync(): Promise<void> {
+		if (!this.deferSync) return this.#syncTimed(true);
+		this.#unsynced += Math.max(1, this.inflightBytes);
+		this.inflightBytes = 0;
+		this.stats.deferred++;
+		if (this.#unsynced < UNSYNCED_MAX) return;
+		this.#unsynced = 0;
+		this.stats.capSyncs++;
+		await this.#syncTimed(false);
+	}
+	async #syncTimed(gate: boolean): Promise<void> {
 		this.stats.chunks++;
 		const t = Date.now(), p0 = performance.now();
 		// The guest waits at its next yield until this is durable (wasi.ts yieldGate).
 		const synced = this.#storage.sync();
-		if (this.gateGuest) yieldGate.hold(synced);
+		if (gate && this.gateGuest) yieldGate.hold(synced);
 		try { await synced; } finally { this.inflightBytes = 0; }
 		if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
 		const ms = Date.now() - t;

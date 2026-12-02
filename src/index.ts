@@ -260,6 +260,7 @@ export class VM extends DurableObject {
 		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB, readThrough: !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'gchk_off'").toArray().length });
 		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'segcache_off'").toArray().length) store.segCacheCap = 0;
 		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'nogate'").toArray().length) store.gateGuest = false;
+		store.deferSync = !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'defer_off'").toArray().length;
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
@@ -298,6 +299,13 @@ export class VM extends DurableObject {
 		};
 		const flush = disk.flush.bind(disk);
 		const flushNow = () => disk.flush();
+		// Deferred durability (SqlStore.deferSync): a flush's completion (flushes.done: its promise, whenFlushed) waits
+		// for a sync of everything committed so far, except a forced flush's (the dirty cap; nobody waits on it for durability).
+		const forcedSeqs = new Set<number>(), flushDone = disk.flushes.done.bind(disk.flushes);
+		disk.flushes.done = (seq: number) => {
+			if (forcedSeqs.delete(seq) || !store.deferSync) return flushDone(seq);
+			return store.syncNow().then(() => flushDone(seq));
+		};
 		disk.flush = () => {
 			this.#diskStats.flushes++;
 			const t = Date.now(), why = forced ? "forced" : "guest", tr = this.#trace;
@@ -306,7 +314,11 @@ export class VM extends DurableObject {
 			let lo = -1, hi = -1;
 			if (tr) for (const b of disk.dirty) { if (lo < 0 || b < lo) lo = b; if (b > hi) hi = b; }
 			const blocks = disk.dirty.size;
-			const r = flush();
+			// A guest flush (not a forced one) is acknowledged only once everything committed so far is durable; so is
+			// every flush that vm.sync() (Kernel.requestSync -> whenFlushed) waits for (flushDone below).
+			const r0 = flush();
+			if (why === "forced" && r0 instanceof Promise) forcedSeqs.add(disk.flushes.flushSeq);
+			const r = why === "guest" && store.deferSync ? Promise.resolve(r0).then((v) => store.syncNow().then(() => v)) : r0;
 			const done = () => {
 				this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs;
 				if (tr && (blocks > 0 || store.stats.saves > s0.saves)) tr.t.point("disk.flush", tr.parent, { why, blocks, lo, hi, ms: this.#diskStats.lastFlushMs, saves: store.stats.saves - s0.saves, syncMs: store.stats.syncMs - s0.syncMs, bytes: store.stats.bytes - s0.bytes });
@@ -1153,7 +1165,7 @@ export class VM extends DurableObject {
 		return {
 			switches: s.switches, idles: s.idles, yields: s.yields, uptimeMs: Math.round(s.uptimeMs),
 			blkReads: s.block.reads, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
-			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs, segHits: ds.segHits, segLoads: ds.segLoads, storeReads: ds.reads, readMs: Math.round(ds.readMsTotal), gchkReads: ds.gchkReads, gchkRows: ds.gchkRows, bytes: ds.bytes, rows: ds.rows } : {}),
+			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs, segHits: ds.segHits, segLoads: ds.segLoads, storeReads: ds.reads, readMs: Math.round(ds.readMsTotal), gchkReads: ds.gchkReads, gchkRows: ds.gchkRows, bytes: ds.bytes, rows: ds.rows, deferred: ds.deferred, capSyncs: ds.capSyncs, flushSyncs: ds.flushSyncs } : {}),
 			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
 			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
 			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
@@ -1632,16 +1644,19 @@ export class VM extends DurableObject {
 	async #webExec(req: Request): Promise<Response> {
 		const doIn = Date.now();
 		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown; mib?: unknown; segCache?: unknown; noGate?: unknown };
+		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown; mib?: unknown; segCache?: unknown; noGate?: unknown; deferSync?: unknown; readThrough?: unknown };
 		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
-		// Before this vm's first boot only: its guest RAM (64/96/112/128) and the store's segment cache (on by default).
-		if (!this.#web && (body.mib !== undefined || body.segCache !== undefined || body.noGate !== undefined)) {
+		// Before this vm's first boot only: its guest RAM (64/96/112/128), and store options for A/B runs: segment cache,
+		// deferred durability, read-through (all on by default), noGate (experiment: guest not held on syncs).
+		if (!this.#web && (body.mib !== undefined || body.segCache !== undefined || body.noGate !== undefined || body.deferSync !== undefined || body.readThrough !== undefined)) {
 			const sql = this.ctx.storage.sql, mib = body.mib === undefined ? null : webMibOf(body.mib);
 			if (body.mib !== undefined && mib === null) return new Response("mib: one of 64, 96, 112, 128\n", { status: 400 });
 			if (mib !== null) this.#setWebMib(mib);
 			if (body.segCache === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('segcache_off', '1')");
 			if (body.segCache === true) sql.exec("DELETE FROM meta WHERE k = 'segcache_off'");
 			if (body.noGate === true) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('nogate', '1')");
+			if (body.deferSync === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('defer_off', '1')");
+			if (body.readThrough === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gchk_off', '1')");
 		}
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
