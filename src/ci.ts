@@ -183,6 +183,26 @@ function classify(r: Record<string, unknown>): Verdict {
 
 const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/**
+ * The last line of a job's output: the guest's clock before and after the command (#wrap), as epoch seconds
+ * (busybox `date` has no %N) and /proc/uptime (10 ms resolution): `<prefix> <epoch0> <up0> <epoch1> <up1>`.
+ */
+const GUEST_STAMP = "@@ci-guest";
+const STAMP_RE = new RegExp(`${GUEST_STAMP} (\\d+) ([\\d.]+) (\\d+) ([\\d.]+)\\s*$`);
+/** guestT0: the guest's epoch ms at the command's start; guestMs: the command's duration on the guest's uptime clock; {} without a stamp. */
+export function guestStamps(out: string): { guestT0?: number; guestMs?: number } {
+	const m = STAMP_RE.exec(out);
+	return m ? { guestT0: Number(m[1]) * 1000, guestMs: Math.round((Number(m[4]) - Number(m[2])) * 1000) } : {};
+}
+/** A job-API hop log (job.ts status().hopLog) without its clock samples and logs: the fields a trace needs. */
+const HOP_KEYS = ["n", "kind", "end", "at", "wallMs", "bootMs", "restoreMs", "cpuEstMs", "idleWallMs", "trigger", "parkMs", "writeMs", "snapMs", "snapBytes", "memoryBytes", "rowsWritten", "rolledBackBlocks", "error", "disk"] as const;
+/** A diagnostics object, kept whole when its JSON is small (the disk and golden-overlay read stats), else cut to a string. */
+const capJson = (v: unknown, max = 1500): unknown => { const t = JSON.stringify(v) ?? ""; return t.length <= max ? v : t.slice(0, max); };
+function compactHops(log: unknown): Array<Record<string, unknown>> {
+	if (!Array.isArray(log)) return [];
+	return log.map((h: Record<string, unknown>) => Object.fromEntries(HOP_KEYS.filter((k) => h[k] !== undefined).map((k) => [k, k === "error" ? String(h[k]).slice(0, 200) : k === "disk" ? capJson(h[k]) : h[k]])));
+}
+
 export class CI extends DurableObject {
 	#sql = this.ctx.storage.sql;
 	/** Work started by this instance (a restart loses it; tick() recovers). */
@@ -425,6 +445,8 @@ export class CI extends DurableObject {
 		let r: Record<string, unknown>;
 		try { r = await vmStub(this.#ns(), vm, this.#hint(idx)).diskPrepare(golden, noImport, this.#layoutOpt()); } catch (e) { r = { failed: String((e as Error).message ?? e) }; }
 		const ms = Date.now() - t;
+		this.#shardLog(idx, r.failed ? "prepare-failed" : r.needImport ? "prepare-probe" : r.reused ? "reset" : "import", t, t + ms, typeof r.rowsWritten === "number" ? r.rowsWritten : 0,
+			r.failed ? String(r.failed).slice(0, 200) : JSON.stringify({ lazy: r.lazy ?? null, layout: r.layout ?? null, dirtyRows: r.dirtyRows ?? null, resetRows: r.resetRows ?? null }));
 		this.#sql.exec("UPDATE shards SET rows = rows + ? WHERE idx = ?", typeof r.rowsWritten === "number" ? r.rowsWritten : 0, idx);
 		if (r.needImport) { this.#sql.exec("UPDATE shards SET state = 'import', until = 0 WHERE idx = ?", idx); return; }
 		if (!r.failed && r.reused) {
@@ -440,6 +462,12 @@ export class CI extends DurableObject {
 		else this.#sql.exec("UPDATE shards SET state = 'ready', seed_ms = ?, seed = ?, error = NULL, tries = 0 WHERE idx = ?", ms, JSON.stringify(r).slice(0, 600), idx);
 	}
 
+	/** Trace (docs/ci-trace): one row per shard prepare (import, pool reset, probe or failure), on the CI object's clock (Date.now() after the awaited RPC). */
+	#shardLog(shard: number, kind: string, t0: number, t1: number, rows: number, note: string): void {
+		this.#sql.exec("CREATE TABLE IF NOT EXISTS shardlog (id INTEGER PRIMARY KEY AUTOINCREMENT, shard INTEGER, kind TEXT, t0 INTEGER, t1 INTEGER, rows INTEGER, note TEXT)");
+		this.#sql.exec("INSERT INTO shardlog (shard, kind, t0, t1, rows, note) VALUES (?, ?, ?, ?, ?, ?)", shard, kind, t0, t1, rows, note);
+	}
+
 	#wrap(cmd: string, spec: RunSpec, mode: "run" | "job"): string {
 		const wd = spec.workdir ?? "/data/w/mpl";
 		// The job's own output goes to a file; the reply carries its tail. A stale git lock from an
@@ -449,7 +477,8 @@ export class CI extends DurableObject {
 		// keeps it writable (its output and exit code live on /data).
 		const ro = spec.readonlyData && mode === "run" ? "sudo mount -o remount,ro /data && " : "";
 		const setup = spec.setup ? `${spec.setup} && ` : "";
-		return `cd ${sh(wd)} && rm -f .git/index.lock && (${setup}${ro}${cmd}) > /tmp/ci.out 2>&1; rc=$?; tail -c ${spec.fullLogs ? FULL_LOG : TAIL} /tmp/ci.out; exit $rc`;
+		// The guest's own clock around the command (trace: GUEST_STAMP, read back by guestStamps()).
+		return `ct0="$(date +%s) $(cut -d' ' -f1 /proc/uptime)"; cd ${sh(wd)} && rm -f .git/index.lock && (${setup}${ro}${cmd}) > /tmp/ci.out 2>&1; rc=$?; ct1="$(date +%s) $(cut -d' ' -f1 /proc/uptime)"; tail -c ${spec.fullLogs ? FULL_LOG : TAIL} /tmp/ci.out; echo; echo "${GUEST_STAMP} $ct0 $ct1"; exit $rc`;
 	}
 
 
@@ -463,9 +492,12 @@ export class CI extends DurableObject {
 		const v = classify(r);
 		this.#sql.exec("UPDATE shards SET busy_ms = busy_ms + ?, jobs_run = jobs_run + 1 WHERE idx = ?", ms, shard);
 		this.#sql.exec("UPDATE jobs SET rows = rows + ? WHERE idx = ?", typeof r.rowsWritten === "number" ? r.rowsWritten : 0, idx);
+		const res0 = (r.results as Array<Record<string, unknown>> | undefined)?.[0];
+		const img = r.baseImage as { source?: unknown; ms?: unknown } | undefined;
 		// A /run/ job's guest CPU is close to its elapsed time (one invocation, the guest computes throughout).
-		this.#finish(idx, shard, v, ms, j.mem as number, { recycles: r.recycles, elapsedMs: r.elapsedMs, bootMs: r.bootMs, rows: r.rowsWritten, cpuMs: typeof r.elapsedMs === "number" ? r.elapsedMs : null,
-			insns: (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.insns, mips: (r.results as Array<Record<string, unknown>> | undefined)?.[0]?.mips });
+		// Trace: t0/t1 on this object's clock (t1 right after the awaited RPC), cmdMs and bootMs on the VM's, guest* on the guest's.
+		this.#finish(idx, shard, v, ms, j.mem as number, { mode: "run", t0: t, t1: t + ms, recycles: r.recycles, replays: r.replays, elapsedMs: r.elapsedMs, bootMs: r.bootMs, rows: r.rowsWritten, rowsRead: r.rowsRead, cpuMs: typeof r.elapsedMs === "number" ? r.elapsedMs : null,
+			cmdMs: res0?.ms, imageSource: img?.source ?? null, imageMs: img?.ms ?? null, disk: capJson(r.disk ?? null), ...guestStamps(String(res0?.out ?? "")), insns: res0?.insns, mips: res0?.mips });
 	}
 
 	/** Record one attempt's outcome: final, or back in the queue. */
@@ -521,6 +553,7 @@ export class CI extends DurableObject {
 		let r: { status: number; body: Record<string, unknown> };
 		// The first fallback poll comes POLL_FALLBACK_MS after the start; the job's end normally arrives first (jobDone).
 		this.#set(`polled:${idx}`, Date.now());
+		this.#set(`jstart:${idx}`, Date.now());
 		try { r = await vmStub(this.#ns(), vm, this.#hint(shard)).jobStart(vm, { cmds: [this.#wrap(j.cmd as string, spec, "job")], memoryMiB: j.mem as number, timeoutSec: Math.max(j.timeout as number, 7200), ...(j.max_hops ? { maxHops: j.max_hops as number } : {}), budgetMs: (j.budget_ms as number | null) ?? spec.jobBudgetMs ?? JOB_BUDGET_MS, notify: { run: this.#get("id")!, idx }, ...(spec.fullLogs ? { outMax: FULL_LOG + 4096 } : {}), ...(spec.disk ? { disk: { memoryMiB: j.mem as number, ...spec.disk } } : {}) }); }
 		catch (e) { return this.#finish(idx, shard, { state: "infra", rc: null, tail: "", note: `job API: ${(e as Error).message ?? e}` }, 0, j.mem as number); }
 		if (r.status === 202 && r.body?.id) {
@@ -557,7 +590,10 @@ export class CI extends DurableObject {
 		if (this.#spec().fullLogs) this.#keepLog(idx, r.json?.outTail);
 		const jrows = typeof r.json?.rowsWritten === "number" ? r.json.rowsWritten as number : 0;
 		this.#sql.exec("UPDATE jobs SET rows = rows + ? WHERE idx = ?", jrows, idx);
-		const extra = { hops: r.json?.hops, jobId: ref, rows: jrows, cpuMs: typeof r.json?.cpuEstMs === "number" ? r.json.cpuEstMs : null };
+		const t0 = Number(this.#get(`jstart:${idx}`) ?? 0) || (job.started as number);
+		// Trace: t0 (jobStart called) and t1 (status received) on this object's clock; hop `at`/wallMs on the VM object's clock.
+		const extra = { mode: "job", t0, t1: Date.now(), hops: r.json?.hops, jobId: ref, rows: jrows, cpuMs: typeof r.json?.cpuEstMs === "number" ? r.json.cpuEstMs : null,
+			jobStartedAt: r.json?.startedAt ?? null, jobFinishedAt: r.json?.finishedAt ?? null, hopLog: compactHops(r.json?.hopLog), ...guestStamps(tail) };
 		this.#sql.exec("UPDATE jobs SET jobref = NULL WHERE idx = ?", idx);
 		this.#sql.exec("UPDATE shards SET busy_ms = busy_ms + ?, jobs_run = jobs_run + 1 WHERE idx = ?", ms, shard);
 		if (st === "done") this.#finish(idx, shard, rc === 0 ? { state: "pass", rc, tail, note: `job API, ${r.json?.hops} hops` } : rc === 137 || CHILD_KILLED.test(tail) ? { state: "oom", rc, tail, note: rc === 137 ? "guest OOM kill (rc 137)" : `a child process was OOM-killed (SIGKILL), exit ${rc}` } : { state: "fail", rc, tail, note: `exit ${rc}` }, ms, job.mem as number, extra);
@@ -583,6 +619,9 @@ export class CI extends DurableObject {
 			size += (r.out as string).length;
 		}
 		return rows;
+	}
+	#shardLogRows(): Array<Record<string, unknown>> {
+		try { return this.#sql.exec("SELECT shard, kind, t0, t1, rows, note FROM shardlog ORDER BY id").toArray(); } catch { return []; }
 	}
 	/** The Platform object stored logs up to id `upto`: drop them here. */
 	async dropLogs(upto: number): Promise<void> { try { this.#sql.exec("DELETE FROM logs WHERE id <= ?", upto); } catch { /* none */ } }
@@ -613,7 +652,7 @@ export class CI extends DurableObject {
 			cost: { rowsUsd: +(rowsTotal * USD_PER_ROW).toFixed(4), durationUsd: +(activeS * GB_PER_DO * USD_PER_GBS).toFixed(4), totalUsd: +(rowsTotal * USD_PER_ROW + activeS * GB_PER_DO * USD_PER_GBS).toFixed(4), activeShardS: Math.round(activeS) },
 			pool: { reusedShards: shards.filter((s) => s.reused === 1).length, importedShards: shards.filter((s) => s.reused === 0).length, resets: shards.reduce((a, s) => a + (Number(s.resets) || 0), 0), histJobs: Number(this.#get("histJobs") ?? 0) },
 			seedMs: seeds.length ? { min: Math.min(...seeds), max: Math.max(...seeds), mean: Math.round(seeds.reduce((a, b) => a + b, 0) / seeds.length) } : null,
-			slowest, shards, jobs,
+			slowest, shards, jobs, shardLog: this.#shardLogRows(),
 		};
 	}
 }
