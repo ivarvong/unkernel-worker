@@ -842,7 +842,7 @@ export class SqlStore implements OverlayStore {
 	/** Bytes of disk data this store holds in memory (its row cache and the save in flight); the isolate's golden cache is apart. */
 	get memBytes(): number { return this.#rows.bytes + this.#segCacheBytes + this.inflightBytes; }
 	/** Reads and writes so far, for the /run/ reply. */
-	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0, segHits: 0, segLoads: 0, readMsTotal: 0, deferred: 0, capSyncs: 0, flushSyncs: 0 };
+	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0, segHits: 0, segLoads: 0, readMsTotal: 0, syncReads: 0, syncReadMs: 0, deferred: 0, capSyncs: 0, flushSyncs: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
 	/** Does the guest wait at its next yield for each save's sync (default)? false = EXPERIMENT ONLY (meta 'nogate'): the
@@ -1180,6 +1180,46 @@ export class SqlStore implements OverlayStore {
 			// A copy: CowDisk keeps blocks (readahead) and must not pin a whole chunk buffer.
 			out.set(b, at + BLOCK <= v.length ? v.slice(at, at + BLOCK) : at < v.length ? (() => { const x = new Uint8Array(BLOCK); x.set(v.subarray(at)); return x; })() : new Uint8Array(0));
 		}
+		return out;
+	}
+
+	/**
+	 * The blocks now, without awaiting anything, or null when any of them needs an asynchronous read (a golden chunk
+	 * that is neither in the isolate's cache nor in this object's read-through rows), or while a profile is recorded
+	 * (its touches are taken on the async path). Log layout only. CowDisk's sync read path (syncRead, index.ts) uses
+	 * it so a swap-in or page-cache miss served from local rows completes inside the block submit: no promise, no
+	 * IRQ round trip, no guest idle wait. Same bytes as getBlocks: log slots, then read-through rows / cache.
+	 */
+	getBlocksSync(blocks: number[]): Map<number, Uint8Array> | null {
+		if (!this.#log || this.#legacy || this.recording) return null;
+		const t = performance.now(), sql = this.#storage.sql, lazy = this.#lazy, out = new Map<number, Uint8Array>();
+		const below = new Map<number, number[]>();
+		for (const b of blocks) {
+			const r = this.#ix.get(b);
+			if (r !== undefined && r < 0) { out.set(b, new Uint8Array(0)); continue; }
+			if (r !== undefined) {
+				const s = Math.floor(r / SLOTS), slot = r % SLOTS, whole = this.#segCacheCap > 0 ? this.#segGet(s) : null;
+				out.set(b, whole ? whole.slice(slot * BLOCK, (slot + 1) * BLOCK) : new Uint8Array(sql.exec("SELECT substr(d, ?, ?) AS x FROM seg WHERE s = ?", slot * BLOCK + 1, BLOCK, s).one().x as ArrayBuffer));
+				if (!whole) this.stats.rowReads++;
+				continue;
+			}
+			const c = Math.floor(b / this.#bpc);
+			const l = below.get(c);
+			if (l) l.push(b); else below.set(c, [b]);
+		}
+		for (const [c, bs] of below) {
+			const golden = lazy !== null && this.#gchunks.has(c);
+			const k = golden ? chunkKey(lazy.prefix, lazy.kib, c) : "";
+			const v = !golden ? new Uint8Array(0) : goldenCache.get(k) ?? (this.#held.has(c) ? gchkRows(sql, [c]).get(c) : undefined);
+			if (v === undefined) return null;
+			if (golden) { this.#touched.add(c); if (!this.#prefetched.has(c)) this.#hot.add(c); goldenCache.set(k, v); this.stats.gchkReads++; this.stats.goldenReads++; } else this.stats.zeroReads++;
+			for (const b of bs) {
+				const at = (b - c * this.#bpc) * BLOCK;
+				out.set(b, at + BLOCK <= v.length ? v.slice(at, at + BLOCK) : at < v.length ? (() => { const x = new Uint8Array(BLOCK); x.set(v.subarray(at)); return x; })() : new Uint8Array(0));
+			}
+		}
+		this.stats.reads++; this.stats.syncReads++;
+		const ms = performance.now() - t; this.stats.readMsTotal += ms; this.stats.syncReadMs += ms;
 		return out;
 	}
 

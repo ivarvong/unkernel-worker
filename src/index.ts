@@ -29,6 +29,7 @@ import { RANGE_DEFAULTS, RANGE_PREFIX, rangeGoldenSource, rangeStats, serveImage
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { Trace, guestStamps } from "./trace.ts";
+import { installSyncRead, type SyncReadStats } from "./syncread.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
@@ -283,6 +284,7 @@ export class VM extends DurableObject {
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
+		this.#syncReadStats = this.#syncRead ? installSyncRead(disk, store) : null;
 		// CowDisk keeps written blocks in JS memory until a save to SQLite has committed, and a
 		// guest that writes a lot without flushing (its clock, and so ext4's commit timer, stands
 		// still while it computes; swap-out never flushes) grew that without bound. A write that
@@ -392,6 +394,9 @@ export class VM extends DurableObject {
 		return { key, image, prof, mode, t0, lookupMs: Date.now() - t0, kib: lazy.kib, early: early !== undefined };
 	}
 
+	/** Synchronous local reads on the data disk (syncread.ts): set by the booting web exec's {syncRead: true}. */
+	#syncRead = false;
+	#syncReadStats: SyncReadStats | null = null;
 	/** vm.page-cluster to set before the next exec's command (web exec {pageCluster}); null: leave it. */
 	#pageCluster: number | null = null;
 	/** Root scripts to run before the next exec's command (web exec {guestPre: [...]}, GUEST_PRE names only). */
@@ -1291,8 +1296,9 @@ export class VM extends DurableObject {
 		const ds = d instanceof SqlStore ? d.stats : null;
 		return {
 			switches: s.switches, idles: s.idles, yields: s.yields, uptimeMs: Math.round(s.uptimeMs),
-			blkReads: s.block.reads, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
-			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs, segHits: ds.segHits, segLoads: ds.segLoads, storeReads: ds.reads, readMs: Math.round(ds.readMsTotal), gchkReads: ds.gchkReads, gchkRows: ds.gchkRows, bytes: ds.bytes, rows: ds.rows, deferred: ds.deferred, capSyncs: ds.capSyncs, flushSyncs: ds.flushSyncs } : {}),
+			blkReads: s.block.reads, blkAsync: s.block.async, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
+			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs, segHits: ds.segHits, segLoads: ds.segLoads, storeReads: ds.reads, readMs: Math.round(ds.readMsTotal), gchkReads: ds.gchkReads, gchkRows: ds.gchkRows, bytes: ds.bytes, rows: ds.rows, deferred: ds.deferred, capSyncs: ds.capSyncs, flushSyncs: ds.flushSyncs, syncReads: ds.syncReads, syncReadMs: Math.round(ds.syncReadMs) } : {}),
+			...(this.#syncReadStats ? { srReads: this.#syncReadStats.reads, srBlocks: this.#syncReadStats.blocks, srFallbacks: this.#syncReadStats.fallbacks } : {}),
 			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
 			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
 			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
@@ -1809,6 +1815,7 @@ export class VM extends DurableObject {
 		// Swap readahead experiment: {pageCluster: 0..6} sets the guest's vm.page-cluster (as root) before the command.
 		const pc = Number((body as { pageCluster?: unknown }).pageCluster);
 		this.#pageCluster = Number.isInteger(pc) && pc >= 0 && pc <= 6 ? pc : null;
+		if (!this.#web && (body as { syncRead?: unknown }).syncRead === true) this.#syncRead = true;
 		const gp = (body as { guestPre?: unknown }).guestPre;
 		this.#guestPre = Array.isArray(gp) ? gp.filter((n): n is GuestPre => typeof n === "string" && Object.hasOwn(GUEST_PRE, n)) : [];
 		// {pfKey}: the profile phase key comes from this text instead of the command (a probe that changes the command keeps its profile).
