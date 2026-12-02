@@ -2,6 +2,7 @@
 // Warm images: a disk golden (golden.ts) plus the web kernel's RAM snapshot (index.ts redissnap rows), taken
 // while the guest is parked, stored in R2 so that a NEW vm can start from it (restore instead of boot).
 import { stampCmd } from "./trace.ts";
+import { r2put } from "./golden.ts";
 //
 // Layout in the GOLDEN bucket:
 //   warm/<name>/manifest.json     WarmManifest (below)
@@ -68,7 +69,7 @@ export async function uploadParts(bucket: R2Bucket, parts: Iterable<Uint8Array>)
 		const sha = await sha256Hex(p);
 		const key = warmPartKey(sha);
 		if (await bucket.head(key)) reused++;
-		else { await bucket.put(key, p, { sha256: sha }); uploaded++; }
+		else { await r2put(bucket, key, p, { sha256: sha }); uploaded++; }
 		out.push({ sha256: sha, bytes: p.byteLength });
 		bytes += p.byteLength;
 	}

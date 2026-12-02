@@ -24,7 +24,7 @@ import { checkDeclaredBody, matchPublic, publicPath, publicPolicy, publicRespons
 import { WEB_PATH, parseWebAdmin, vmId, type BenchSpec, type VmId } from "./web-admin.ts";
 import { UK, UK_PREFIX } from "./headers.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
-import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
+import { r2put, exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { Trace, guestStamps } from "./trace.ts";
@@ -1441,7 +1441,7 @@ export class VM extends DurableObject {
 			disk: { golden: warmGoldenName(name), version: goldenVersion(gm), identity: data.identity, gen: String(data.gen) },
 			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
 		};
-		await bucket.put(warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
+		await r2put(bucket, warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
 		return { ok: true, name, parts: up.parts.length, bytes: up.bytes, uploaded: up.uploaded, reused: up.reused, golden: { name: gm.name, rows: gm.rows, bytes: gm.bytes, packed: gm.packed, chunks: gm.chunks },
 			snapMs, exportMs, uploadMs: Date.now() - tu, createMs: m.createMs, rowsWritten: this.#acct.rows - r0, memoryBytes: m.memoryBytes, fingerprint: m.fingerprint };
 	}
