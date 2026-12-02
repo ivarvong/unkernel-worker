@@ -4,6 +4,7 @@
 V8-compiled wasm in a Worker Loader isolate; kwrun stays in the guest as the program's syscall proxy over vsock port 5556.
 Enable with a `LOADER` (Worker Loader) binding and `WASM_EXEC=1`. Host side: `src/wasmexec.ts`.
 
+- `rt/rt.c`: what one call out of a program costs, layer by layer (`kwhost.ping`), and whether the isolate can compile at run time.
 - `kwrun.c`: the guest proxy (`zig cc -target aarch64-linux-musl -O2 -static kwrun.c -o kwrun`). Its wire format and
   `src/wasmexec.ts` change together: a guest needs the kwrun built from the same commit as the Worker.
 - `kwcompat.h`, `kwcompat.c`, `kwstat.c`, `include/`: what a Unix tool needs beyond WASI preview1 (below).

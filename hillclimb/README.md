@@ -43,7 +43,26 @@ Per-run counters from the shim (`results[].wasmExec.runs`: compute, time waiting
 
 1. **Compute is at parity.** jq 1 MB: 66-73 ms of wasm compute against 54-70 ms for the whole native command. tar+gzip of 4 MiB: 214-221 ms compute against 198-206 ms native. V8's wasm is 1.0-1.4x native on this suite.
 2. **A round trip to the guest costs about 0.25 ms** (tar: 418-447 ms over 1,487 trips), against microseconds for a native syscall. That is the whole remaining gap on tar (3.6x) and most of it on gawk+sed (2.3x; its 114 trips carry 2 MB each way through two guest pipes). The profile of the tar run says where a trip goes: `kw_run` (kwrun and the kernel's syscall, interpreted) is **19.8%** of the Worker isolate's samples; the rest is host plumbing: timers 4.4% (`setTimeout`/`clearTimeout`), stream `read`/`write` 3.4%, vsock packet encoding 1.3%, `(program)` 10.7% and `(idle)` 13.8% (the RPC to the Loader isolate and the program's own compute, which this profile cannot see). So the cost is mostly crossing isolates and the vsock stream, not guest instructions.
-3. **An exec costs 7-9 ms whatever it runs.** 30 x `jq --version` (wasm) in one shell: 221 ms, 7.4 ms each. 30 x `/bin/true` (interpreted busybox): 273 ms, 9.1 ms each. `kw_run` is 52% of that profile: it is the interpreted fork + exec + exit, not the wasm launch (`digest`, the module's sha256 on the host, is 0.9 ms per exec; the Loader isolate's own time is not in this profile). Native is about 1 ms. This is the floor under the 1 KB jq rows (24-26 ms including the harness's own 5 ms per command) and under anything that spawns many short processes.
+3. **A wasm exec costs about 2.9 ms plus 3.3 ms per MB of module**, because kwrun sends the module on every exec. 40 execs in one shell: a 33 KB module 115 ms (2.9 ms each), tcc (366 KB) 174 ms (4.3 ms), jq (1.06 MB) 250 ms (6.2 ms). The guest's own fork + exec + exit is not the cost: 40 x a static aarch64 no-op is 18 ms against 12 ms for the empty loop, and `kwrun` with no arguments 23 ms (about 0.3 ms each; fork, vfork and posix_spawn the same). An earlier version of this section called 7-9 ms "the exec floor" from 30 x `/bin/true` at 9.1 ms each: `/bin/true` on this VM is coreutils (installed by setup-guest), whose dynamic start is slow on the interpreter; `/bin/busybox true` is 2.0 ms. That profile is still [`out/wasm-hostprof-exec.txt`](out/wasm-hostprof-exec.txt).
+
+#### One round trip, layer by layer
+
+`tools/wasmexec/rt/rt.c` calls `kwhost.ping` 3,000 times per layer (300,000 for the first), two runs:
+
+| layer (each includes the ones above) | per call |
+|---|---|
+| wasm -> JS import, synchronous | 0.027 us |
+| + JSPI suspend and resume, same isolate | 0.33 us (the clock's 1 ms step over 3,000 calls: an upper bound) |
+| + RPC to the Worker's isolate and back | 60-78 us |
+| + vsock, kwrun, one `fstat` in the guest | 193-207 us |
+
+So about a third of a round trip is crossing isolates, and two thirds is the vsock stream and the proxy process. Taking the proxy out (a kernel-native task) leaves 60-78 us per syscall while the program is in another isolate. In the kernel's isolate a syscall is a wasm call: the interpreted `write` micro below costs 0.56 us per syscall including the interpreter's entry.
+
+The same probe asks the Loader isolate to compile a module at run time: **"Wasm code generation disallowed by embedder"**, as in the Worker's own isolate. A module can only run where it was part of the isolate's load.
+
+#### wasm32 against wasm64
+
+The kernel's user ABI is LP64 (arm64 uapi), so a Linux-ABI libc on wasm wants memory64. Five freestanding loops (`workloads/m64/`, clang 21 -O2, Node 24.22.3, V8 13.6; workerd's V8 not measured), best of 4, two runs: wasm64 / wasm32 = 0.93-1.01 (int), 1.07-1.13 (16 MiB array walk), 1.10-1.12 (pointer chase, 16-byte nodes against 8), 0.92-0.98 (byte loop), 0.99-1.02 (byte hash). At most 13% here.
 
 ### What changed in the shim (src/wasmexec.ts, tools/wasmexec/kwrun.c)
 
@@ -60,9 +79,9 @@ Deferred requests change one thing a program can observe: a failed `close`, `chm
 
 ### What "near-parity" needs from here, ranked
 
-1. **Take the proxy process out of the round trip.** The trip's cost is the vsock stream, the interpreted proxy and two isolate crossings. A module-backed task whose syscalls enter the kernel directly (experiments/wasmproc; the design is experiments/phpwasm/DESIGN.md, `kw_native_syscall`) removes the first two. That is a kernel change in unkernel, not a Worker one; that experiment measured WordPress on php-fpm at 213 ms against 2,372 ms interpreted. Not measured here: how much of the 0.25 ms is left when only the isolate crossings remain. The tar row's compute is already 1.1x native, so that number decides the row.
+1. **Take the proxy process out of the round trip, and the program into the kernel's isolate.** The trip's cost is the vsock stream and the proxy (about 130 us) and the isolate crossing (60-78 us). A module-backed task whose syscalls enter the kernel directly (experiments/wasmproc; the design is experiments/phpwasm/DESIGN.md, `kw_native_syscall`) removes the first two. That is a kernel change in unkernel, not a Worker one; that experiment measured WordPress on php-fpm at 213 ms against 2,372 ms interpreted. With only the isolate crossing left, tar's 1,487 trips would still cost about 100 ms on a 200 ms job; in the kernel's isolate, about 1 ms. The tar row's compute is already 1.1x native.
 2. **gcc proper.** `cc1`, `as` and `ld` as wasm (the driver can stay interpreted: it execs them through binfmt_misc). cc1 was 88.6% of the interpreted compile. It needs GMP/MPFR/MPC and a `--host=wasm32-wasi` GCC build, which nobody ships; clang + lld as one wasm binary is the other route. tcc shows the mechanism works end to end for a compiler (headers and libc read from the guest, an ELF written with the right mode, then executed by the interpreter).
-3. **The exec floor (7-9 ms)** is interpreter time in fork/exec/exit. It bounds make-style builds at roughly 110-140 process starts per second. Nothing in this pass moves it.
+3. **Modules by reference.** An exec ships the module (3.3 ms per MB); a cc1-sized module would cost about 100 ms per exec. The module has to be named, not sent (#66's direction), and for (1) to pay off it has to be loaded with the kernel's isolate.
 4. **Fewer trips, same semantics**: bsdtar's secure extraction opens every path component of every entry (6 trips per file here); whole-file replies above 256 KiB; a stat cache for one directory walk. Each is worth tens of percent on tar-like rows, none changes the order of magnitude.
 5. **Production**: all of this is local workerd, where the Loader isolate and the Durable Object share one thread. Whether a round trip is cheaper or dearer on the edge, and the 128 MB isolate limit for a cc1-sized module, are not measured.
 

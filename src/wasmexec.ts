@@ -16,6 +16,7 @@ import type { KernelInstance } from "../unkernel/js/core/instance.ts";
 import type { VsockConnection } from "../unkernel/js/core/vsock.ts";
 
 export const WASMEXEC_PORT = 5556;
+const PONG = new Uint8Array(4);
 /** Largest module, bytes (also the largest frame). */
 const MAX_WASM = 64 << 20;
 
@@ -85,6 +86,7 @@ async function handle(conn: VsockConnection, loader: Loader): Promise<void> {
 		}).getEntrypoint();
 		// One request at a time: the shim awaits each reply before it sends the next request.
 		const sys = async (frame: Uint8Array): Promise<Uint8Array> => {
+			if (frame.length === 8 && frame[4] === 0xfe && frame[5] === 0xff) return PONG; // kwhost.ping(2): this isolate only
 			wasmExecStats.frames++;
 			wasmExecStats.bytesOut += frame.length;
 			const t = performance.now();
@@ -407,6 +409,16 @@ function wasi(st) {
 		chmod(p, n, mode) { defer(OP.CHMOD, [0, mode], cstr(str(p, n))); return 0; },
 		fchmod(fd, mode) { defer(OP.CHMOD, [fd, mode], cstr("")); return 0; },
 		mode(m) { nextMode = m & 0o7777; },
+		// Measuring only (tools/wasmexec/rt/rt.c): 0 returns at once, 1 suspends (JSPI) and resumes in this isolate,
+		// 2 also crosses to the Worker's isolate and back, 3 goes on to kwrun in the guest (an fstat of fd 3).
+		ping: S(async (k) => {
+			if (k === 1) { await null; return 0; }
+			if (k === 2) { const b = new Uint8Array(8); b[0] = 4; b[4] = 0xfe; b[5] = 0xff; await sys(b); return 0; }
+			return (await callRaw(OP.FSTAT, [3])).ret;
+		}),
+		ping0() { return 0; },
+		// Can this isolate compile a module it was not loaded with? 1 yes, 0 no (the reason goes to stderr).
+		compiles(p, n) { try { new WebAssembly.Instance(new WebAssembly.Module(u8().slice(p, p + n)), {}); return 1; } catch (e) { const b = enc.encode("compile: " + String(e) + "\n"); out.push([2, b]); outN += b.length; return 0; } },
 		umask: S(async (m) => {
 			if (hostMask === null) { const r = await call(OP.UMASK, [m]); hostMask = guestMask = m; return r.ret; }
 			const old = hostMask; hostMask = m; return old;
