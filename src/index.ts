@@ -34,6 +34,8 @@ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isola
 import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
+import { DiskRelay, readManifest, runLoaded } from "./byhash.ts";
+export { Store } from "./byhash.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -95,8 +97,8 @@ let isolateRuns = 0;
  * each kernel's WebAssembly.Memory): evidence that Kernel.dispose() really lets the memory go.
  */
 /** kwemu tier options: interpreter only, or (AOT="1") the translated program in the JIT slots. */
-function cpuTier(env: unknown): { jit: boolean; translated?: WebAssembly.Module } {
-	return (env as { AOT?: string }).AOT === "1" ? { jit: true, translated: aotBench } : { jit: false };
+function cpuTier(env: unknown): { jit: boolean; translated?: readonly WebAssembly.Module[] } {
+	return (env as { AOT?: string }).AOT === "1" ? { jit: true, translated: [aotBench as WebAssembly.Module] } : { jit: false };
 }
 
 export const kernelsFreed = { n: 0, booted: 0 };
@@ -611,6 +613,31 @@ export class VM extends DurableObject {
 	 * at most 960000: the full log); env, variables for the commands only (job secrets: held in memory, never stored);
 	 * swap, the swapfile's MiB (swap.ts; default SWAP_MIB or 1024, 0 for none), on before the first command.
 	 */
+	/**
+	 * POST /lrun/<vm> {image, cmds, memoryMiB}: run `cmds` in a Worker-Loader isolate that declares the image's kernel and
+	 * translated modules (byhash.ts). This object keeps the data disk (SQLite) and relays each block request to it.
+	 */
+	async lrun(image: string, cmds: string[], memoryMiB: number, pings: number): Promise<Record<string, unknown>> {
+		if (this.#running) return { failed: "busy" };
+		this.#running = true;
+		const t0 = Date.now();
+		try {
+			const env = this.env as { LOADER?: Parameters<typeof runLoaded>[0] };
+			const store = (this.ctx as unknown as { exports: { Store: { fetch(u: string): Promise<Response> } } }).exports.Store;
+			if (!env.LOADER) return { failed: "no LOADER binding" };
+			const tm = Date.now(), man = await readManifest(store, image), manifestMs = Date.now() - tm;
+			const img = await baseImage(this.env, "alpine.erofs", () => {});
+			const data = await this.#dataDisk(() => {});
+			const unpulse = ioPulse(this.ctx.storage, {});
+			try {
+				const tl = Date.now();
+				const r = await runLoaded(env.LOADER, store, man, { cmds, memoryMiB, base: img.bytes, baseId: img.identity, diskSize: data.size, pings, timeoutMs: 600000 }, new DiskRelay(data));
+				return { ...r, manifest: man, manifestMs, loadAndRunMs: Date.now() - tl, totalMs: Date.now() - t0, isolate: isolateInfo() };
+			} finally { unpulse(); await data.flush(); }
+		} catch (e) { return { failed: String((e as Error)?.stack ?? e).slice(0, 1500), totalMs: Date.now() - t0 }; }
+		finally { this.#running = false; }
+	}
+
 	async selftest(cmds: string[] = ["uname -a"], memoryMiB = MEMORY_MIB, timeoutSec = 600, probeMiB = 0, opts: { outMax?: number; env?: Record<string, string>; swap?: number; failSaveAt?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; budgetMiB?: number; disk?: Partial<DiskConfig>; input?: Uint8Array; baseImage?: ImageHooks } = {}): Promise<Record<string, unknown>> {
 		// A job owns this object's disk until it ends, also between its hops (no kernel up then).
 		const job = this.#jobs.running();
@@ -2728,6 +2755,19 @@ export default {
 			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+		}
+		// POST /lrun/<vm> {"image": name, "cmds": [...], "memoryMiB": 48}: the VM in a loaded isolate (byhash.ts). RUN_TOKEN only.
+		const lrun = /^\/lrun\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
+		if (lrun && env.RUN_TOKEN && req.method === "POST" && sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) {
+			const j = await req.json() as { image?: string; cmds?: string[]; memoryMiB?: number; pings?: number };
+			if (typeof j.image !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(j.image) || !Array.isArray(j.cmds)) return new Response("image, cmds\n", { status: 400 });
+			const p = (vmOf(ns, lrun[1]) as unknown as { lrun(image: string, cmds: string[], mib: number, pings: number): Promise<Record<string, unknown>> }).lrun(j.image, j.cmds, Math.min(Math.max(Number(j.memoryMiB) || 48, 32), 128), Math.min(Number(j.pings) || 0, 2000));
+			// A newline every 20 s keeps the connection busy; the JSON follows.
+			const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+			const w = writable.getWriter(), enc = new TextEncoder();
+			const tick = setInterval(() => { void w.write(enc.encode("\n")).catch(() => {}); }, 20000);
+			ctx.waitUntil(p.then((r) => r, (e) => ({ failed: String(e) })).then(async (r) => { clearInterval(tick); try { await w.write(enc.encode(JSON.stringify(r) + "\n")); await w.close(); } catch { /* client gone */ } }));
+			return new Response(readable, { headers: { "content-type": "application/json" } });
 		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
