@@ -20,9 +20,11 @@ import { vclock, starve } from "../unkernel/js/core/wasi.ts";
 import { listPage, pubTrace, tracePage, type PubTrace } from "./trace-page.ts";
 import { beginTrace, endTrace, finishTrace, guestTraceparent, kotelSpans, mark, type WebTrace } from "./otel.ts";
 import { GuestHttpPool } from "./guest-http.ts";
-import { fetchOver } from "../unkernel/js/core/http.ts";
+import { checkDeclaredBody, matchPublic, publicPath, publicPolicy, publicResponse, sanitizeHeaders, type PublicPath, type PublicRoute } from "./public-http.ts";
+import { WEB_PATH, parseWebAdmin, vmId, type BenchSpec, type VmId } from "./web-admin.ts";
+import { UK, UK_PREFIX } from "./headers.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
-import { exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest, rangeGolden } from "./golden.ts";
+import { r2put, exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest, rangeGolden } from "./golden.ts";
 import { RANGE_DEFAULTS, RANGE_PREFIX, rangeGoldenSource, rangeStats, serveImageRange, type RangeIndex, type RangeOpts } from "./range.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
@@ -34,7 +36,7 @@ import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
-import { KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
+import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
 /** Guest RAM sizes a web kernel (and so a warm image) may have; a vm's own is meta 'web_mib' (set by a clone), else MEMORY_MIB. */
@@ -98,7 +100,6 @@ const IDLE_MS = 5 * 60 * 1000;
 /** Alarm period while a web kernel is up: flush the data disk and keep the DO isolate scheduled (miniflare otherwise evicts around ~3 min and the in-memory kernel vanishes with no stop hook). */
 const KEEP_MS = 20_000;
 /** How often we send a guest /health on the keep-alive pool so uvicorn (default 5 s) and the pool (4 s) do not drop it. Does not reset the 5-minute VM idle clock. */
-const BRIDGE_KEEP_MS = 3_000;
 const REDIS_SNAP_ROW = 1 << 20;
 const REDIS_SNAP_ROWS_PER_TX = 8;
 const DATA_DISK_NAME = "do-sqlite:kwdata";
@@ -294,8 +295,8 @@ export class VM extends DurableObject {
 			})();
 		};
 		const flush = disk.flush.bind(disk);
-		const flushNow = () => disk.flush === flush ? flush() : (disk.flush as (now?: boolean) => ReturnType<typeof flush>)(true);
-		(disk as { flush: (now?: boolean) => ReturnType<typeof flush> }).flush = (now = false) => {
+		const flushNow = () => disk.flush();
+		disk.flush = () => {
 			this.#diskStats.flushes++;
 			const t = Date.now(), why = forced ? "forced" : "guest", tr = this.#trace;
 			forced = false;
@@ -303,9 +304,7 @@ export class VM extends DurableObject {
 			let lo = -1, hi = -1;
 			if (tr) for (const b of disk.dirty) { if (lo < 0 || b < lo) lo = b; if (b > hi) hi = b; }
 			const blocks = disk.dirty.size;
-			// A guest flush during a guest HTTP request starts after the responses (#afterResponses); not a forced one.
-			const wait = now ? undefined : this.#afterResponses();
-			const r = wait ? wait.then(() => flush()) : flush();
+			const r = flush();
 			const done = () => {
 				this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs;
 				if (tr && (blocks > 0 || store.stats.saves > s0.saves)) tr.t.point("disk.flush", tr.parent, { why, blocks, lo, hi, ms: this.#diskStats.lastFlushMs, saves: store.stats.saves - s0.saves, syncMs: store.stats.syncMs - s0.syncMs, bytes: store.stats.bytes - s0.bytes });
@@ -532,7 +531,7 @@ export class VM extends DurableObject {
 	async diskPrepare(name: string, noImport = false, opts: { layout?: string; disk?: Partial<DiskConfig>; range?: boolean } = {}): Promise<Record<string, unknown>> {
 		void noImport; // a lazy shard copies nothing: there is no import to hold back
 		const r0 = this.#acct.rows, t0 = Date.now();
-		const cfg = this.#cfg({ ...(opts.disk ?? {}), ...(opts.layout ? { layout: opts.layout } : {}) });
+		const cfg = this.#cfg({ ...opts.disk, ...(opts.layout ? { layout: opts.layout } : {}) });
 		const layout = cfg.layout, kib = opts.range ? RANGE_KIB : goldenKibFor(cfg);
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		const m = bucket ? await goldenManifest(bucket, name).catch(() => undefined) : undefined;
@@ -647,6 +646,9 @@ export class VM extends DurableObject {
 		const before = this.ctx.storage.sql.databaseSize;
 		await this.ctx.storage.deleteAlarm();
 		await this.ctx.storage.deleteAll();
+		// The reply waits on the output gate until the delete is durable; abort only after that, or the caller gets an
+		// error for a wipe that happened (seen in prod: 1101 on a 337 MB wipe that did complete).
+		await this.ctx.storage.sync();
 		// In-memory disk caches describe the old disk: drop this instance once the reply is out.
 		setTimeout(() => this.ctx.abort("wiped"), 50);
 		return { wiped: true, freedBytes: before };
@@ -692,7 +694,7 @@ export class VM extends DurableObject {
 		const r0 = this.#acct.rows;
 		// A request's disk config (DiskConfig): its memoryMiB wins over the argument, its swapMiB over `swap`, and its
 		// zswap knobs run before the commands (the swapfile itself is swap.ts's, on before the first command).
-		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...(opts.disk ?? {}) });
+		const cfg = this.#cfg({ memoryMiB, ...(opts.swap !== undefined ? { swapMiB: swapMiB(opts.swap, this.env) } : {}), ...opts.disk });
 		if (opts.disk) { memoryMiB = cfg.memoryMiB; if (cmds.length) cmds = [guestPrelude(cfg) + cmds[0], ...cmds.slice(1)]; }
 		const q0 = this.#acct.reads ?? 0;
 		const ob = (this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? opts.baseImage : undefined;
@@ -888,67 +890,16 @@ export class VM extends DurableObject {
 	// request (`/data/web/stop.sh` first), or when a /run/ or job needs the disk.
 	#web: Promise<KernelInstance> | undefined;
 	#webInflight = 0;
-	/** Guest HTTP requests that reached #webFetch (origin / DO hits, for collapse A/B). */
+	/** Guest HTTP requests that reached #webFetch (origin hits behind Workers Caching; webStats). */
 	httpOrigin = 0;
-	/**
-	 * Guest HTTP requests in flight (not Redis pumps), those that asked for no deferral (x-uk-defer: 0, for A/B), and
-	 * how many finished. While one is in flight, a guest disk flush waits to start its SQLite save until none is (or
-	 * 2 more have finished, or DEFER_MAX_MS): a storage write before the response is sent holds the response at the
-	 * DO's output gate, and the save's sync holds the guest at its next yield (yieldGate). The flush still completes
-	 * only once durable, so fsync/fdatasync keep their meaning; only the flushing guest task waits longer.
-	 * Per VM (POST /vm/<id>/web/defer {"on":true}, kept in the DO's meta table; on for the fastapi VM), or for every
-	 * VM with DISK_DEFER=1; a request's x-uk-defer: 1 / 0 forces it on / off (A/B). It widens Postgres's
-	 * synchronous_commit=off loss window by up to DEFER_MAX_MS (docs/fastapi/README.md "Durability").
-	 */
+	/** Guest HTTP requests in flight (not Redis pumps); #idleWaiters run when one ends (public trace batching waits on it). */
 	#httpInflight = 0;
-	#httpNoDefer = 0;
-	#httpForceDefer = 0;
-	#deferVm: boolean | undefined;
-	#deferOn(): boolean {
-		if (this.#deferVm === undefined) { this.#ensureRedisSnap(); this.#deferVm = this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'diskdefer'").toArray().length > 0; }
-		return this.#deferVm || this.#httpForceDefer > 0 || (this.env as { DISK_DEFER?: string }).DISK_DEFER === "1";
-	}
-	/** This VM's deferred disk save on or off (see #httpInflight); takes effect at the next flush. */
-	async webDefer(on: boolean): Promise<Record<string, unknown>> {
-		this.#ensureRedisSnap();
-		const sql = this.ctx.storage.sql;
-		if (on) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('diskdefer', '1')");
-		else sql.exec("DELETE FROM meta WHERE k = 'diskdefer'");
-		this.#deferVm = on;
-		return { ok: true, defer: on };
-	}
-	#httpDone = 0;
 	#idleWaiters: Array<() => void> = [];
-	deferStats = { deferred: 0, waitMsTotal: 0, waitMsMax: 0, byIdle: 0, byCount: 0, byTimer: 0 };
 	#kickIdle(): void {
 		if (!this.#idleWaiters.length) return;
 		const ws = this.#idleWaiters;
 		this.#idleWaiters = [];
 		for (const w of ws) w();
-	}
-	/** Resolves when no guest HTTP request is in flight, after 2 more finish, or after DEFER_MAX_MS (default 100). */
-	#afterResponses(): Promise<void> | undefined {
-		if (this.#httpInflight === 0 || this.#httpNoDefer > 0 || !this.#deferOn()) return undefined;
-		const t0 = Date.now(), done0 = this.#httpDone, max = Number((this.env as { DEFER_MAX_MS?: string }).DEFER_MAX_MS) || 100;
-		this.deferStats.deferred++;
-		return new Promise<void>((resolve) => {
-			let fin = false;
-			const finish = (why: "byIdle" | "byCount" | "byTimer") => {
-				if (fin) return;
-				fin = true; clearTimeout(timer);
-				const ms = Date.now() - t0;
-				this.deferStats[why]++; this.deferStats.waitMsTotal += ms; this.deferStats.waitMsMax = Math.max(this.deferStats.waitMsMax, ms);
-				resolve();
-			};
-			const timer = setTimeout(() => finish("byTimer"), max);
-			const check = () => {
-				if (fin) return;
-				if (this.#httpInflight === 0) finish("byIdle");
-				else if (this.#httpDone - done0 >= 2) finish("byCount");
-				else this.#idleWaiters.push(check);
-			};
-			this.#idleWaiters.push(check);
-		});
 	}
 	#webLast = 0;
 	#webUnpulse: (() => void) | undefined;
@@ -976,45 +927,19 @@ export class VM extends DurableObject {
 		void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
 	}
 	/** When true (default), a 3 s guest /health keeps the HTTP bridge from idling out (4 s pool / 5 s uvicorn). */
-	#bridgeKeepOn = true;
-	#bridgeKeepTimer: ReturnType<typeof setTimeout> | undefined;
-	#bridgeKeepTouches = 0;
-	#bridgeKeepLastMs: number | null = null;
-	#armBridgeKeep(): void {
-		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
-		if (!this.#web || !this.#bridgeKeepOn) return;
-		this.#bridgeKeepTimer = setTimeout(() => { void this.#bridgeTouch(); }, BRIDGE_KEEP_MS);
-	}
-	#disarmBridgeKeep(): void {
-		if (this.#bridgeKeepTimer) { clearTimeout(this.#bridgeKeepTimer); this.#bridgeKeepTimer = undefined; }
+	/**
+	 * The one way a web kernel goes away (stop, crash, restore, or its own exit): forget it, close the keep-alive
+	 * connections that belong to it, stop the I/O pulse, and dispose it (dispose: null when it already exited).
+	 */
+	#webDown(vm: KernelInstance | undefined, dispose: { code?: number; reason: string } | null): void {
+		this.#web = undefined;
+		if (this.#webPool && (!vm || this.#webPool.vm === vm)) { this.#webPool.pool.close(); this.#webPool = undefined; }
+		this.#pulseOff();
+		if (vm && dispose) { try { vm.dispose(dispose); } catch { /* already gone */ } }
 	}
 	#ensurePool(vm: KernelInstance): GuestHttpPool {
 		if (this.#webPool?.vm !== vm) { this.#webPool?.pool.close(); this.#webPool = { vm, pool: new GuestHttpPool((port) => vm.connect(port)) }; }
 		return this.#webPool.pool;
-	}
-	/** Open or refresh the guest HTTP keep-alive connection. Does not bump #webLast (VM idle is unchanged). */
-	async #bridgeTouch(vm0?: KernelInstance): Promise<boolean> {
-		try {
-			const vm = vm0 ?? (this.#web ? await this.#web : undefined);
-			if (!vm) return false;
-			const t0 = performance.now();
-			const r = await this.#ensurePool(vm).request("GET", "/health", [["host", "127.0.0.1"], ["connection", "keep-alive"]], null);
-			await r.arrayBuffer().catch(() => {});
-			this.#bridgeKeepTouches++;
-			this.#bridgeKeepLastMs = Math.round((performance.now() - t0) * 1000) / 1000;
-			return r.ok;
-		} catch (e) {
-			console.log(`[web] bridge touch: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
-			return false;
-		} finally {
-			this.#armBridgeKeep();
-		}
-	}
-	async webBridgeKeep(on: boolean): Promise<Record<string, unknown>> {
-		this.#bridgeKeepOn = on;
-		if (on) { this.#pulseOn(); this.#armBridgeKeep(); if (this.#web) void this.#bridgeTouch(); }
-		else this.#disarmBridgeKeep();
-		return { ok: true, on, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null };
 	}
 
 	async #withWebGate<T>(fn: () => Promise<T>): Promise<T> {
@@ -1105,9 +1030,7 @@ export class VM extends DurableObject {
 			try {
 				let vm: KernelInstance | undefined;
 				try { vm = await p; } catch { /* boot failed */ }
-				this.#web = undefined;
-				this.#pulseOff();
-				try { vm?.dispose({ reason: "crash" }); } catch { /* ignore */ }
+				this.#webDown(vm, { reason: "crash" });
 				return { ok: true, crashed: true };
 			} finally { this.#webStopping = false; }
 		});
@@ -1341,7 +1264,7 @@ export class VM extends DurableObject {
 		log(`erofs ${this.#webBootInfo.imageMs}ms bytes=${alpine.byteLength} from ${img.stats.source}`);
 		// A save failing with the platform's reset: stop this kernel (no EIO for the guest); the next request boots again.
 		let vmRef: KernelInstance | undefined;
-		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#web = undefined; vmRef?.dispose({ reason: "storage reset" }); } });
+		const data = await this.#dataDisk(log, { onSaveError: (e) => { if (!STORAGE_RESET.test(String((e as Error)?.message ?? e))) return; log(`storage reset: stopping the web kernel`); this.#webDown(vmRef, { reason: "storage reset" }); } });
 		this.#webData = data;
 		// Each read that waits on golden chunks (lazy disk, R2) is a point in the open trace, if any.
 		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
@@ -1412,18 +1335,24 @@ export class VM extends DurableObject {
 			log(`start.sh: ${st ? `rc ${st.exitCode} ${(st.stdout + st.stderr).trim().slice(-300)}` : "timed out"} t=${this.#webBootInfo.startShMs}ms`);
 		} else {
 			trackFree(vm!);
-			// Per-clone hygiene (warm.ts): a restored machine shares the image's RNG state, machine-id and hostname.
-			const hooks = this.env as { E2E_HOOKS?: string; WARM_NO_RESEED?: string };
-			const reseed = !(hooks.E2E_HOOKS === "1" && hooks.WARM_NO_RESEED === "1");
-			const hyOpts = { stamp: !!tr, sleepS: hooks.E2E_HOOKS === "1" && tr ? this.#traceInject.hygieneSleepS : 0 };
-			const hy = await within(vm!.exec("/bin/sh", ["-c", hygieneScript(crypto.getRandomValues(new Uint8Array(64)), `vm-${this.ctx.id.toString().slice(0, 12)}`, reseed, hyOpts)], { user: "root", maxBuffer: 1 << 16 }), 30000);
-			if (tr && bootSpan && hy) {
-				// Guest-clock spans for each hygiene command (from /proc/uptime stamps between them).
-				const st = guestStamps(hy.stdout + hy.stderr);
-				for (let i = 1; i < st.length; i++) tr.t.child(`hygiene.${st[i]!.label}`, bootSpan, st[i - 1]!.ms, st[i]!.ms, { guestMs: Math.round(st[i]!.ms - st[i - 1]!.ms) }, "guest");
+			// Per-clone hygiene (warm.ts): a warm clone shares the image's RNG state, machine-id and hostname. Only the
+			// first restore of a clone (warmClone sets warm_hygiene; it is cleared once the step exits 0); every other
+			// restore is unchanged.
+			const sql = this.ctx.storage.sql;
+			if (sql.exec("SELECT v FROM meta WHERE k = 'warm_hygiene'").toArray().length) {
+				const hooks = this.env as { E2E_HOOKS?: string; WARM_NO_RESEED?: string };
+				const reseed = !(hooks.E2E_HOOKS === "1" && hooks.WARM_NO_RESEED === "1");
+				const hyOpts = { stamp: !!tr, sleepS: hooks.E2E_HOOKS === "1" && tr ? this.#traceInject.hygieneSleepS : 0 };
+				const hy = await within(vm!.exec("/bin/sh", ["-c", hygieneScript(crypto.getRandomValues(new Uint8Array(HYGIENE_SEED_BYTES)), `vm-${this.ctx.id.toString().slice(0, 12)}`, reseed, hyOpts)], { user: "root", maxBuffer: 1 << 16 }), 30000);
+				if (tr && bootSpan && hy) {
+					// Guest-clock spans for each hygiene command (from /proc/uptime stamps between them).
+					const st = guestStamps(hy.stdout + hy.stderr);
+					for (let i = 1; i < st.length; i++) tr.t.child(`hygiene.${st[i]!.label}`, bootSpan, st[i - 1]!.ms, st[i]!.ms, { guestMs: Math.round(st[i]!.ms - st[i - 1]!.ms) }, "guest");
+				}
+				this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
+				if (hy && hy.exitCode === 0) sql.exec("DELETE FROM meta WHERE k = 'warm_hygiene'");
+				mark("hygieneMs");
 			}
-			this.#webBootInfo.hygiene = hy ? `rc ${hy.exitCode} ${(hy.stdout + hy.stderr).trim().replace(/\s+/g, " ").slice(-200)}` : "timed out";
-			mark("hygieneMs");
 			// Redis is already in memory on a hold:stop snapshot. start.sh PONGs and
 			// applies appendfsync.mode (so a snap taken under always cannot pin SET).
 			const st = await within(vm!.exec("/bin/sh", ["-c", "test -f /data/web/start.sh || exit 0; sudo sh /data/web/start.sh"], { maxBuffer: 1 << 16 }), 60_000);
@@ -1434,13 +1363,11 @@ export class VM extends DurableObject {
 		if (tr && bootSpan) tr.t.end(bootSpan, { path: String(this.#webBootInfo.path) }, "worker-cpu");
 		log(`boot done path=${this.#webBootInfo.path} ${JSON.stringify(this.#webBootInfo)}`);
 		const me = this.#web;
-		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#web = undefined; }, () => release(adm.token));
+		vm!.exited.then(() => { release(adm.token); if (this.#web === me) this.#webDown(vm, null); }, () => release(adm.token));
 		this.#pulseOn();
 		this.#armKeep();
-		if (this.#bridgeKeepOn) {
-			this.#webPool = { vm: vm!, pool: new GuestHttpPool((port) => vm!.connect(port)) };
-			void this.#bridgeTouch(vm!); // eager CONNECT; pass vm so we do not await this.#web (this function is still running)
-		}
+		// One idle keep-alive connection now, so the first request after a boot or restore does not pay the CONNECT.
+		void this.#ensurePool(vm!).prewarm();
 		return vm!;
 	}
 
@@ -1466,6 +1393,10 @@ export class VM extends DurableObject {
 			this.#lastStopMode = null;
 			try {
 				const vm = await p;
+				// Close the host's keep-alive connections first, so the snapshot does not carry guest sockets whose
+				// host side is gone (uvicorn would hold them for its keep-alive timeout after a restore).
+				this.#webPool?.pool.close();
+				this.#webPool = undefined;
 				let snapped = false;
 				try {
 					await this.#redisCheckpoint(vm, "stop");
@@ -1479,13 +1410,8 @@ export class VM extends DurableObject {
 					await within(vm.exec("/bin/sh", ["-c", "test -f /data/web/stop.sh && sudo sh /data/web/stop.sh; sync"]), 60000);
 					await within(vm.sync(), 60000);
 				}
-				this.#disarmBridgeKeep();
-				this.#webPool?.pool.close();
-				this.#webPool = undefined;
-				this.#web = undefined;
-				this.#pulseOff();
-				vm.dispose({ code: 0, reason: why });
-			} catch { this.#web = undefined; this.#pulseOff(); }
+				this.#webDown(vm, { code: 0, reason: why });
+			} catch { this.#webDown(undefined, null); }
 			finally { this.#webStopping = false; }
 			console.log(`[web] stopped: ${why} mode=${this.#lastStopMode}`);
 			return true;
@@ -1505,7 +1431,7 @@ export class VM extends DurableObject {
 	async webStats(): Promise<Record<string, unknown>> {
 		let kernel: unknown = null;
 		if (this.#web) { try { kernel = (await this.#web).stats(); } catch { /* booting or gone */ } }
-		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, defer: { on: this.#deferOn(), ...this.deferStats }, bridgeKeep: { on: this.#bridgeKeepOn, touches: this.#bridgeKeepTouches, lastMs: this.#bridgeKeepLastMs, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null }, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
+		return { ...(await this.redisStatus()), acct: { ...this.#acct }, layout: this.#diskStore?.layout ?? null, store: this.#diskStore ? { ...this.#diskStore.stats } : null, disk: { ...this.#diskStats }, pool: this.#webPool ? { ...this.#webPool.pool.stats } : null, databaseSize: this.ctx.storage.sql.databaseSize, kernel };
 	}
 	#webTelOn(): boolean {
 		this.#ensureRedisSnap();
@@ -1536,18 +1462,16 @@ export class VM extends DurableObject {
 	async redisRestore(): Promise<Record<string, unknown>> {
 		const snap = this.#redisSnapMeta();
 		if (!snap.rows) return { ok: false, error: "no snapshot" };
-		if (this.#webInflight > 0) return { ok: false, error: "busy" };
-		if (this.#web) {
+		const busy = await this.#withWebGate(async () => {
+			if (this.#webInflight > 0) return true;
 			const p = this.#web;
-			this.#web = undefined;
-			this.#pulseOff();
-			try {
-				const vm = await p;
-				vm.dispose({ reason: "restore" });
-			} catch (e) {
-				console.log(`[web] restore dispose: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
-			}
-		}
+			if (!p) return false;
+			let vm: KernelInstance | undefined;
+			try { vm = await p; } catch (e) { console.log(`[web] restore: the old boot failed: ${String((e as Error)?.message ?? e).slice(0, 200)}`); }
+			this.#webDown(vm, { reason: "restore" });
+			return false;
+		});
+		if (busy) return { ok: false, error: "busy" };
 		const t0 = Date.now();
 		try {
 			await this.#ensureWeb();
@@ -1606,7 +1530,7 @@ export class VM extends DurableObject {
 			disk: { golden: warmGoldenName(name), version: goldenVersion(gm), identity: data.identity, gen: String(data.gen) },
 			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
 		};
-		await bucket.put(warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
+		await r2put(bucket, warmManifestKey(name), JSON.stringify(m), { httpMetadata: { contentType: "application/json" } });
 		return { ok: true, name, parts: up.parts.length, bytes: up.bytes, uploaded: up.uploaded, reused: up.reused, golden: { name: gm.name, rows: gm.rows, bytes: gm.bytes, packed: gm.packed, chunks: gm.chunks },
 			snapMs, exportMs, uploadMs: Date.now() - tu, createMs: m.createMs, rowsWritten: this.#acct.rows - r0, memoryBytes: m.memoryBytes, fingerprint: m.fingerprint };
 	}
@@ -1674,6 +1598,8 @@ export class VM extends DurableObject {
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
 		this.#setWebMib(m.memoryMiB as WebMib);
+		// The next restore is this clone's first: it runs the per-clone hygiene (#webBoot).
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('warm_hygiene', ?)", name);
 		await this.ctx.storage.sync();
 		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy, golden: prep.golden, rechunkMs: prep.rechunkMs }, fill: filled ?? { hot: hot?.chunks.length ?? null }, readThrough, range, rangeStats: { ...rangeStats }, isolate: isolateInfo() };
 	}
@@ -1701,14 +1627,14 @@ export class VM extends DurableObject {
 	 * snapshot) and stream its stdout as it comes: one JSON line first (boot path and times), then the bytes, then
 	 * one JSON line with the exit.
 	 */
-	async #webExec(req0: Request): Promise<Response> {
-		const req = new Request(req0, { headers: new Headers([...req0.headers, ["x-trace-do-in", String(Date.now())]]) });
+	async #webExec(req: Request): Promise<Response> {
+		const doIn = Date.now();
 		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown };
 		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
-		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject);
+		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
 		const t0 = Date.now(), was = !!this.#web;
 		const vm = await this.#ensureWeb();
 		const readyMs = Date.now() - t0;
@@ -1745,7 +1671,7 @@ export class VM extends DurableObject {
 	 * written as it happens, so the caller's arrival times time the CPU-bound phases. One request at a time per VM
 	 * (a second traced request waits on the gate, and the wait is its own span).
 	 */
-	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown): Promise<Response> {
+	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown, doIn: number): Promise<Response> {
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 		const w = writable.getWriter();
@@ -1756,8 +1682,8 @@ export class VM extends DurableObject {
 		const inj = typeof inject === "object" && inject !== null ? inject as Record<string, unknown> : {};
 		this.#traceInject = { hygieneSleepS: hooks.E2E_HOOKS === "1" ? Math.min(5, Math.max(0, Number(inj.hygieneSleepS) || 0)) : 0 };
 		// The Worker stamps its Date.now() when it forwards: Worker -> DO delivery and queueing (two clocks; same machine as a rule).
-		const wAt = Number(req.headers.get("x-trace-worker-at")), doIn = Number(req.headers.get("x-trace-do-in"));
-		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 && doIn > 0 ? doIn - wAt : -1, doInToTraceMs: doIn > 0 ? Date.now() - doIn : -1 });
+		const wAt = Number(req.headers.get(UK.workerAt));
+		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 ? doIn - wAt : -1, doInToTraceMs: Date.now() - doIn });
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
 			try {
@@ -2007,7 +1933,7 @@ export class VM extends DurableObject {
 		const cl = req.headers.get("content-length");
 		if (cl !== null && !(Number(cl) <= HTTP_BODY_MAX)) return new Response("request body too large\n", { status: 413 });
 		const tr = beginTrace(req, path);
-		if (tr && req.headers.get("x-uk-public") === "1") tr.public = true;
+		if (tr && req.headers.get(UK.public) === "1") tr.public = true;
 		let vm: KernelInstance;
 		try { vm = await this.#ensureWeb(); mark(tr, "ensured"); } catch (e) {
 			if (tr) { tr.error = `ensureWeb: ${String((e as Error)?.message ?? e).slice(0, 180)}`; endTrace(tr, undefined, this.#webDone); finishTrace(tr); }
@@ -2035,21 +1961,14 @@ export class VM extends DurableObject {
 		this.#webLast = Date.now();
 		this.#pulseOn();
 		this.#armKeep();
-		this.#armBridgeKeep();
 		this.#webInflight++;
 		this.httpOrigin++;
-		const dh = req.headers.get("x-uk-defer"), noDefer = dh === "0", forceDefer = dh === "1";
 		this.#httpInflight++;
-		if (noDefer) this.#httpNoDefer++;
-		if (forceDefer) this.#httpForceDefer++;
 		let ended = false;
 		const end = (err?: unknown) => {
 			if (ended) return;
-			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); this.#armBridgeKeep();
+			ended = true; this.#webLast = Date.now(); this.#webInflight--; this.#armKeep();
 			this.#httpInflight--;
-			if (noDefer) this.#httpNoDefer--;
-			if (forceDefer) this.#httpForceDefer--;
-			this.#httpDone++;
 			this.#kickIdle();
 			if (tr) {
 				if (err) tr.error = String((err as Error)?.message ?? err).slice(0, 200);
@@ -2060,37 +1979,26 @@ export class VM extends DurableObject {
 		try {
 			const target = `${path}${url.search}`;
 			if (tr && (this.env as { TRACE_GUEST?: string }).TRACE_GUEST !== "0") h.set("traceparent", guestTraceparent(tr));
-			const pooled = !(body instanceof ReadableStream) && req.headers.get("x-uk-pool") !== "0" && (this.env as { WEB_POOL?: string }).WEB_POOL !== "0";
 			let r: Response;
-			if (pooled) {
-				const pool = this.#ensurePool(vm);
+			if (!(body instanceof ReadableStream)) {
+				// The keep-alive bridge (src/guest-http.ts): every request with a known body.
 				const hs: [string, string][] = [];
-				for (const [k, v] of h) if (!k.startsWith("x-uk-")) hs.push([k, v]);
+				for (const [k, v] of h) if (!k.startsWith(UK_PREFIX)) hs.push([k, v]);
 				if (!h.has("accept-encoding")) hs.push(["accept-encoding", "identity"]);
-				const pr = await within(pool.request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
+				const pr = await within(this.#ensurePool(vm).request(req.method, target, hs, body ? new Uint8Array(body as ArrayBuffer) : null, (n, a) => mark(tr, n, a)), HTTP_TIMEOUT_MS);
 				if (!pr) throw new DOMException("guest http timed out", "TimeoutError");
 				r = pr;
 			} else {
-				for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
-				const init = { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) } as const;
-				// Traced: the same fetchOver as vm.fetch(), with the bridge's steps marked.
-				r = tr ? await fetchOver(async (port, o) => {
-					mark(tr, "connect");
-					const s = await vm.connect(port, o);
-					mark(tr, "connected");
-					const w = s.writable.getWriter();
-					let reads = 0;
-					return {
-						readable: s.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { if (!reads++) mark(tr, "read0", { bytes: c.byteLength }); ctl.enqueue(c); } })),
-						writable: new WritableStream<Uint8Array>({ write: async (c) => { mark(tr, "write", { bytes: c.byteLength }); await w.write(c); mark(tr, "written"); }, close: () => w.close(), abort: (e) => w.abort(e) }),
-					};
-				}, `http://localhost${target}`, init) : await vm.fetch(`http://localhost${target}`, init);
+				// A streamed request body of unknown length: one kwtty CONNECT for this request (vm.fetch).
+				for (const k of Array.from(h.keys())) if (k.startsWith(UK_PREFIX)) h.delete(k); // delete while iterating: copy the keys
+				mark(tr, "connect");
+				r = await vm.fetch(`http://localhost${target}`, { method: req.method, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
 				mark(tr, "head", { status: r.status });
 			}
-			if (tr) { const gs = r.headers.get("x-uk-spans"); if (gs) { try { tr.guest = JSON.parse(gs); } catch { tr.guest = gs; } } tr.status = r.status; }
+			if (tr) { const gs = r.headers.get(UK.spans); if (gs) { try { tr.guest = JSON.parse(gs); } catch { tr.guest = gs; } } tr.status = r.status; }
 			const out = new Headers();
 			const rconn = (r.headers.get("connection") ?? "").toLowerCase().split(",").map((x) => x.trim());
-			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie" && k !== "x-uk-spans") out.append(k, v);
+			for (const [k, v] of r.headers) if (!HOP.has(k) && !rconn.includes(k) && k !== "content-length" && k !== "set-cookie" && k !== UK.spans) out.append(k, v);
 			for (const c of r.headers.getSetCookie?.() ?? []) out.append("set-cookie", c);
 			const loc = r.headers.get("location");
 			if (loc?.startsWith("/") && !loc.startsWith("//")) out.set("location", prefix + loc);
@@ -2528,118 +2436,34 @@ async function viewKey(token: string, what: string): Promise<string> {
  * head and response end (Date.now()) go to the DO once the body is through (webTraceWorker).
  */
 /**
- * POST /vm/<id>/web/bench {kind: health|get|post, c, n, headers}: n requests at concurrency c from this Worker to the
- * VM's /http (the same stub.fetch the /http route does, no client network in the numbers), timed on the Worker's
- * clock (it advances at each response): p50/p90 to the end of the body, and req/s over the whole run (docs/fastapi/
- * README.md "Speed"). Admin only (the /web routes need the bearer).
+ * POST /vm/<id>/web/bench (BenchSpec, src/web-admin.ts): requests from this Worker to the VM's /http (the same
+ * stub.fetch the /http route does, no client network in the numbers), timed on the Worker's clock (it advances at
+ * each response): p50/p90/p99 to the end of the body and req/s over the run, plus the guest pool's connection
+ * counters (opened vs reused). Admin only (docs/fastapi/README.md "Speed").
  */
-/**
- * Worker-clock A/B of request collapsing: n GET requests at concurrency c, all for the same URL,
- * through PublicFastApi (Workers Caching in front). collapse=false sets cache: "no-store" so each
- * request is its own origin fetch. Reports DO origin hits (httpOrigin delta) vs requests.
- */
-async function collapseBench(ctx: ExecutionContext, stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; collapse?: boolean; workerColo?: string }): Promise<Record<string, unknown>> {
-	const kind = b.kind === "get" ? "get" : "health";
-	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 8))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 64)));
-	const collapse = b.collapse !== false;
-	const path = kind === "get" ? "/items/1" : "/health";
-	const u = `https://bench/vm/${vm}/http${path}`;
-	const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
-	const originOf = async () => { const s = await stub.webStats() as { httpOrigin?: number }; return Number(s.httpOrigin ?? 0); };
-	const one = async (): Promise<[number, number, string, string]> => {
-		const t0 = Date.now();
-		const r = await api.fetch(new Request(u, { method: "GET", ...(collapse ? {} : { cache: "no-store" }) }));
-		await r.arrayBuffer();
-		return [r.status, Date.now() - t0, r.headers.get("x-cache") ?? "", r.headers.get("cf-cache-status") ?? ""];
-	};
-	for (let i = 0; i < c; i++) await one(); // warm (and, if collapse, leave a stale max-age=0 entry)
-	await new Promise((r) => setTimeout(r, 20)); // let the stale fill expire so the timed run starts clean
-	const origin0 = await originOf();
-	const res: Array<[number, number, string, string]> = [];
-	let next = 0;
-	const t0 = Date.now();
-	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { next++; res.push(await one()); } }));
-	const wall = Date.now() - t0;
-	const originHits = await originOf() - origin0;
-	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
-	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
-	const codes: Record<string, number> = {};
-	const xcache: Record<string, number> = {};
-	const cfst: Record<string, number> = {};
-	for (const [st, , xc, cf] of res) {
-		codes[st] = (codes[st] ?? 0) + 1;
-		xcache[xc || "(none)"] = (xcache[xc || "(none)"] ?? 0) + 1;
-		cfst[cf || "(none)"] = (cfst[cf || "(none)"] ?? 0) + 1;
-	}
-	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
-	return { case: kind, c, n, sameUrl: true, collapse, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), originHits, originPerReq: +(originHits / n).toFixed(3), xcache, cfCacheStatus: cfst, workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc };
-}
-
-
-/**
- * Worker-clock after-idle A/B: n GETs of one URL, each preceded by idleMs of sleep
- * (default 5200, above the 4 s guest-pool / 5 s uvicorn idle). Reports p50 and the
- * DO pool's connect vs reuse counters. Does not go through Workers Caching (stub.fetch).
- */
-async function idleBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; n?: number; idleMs?: number; workerColo?: string }): Promise<Record<string, unknown>> {
-	const kind = b.kind === "get" ? "get" : "health";
-	const n = Math.max(1, Math.min(20, Math.floor(Number(b.n) || 6)));
-	const idleMs = Math.max(0, Math.min(15_000, Math.floor(Number(b.idleMs) || 5200)));
-	const path = kind === "get" ? "/items/1" : "/health";
-	const u = `https://bench/vm/${vm}/http${path}`;
-	const stats0 = await stub.webStats() as { bridgeKeep?: { pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
-	const one = async (): Promise<[number, number]> => {
-		const t0 = Date.now();
-		const r = await stub.fetch(new Request(u, { method: "GET" }));
-		await r.arrayBuffer();
-		return [r.status, Date.now() - t0];
-	};
-	await one(); // warm, so the first timed request is after a real idle, not a boot
-	const res: Array<[number, number]> = [];
-	const t0 = Date.now();
-	for (let i = 0; i < n; i++) {
-		await new Promise((r) => setTimeout(r, idleMs));
-		res.push(await one());
-	}
-	const wall = Date.now() - t0;
-	const ms = res.map((r) => r[1]).sort((a, b) => a - b);
-	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
-	const codes: Record<string, number> = {};
-	for (const [st] of res) codes[st] = (codes[st] ?? 0) + 1;
-	const stats1 = await stub.webStats() as { bridgeKeep?: { on?: boolean; touches?: number; lastMs?: number; pool?: { opened?: number; reused?: number; retried?: number; closedIdle?: number } } };
-	const p0 = stats0.bridgeKeep?.pool ?? {}, p1 = stats1.bridgeKeep?.pool ?? {};
-	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
-	return {
-		case: kind, c: 1, n, idleMs, codes,
-		p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99),
-		wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1),
-		opened: (p1.opened ?? 0) - (p0.opened ?? 0),
-		reused: (p1.reused ?? 0) - (p0.reused ?? 0),
-		retried: (p1.retried ?? 0) - (p0.retried ?? 0),
-		closedIdle: (p1.closedIdle ?? 0) - (p0.closedIdle ?? 0),
-		bridgeKeep: stats1.bridgeKeep?.on ?? null,
-		workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc,
-	};
-}
-
-async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: string; c?: number; n?: number; headers?: Record<string, string>; workerColo?: string }): Promise<Record<string, unknown>> {
-	const kind = b.kind === "get" || b.kind === "post" ? b.kind : "health";
-	const c = Math.max(1, Math.min(16, Math.floor(Number(b.c) || 1))), n = Math.max(1, Math.min(300, Math.floor(Number(b.n) || 50)));
-	const extra = Object.fromEntries(Object.entries(b.headers ?? {}).filter(([k, v]) => /^(x-bench-arm|x-uk-defer)$/i.test(k) && typeof v === "string"));
+async function webBench(stub: DurableObjectStub<VM>, vm: VmId, spec: BenchSpec, workerColo: string): Promise<Record<string, unknown>> {
 	const one = async (i: number): Promise<[number, number]> => {
-		const u = `https://bench/vm/${vm}/http/${kind === "health" ? "health" : kind === "get" ? `items/${1 + ((i * 37) % 1000)}` : "items"}`;
-		const init: RequestInit = kind === "post" ? { method: "POST", headers: { ...extra, "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : { headers: extra };
+		const path = spec.case === "health" ? "health" : spec.case === "get" ? `items/${1 + (Math.abs(i * 37) % 1000)}` : "items";
+		const init: RequestInit = spec.case === "post" ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `wb-${i}`, price: 2.5 }) } : {};
 		const t0 = Date.now();
-		const r = await stub.fetch(new Request(u, init));
+		const r = await stub.fetch(new Request(`https://bench/vm/${vm}/http/${path}`, init));
 		await r.arrayBuffer();
 		return [r.status, Date.now() - t0];
 	};
-	for (let i = 0; i < c; i++) await one(-1 - i); // warm the keep-alive connections
+	const pool = async (): Promise<Partial<GuestHttpPool["stats"]>> => ((await stub.webStats()) as { pool?: GuestHttpPool["stats"] | null }).pool ?? {};
+	const c = spec.mode === "load" ? spec.c : 1;
+	for (let i = 0; i < c; i++) await one(-1 - i); // warm the keep-alive connections (and boot, if needed)
+	const p0 = await pool();
 	const res: Array<[number, number]> = [];
-	let next = 0;
 	const t0 = Date.now();
-	await Promise.all(Array.from({ length: c }, async () => { while (next < n) { const i = next++; res.push(await one(i)); } }));
+	if (spec.mode === "load") {
+		let next = 0;
+		await Promise.all(Array.from({ length: c }, async () => { while (next < spec.n) { const i = next++; res.push(await one(i)); } }));
+	} else {
+		for (let i = 0; i < spec.n; i++) { await new Promise((r) => setTimeout(r, spec.idleMs)); res.push(await one(i)); }
+	}
 	const wall = Date.now() - t0;
+	const p1 = await pool();
 	const ms = res.map((r) => r[1]).sort((x, y) => x - y);
 	const q = (p: number) => ms[Math.min(ms.length - 1, Math.floor(ms.length * p))];
 	const codes: Record<string, number> = {};
@@ -2647,7 +2471,12 @@ async function webBench(stub: DurableObjectStub<VM>, vm: string, b: { kind?: str
 	const tPing = Date.now();
 	const here = await stub.webWhere().catch(() => ({ colo: "?", loc: "?" } as { colo: string; loc: string }));
 	const pingMs = Date.now() - tPing;
-	return { case: kind, c, n, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(n / (wall / 1000)).toFixed(1), workerColo: b.workerColo ?? "?", doColo: here.colo, doLoc: here.loc, pingMs };
+	const d = (k: "opened" | "reused" | "retried" | "closedIdle") => (p1[k] ?? 0) - (p0[k] ?? 0);
+	return {
+		...spec, c, codes, p50Ms: q(0.5), p90Ms: q(0.9), p99Ms: q(0.99), wallMs: wall, rps: +(spec.n / (wall / 1000)).toFixed(1),
+		opened: d("opened"), reused: d("reused"), retried: d("retried"), closedIdle: d("closedIdle"),
+		workerColo, doColo: here.colo, doLoc: here.loc, pingMs,
+	};
 }
 
 async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: ExecutionContext, o: { ping?: boolean; publicBase?: string; report?: boolean } = {}): Promise<Response> {
@@ -2656,20 +2485,20 @@ async function tracedWeb(req: Request, stub: DurableObjectStub<VM>, ctx: Executi
 	// Not for public requests (always traced): there it would add a round trip to every request.
 	let pingMs: number | undefined;
 	if (o.ping !== false) { const q0 = Date.now(); await stub.webPing().catch(() => null); pingMs = Date.now() - q0; }
-	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? req.headers.get("x-uk-colo") ?? "?");
+	const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? req.headers.get(UK.colo) ?? "?");
 	const start = Date.now();
 	const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$/.exec((req.headers.get("traceparent") ?? "").trim().toLowerCase());
 	const traceId = m?.[1] ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	const span = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	const th = new Headers(req.headers);
 	th.set("traceparent", `00-${traceId}-${span}-01`);
-	th.set("x-uk-w0", String(start));
-	if (o.publicBase) th.set("x-uk-public", "1");
+	th.set(UK.workerAt, String(start));
+	if (o.publicBase) th.set(UK.public, "1");
 	const r = await stub.fetch(new Request(req, { headers: th }));
 	const head = Date.now();
 	const out = new Headers(r.headers);
 	if (o.publicBase) out.set("x-trace-url", `${o.publicBase}/${traceId}`);
-	else out.set("x-uk-trace", `${traceId},${span},${start},${head}`);
+	else out.set(UK.trace, `${traceId},${span},${start},${head}`);
 	const report = () => o.report === false ? undefined : ctx.waitUntil(stub.webTraceWorker(traceId, { start, head, end: Date.now(), pingMs, colo }).catch(() => {}));
 	if (!r.body) { report(); return new Response(null, { status: r.status, headers: out }); }
 	return new Response(r.body.pipeThrough(new TransformStream({ flush: report })), { status: r.status, headers: out });
@@ -2729,67 +2558,32 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 }
 
 
-/** Placement for VMs that should not inherit the first caller's colo (docs/fastapi/README.md "Nearby DO").
- * A hint is only honoured on the first get() of that object; later gets may omit it, but we always pass it. */
-const VM_HINTS: Readonly<Record<string, DurableObjectLocationHint>> = { "fastapi-enam": "enam" };
 function vmOf(ns: DurableObjectNamespace<VM>, id: string | undefined): DurableObjectStub<VM> {
 	if (!id) throw new Error("no vm id");
-	const hint = VM_HINTS[id];
-	return ns.get(ns.idFromName(`run-${id}`), hint ? { locationHint: hint } : undefined);
+	return ns.get(ns.idFromName(`run-${id}`));
 }
 
 /**
- * Public (no bearer, no cookie) routes of /vm/<id>/http/, per VM id: an explicit allowlist, not an auth bypass.
- * Everything else (other VMs, other paths and methods, /vm/<id>/web, /run, /job, Redis) still needs RUN_TOKEN.
+ * An unauthenticated /vm/<vm>/http<path> request (src/public-http.ts): the request to forward (credentials, cookies,
+ * tracing and x-uk-* headers dropped) and its route if PUBLIC_HTTP allows it, else the answer (401 not allowed,
+ * 411/413 body, 429 rate limited). Everything else (other VMs, paths, methods, /web, /run, /job, Redis) needs RUN_TOKEN.
  */
-interface PublicRoute { method: "GET" | "HEAD" | "POST"; path: RegExp }
-interface PublicHttpPolicy { routes: readonly PublicRoute[]; bodyMax: number }
-const GET_HEAD = (path: RegExp): PublicRoute[] => [{ method: "GET", path }, { method: "HEAD", path }];
-const FASTAPI_PUBLIC: PublicHttpPolicy = {
-	// The FastAPI demo (guest/fastapi/app.py): index, health, items, Swagger UI and its OpenAPI document. Not /_sys.
-	bodyMax: 4096,
-	routes: [
-		...GET_HEAD(/^\/$/), ...GET_HEAD(/^\/health$/), ...GET_HEAD(/^\/items$/), ...GET_HEAD(/^\/items\/[0-9]{1,18}$/),
-		...GET_HEAD(/^\/docs$/), ...GET_HEAD(/^\/redoc$/), ...GET_HEAD(/^\/openapi\.json$/),
-		{ method: "POST", path: /^\/items$/ },
-	],
-};
-/** Public VMs: fastapi is the original (its DO lives near IAD); fastapi-enam is a point-in-time copy
- * of that disk, first created with locationHint "enam". They do not share or replicate Postgres. */
-const PUBLIC_HTTP: Readonly<Record<string, PublicHttpPolicy>> = {
-	fastapi: FASTAPI_PUBLIC,
-	"fastapi-enam": FASTAPI_PUBLIC,
-};
-
-/**
- * Public GET/HEAD paths whose concurrent identical requests may collapse (Workers Caching, max-age=0).
- * /items includes ?limit=; the cache key is the full URL, so each limit is its own key.
- */
-function publicCachePath(path: string): boolean {
-	return path === "/health" || path === "/docs" || path === "/openapi.json" || path === "/items" || /^\/items\/[0-9]{1,18}$/.test(path);
-}
-
-/**
- * An unauthenticated /vm/<vm>/http<path> request: the request to forward (credentials, cookies and tracing headers
- * dropped) if PUBLIC_HTTP allows it, else the answer (401 not allowed, 413/411 body, 429 rate limited).
- */
-async function publicHttp(req: Request, env: Env, vm: string, path: string): Promise<Request | Response> {
-	const pol = Object.hasOwn(PUBLIC_HTTP, vm) ? PUBLIC_HTTP[vm] : undefined;
-	if (!pol || !pol.routes.some((r) => r.method === req.method && r.path.test(path))) return new Response("unauthorized\n", { status: 401 });
+async function publicHttp(req: Request, env: Env, vm: string, path: PublicPath): Promise<{ req: Request; route: PublicRoute } | Response> {
+	const pol = publicPolicy(vm);
+	const route = pol && matchPublic(pol, req.method, path);
+	if (!pol || !route) return new Response("unauthorized\n", { status: 401 });
 	const ip = req.headers.get("cf-connecting-ip") ?? "local";
-	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
-	const h = new Headers(req.headers);
-	for (const k of ["authorization", "cookie", "traceparent", "tracestate", "x-bench-arm"]) h.delete(k);
-	for (const k of [...h.keys()]) if (k.startsWith("x-uk-")) h.delete(k);
-	if (req.method !== "POST") return new Request(req.url, { method: req.method, headers: h });
-	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
-	const cl = req.headers.get("content-length");
-	if (cl === null) return new Response("content-length required\n", { status: 411 });
-	if (!(Number(cl) <= pol.bodyMax)) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
+	const limited = () => new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
+	if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${vm}:${ip}` })).success) return limited();
+	const h = sanitizeHeaders(req.headers);
+	if (req.method !== "POST") return { req: new Request(req.url, { method: req.method, headers: h }), route };
+	if (env.PUBLIC_POST_RL && !(await env.PUBLIC_POST_RL.limit({ key: `${vm}:${ip}` })).success) return limited();
+	const declared = checkDeclaredBody(req.headers.get("content-length"), pol.bodyMax);
+	if (!declared.ok) return new Response(declared.message, { status: declared.status });
 	const body = await req.arrayBuffer();
 	if (body.byteLength > pol.bodyMax) return new Response(`request body too large (max ${pol.bodyMax} bytes)\n`, { status: 413 });
 	h.set("content-length", String(body.byteLength));
-	return new Request(req.url, { method: "POST", headers: h, body });
+	return { req: new Request(req.url, { method: "POST", headers: h, body }), route };
 }
 
 interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
@@ -2818,18 +2612,10 @@ export class PublicFastApi extends WorkerEntrypoint<Env> {
 		if (!ns) return new Response("no VM namespace\n", { status: 500, headers: { "cache-control": "no-store" } });
 		const stub = vmOf(ns, m[1]);
 		const r = await tracedWeb(req, stub, this.ctx, { ping: false, publicBase: `${url.origin}/vm/${m[1]}/traces`, report: (this.env as { TRACE_REPORT?: string }).TRACE_REPORT !== "0" });
-		const h = new Headers(r.headers);
-		h.delete("set-cookie");
-		if (r.status >= 200 && r.status < 300) {
-			const pth = url.pathname.replace(/^\/vm\/[A-Za-z0-9_-]{1,64}\/http/, "") || "/";
-			// /docs and /openapi.json are static; a real TTL avoids a Worker→DO hop on repeats. Data routes stay max-age=0.
-			if (pth === "/docs" || pth === "/openapi.json") h.set("cache-control", "public, max-age=300");
-			else h.set("cache-control", "public, max-age=0, must-revalidate");
-		} else h.set("cache-control", "no-store");
-		// This entrypoint ran, so this fill is a miss; a HIT is served in front of us and keeps the
-		// stored header. Collapsed waiters share this response (same body, same x-trace-url).
-		h.set("x-cache", "MISS");
-		return new Response(r.body, { status: r.status, headers: h });
+		// This entrypoint ran, so this is a miss; a HIT is served in front of us and keeps the stored headers.
+		// Collapsed waiters share this response (same body, same x-trace-url).
+		const pol = publicPolicy(m[1]!);
+		return publicResponse(r, (pol && matchPublic(pol, req.method, publicPath(m[2] ?? "/")))?.cache ?? "none");
 	}
 }
 
@@ -2996,7 +2782,7 @@ async function redisWbench(env: Env, stub: DurableObjectStub<VM>, req: Request):
 		guest_write_to_reply_p50: hop ? hopPct(pair(dToG, gFrom), 50) : null,
 		guest_reply_to_do_send_p50: hop ? hopPct(pair(gFrom, dToW), 50) : null,
 		do_recv_to_send_p50: hop ? hopPct(pair(dFrom, dToW), 50) : null,
-		bridge_p50: hop ? hopPct([...pair(dFrom, dToG).map((x, i) => x + (pair(gFrom, dToW)[i] ?? 0))], 50) : null,
+		bridge_p50: hop ? hopPct(pair(dFrom, dToG).map((x, i) => x + (pair(gFrom, dToW)[i] ?? 0)), 50) : null,
 		counts: { wTo: wTo.length, wFrom: wFrom.length, dFrom: dFrom.length, dToG: dToG.length, gFrom: gFrom.length, dToW: dToW.length },
 		workerColo, doColo: here.colo, doLoc: here.loc,
 	};
@@ -3151,7 +2937,7 @@ export default {
 		if (wx || wm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			if (wx) { const h = new Headers(req.headers); h.set("x-trace-worker-at", String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
+			if (wx) { const h = new Headers(req.headers); h.set(UK.workerAt, String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			let b: { vm?: unknown; diskOnly?: unknown; dropCaches?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown; fill?: unknown; readThrough?: unknown; range?: unknown; which?: unknown; par?: unknown };
@@ -3163,46 +2949,27 @@ export default {
 			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] === "/clone" ? await stub.warmClone(name, cloneOpts) : wm[2] === "/hot" ? await stub.warmHot(name, b.vm) : wm[2] === "/range" ? await stub.rangeWarm(name, b.which === "hot" ? "hot" : "all", Number(b.par) || 64) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper, dropCaches: b.dropCaches !== false })));
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
-		// /vm/<id>/web[/snapshot|/restore|/stop]: any web kernel's control plane (docs/fastapi/README.md); GET has disk-write counters.
-		const wb = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web(?:\/(snapshot|restore|stop|traces|telemetry|defer|bench|where|export|import|bridge-keep))?$/.exec(url.pathname);
-		if (wb) {
+		// /vm/<id>/web[/<op>]: any web kernel's control plane (src/web-admin.ts, docs/fastapi/README.md).
+		const wb = WEB_PATH.exec(url.pathname);
+		const wbVm = wb && vmId(wb[1]!);
+		if (wbVm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const stub = vmOf(ns, wb[1]);
-			if (!wb[2] && req.method === "GET") return Response.json(await stub.webStats());
-			if (wb[2] === "traces") return Response.json(await stub.webTraces());
-			if (wb[2] === "where" && req.method === "GET") {
-				const t0 = Date.now();
-				const here = await stub.webWhere();
-				return Response.json({ workerColo: String((req as { cf?: { colo?: string } }).cf?.colo ?? "?"), pingMs: Date.now() - t0, do: here });
+			const body: unknown = req.method === "GET" || req.method === "HEAD" ? undefined : await req.json().catch(() => undefined);
+			const p = parseWebAdmin(wbVm, req.method, wb[2], body);
+			if (!p.ok) return new Response(p.message, { status: p.status });
+			const stub = vmOf(ns, wbVm);
+			const a = p.value;
+			switch (a.op) {
+				case "stats": return Response.json(await stub.webStats());
+				case "traces": return Response.json(await stub.webTraces());
+				case "telemetry": return Response.json(await stub.webTelemetry(a.on));
+				case "bench": return Response.json(await webBench(stub, wbVm, a.spec, String((req as { cf?: { colo?: string } }).cf?.colo ?? "?")));
+				case "snapshot": return Response.json(await stub.redisSnapshot(a.hold));
+				case "restore": return Response.json(await stub.redisRestore());
+				case "stop": return Response.json(await stub.redisStop());
+				case "destroy": return Response.json(await stub.diskWipe());
 			}
-			if (wb[2] === "export" && req.method === "POST") {
-				const b = await req.json().catch(() => ({})) as { name?: string; replace?: boolean };
-				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
-				return Response.json(await stub.diskExport(b.name, b.replace === true));
-			}
-			if (wb[2] === "import" && req.method === "POST") {
-				const b = await req.json().catch(() => ({})) as { name?: string };
-				if (typeof b.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(b.name)) return new Response("need a golden name\n", { status: 400 });
-				return Response.json(await stub.diskPrepare(b.name, false, { disk: { overlay: false } }));
-			}
-			if (wb[2] === "bench" && req.method === "POST") {
-				const body = await req.json().catch(() => ({})) as Parameters<typeof webBench>[2] & { collapse?: boolean; sameUrl?: boolean; idleMs?: number };
-				const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "?");
-				if (typeof body.idleMs === "number") return Response.json(await idleBench(stub, wb[1]!, { ...body, workerColo: colo }));
-				if (body.sameUrl || body.collapse !== undefined) return Response.json(await collapseBench(ctx, stub, wb[1]!, { ...body, workerColo: colo }));
-				return Response.json(await webBench(stub, wb[1]!, { ...body, workerColo: colo }));
-			}
-			if (wb[2] === "bridge-keep" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webBridgeKeep(b.on !== false)); }
-			if (wb[2] === "defer" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webDefer(b.on === true)); }
-			if (wb[2] === "telemetry" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { on?: boolean }; return Response.json(await stub.webTelemetry(b.on === true)); }
-			if (req.method !== "POST") return new Response("method not allowed\n", { status: 405 });
-			if (wb[2] === "snapshot") {
-				let hold: "stop" | "continue" = "continue";
-				try { const b = await req.json() as { hold?: string }; if (b.hold === "stop") hold = "stop"; } catch { /* empty body is continue */ }
-				return Response.json(await stub.redisSnapshot(hold));
-			}
-			return Response.json(wb[2] === "restore" ? await stub.redisRestore() : await stub.redisStop());
 		}
 		// /vm/<id>/redis[/snapshot|/restore]: Redis-as-a-service control plane (status, RAM snapshot, restore).
 		const rds = /^\/vm\/([A-Za-z0-9_-]{1,64})\/redis(?:\/(snapshot|restore|cmd|stop|load|crash|fsync|drop-snap|flood-crash|bench|hop-bench|wbench))?$/.exec(url.pathname);
@@ -3273,7 +3040,7 @@ export default {
 		// the URL. Never ?t=. Neither the bearer nor the cookie reaches the guest (VM.#webFetch).
 		// /vm/<id>/traces[/<traceId>]: public trace pages of a PUBLIC_HTTP VM (src/trace-page.ts); GET/HEAD, rate limited.
 		const tm = /^\/vm\/([A-Za-z0-9_-]{1,64})\/traces(?:\/([0-9a-f]{32}))?\/?$/.exec(url.pathname);
-		if (tm && Object.hasOwn(PUBLIC_HTTP, tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
+		if (tm && publicPolicy(tm[1]!) && (req.method === "GET" || req.method === "HEAD")) {
 			const ip = req.headers.get("cf-connecting-ip") ?? "local";
 			if (env.PUBLIC_RL && !(await env.PUBLIC_RL.limit({ key: `${tm[1]}:${ip}` })).success) return new Response("rate limited\n", { status: 429, headers: { "retry-after": "10" } });
 			const p = await vmOf(ns, tm[1]).webTracePage(tm[2] ?? null, `/vm/${tm[1]}/traces`, url.searchParams.get("live") === "1", tm[1]!);
@@ -3292,17 +3059,18 @@ export default {
 			const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith("ukv="))?.slice(4) ?? "";
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`) && !(cookie && sameToken(cookie, key))) {
 				// No credentials: only the public allowlist (PUBLIC_HTTP), else 401 as before.
-				const path = url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/";
-				const pub = await publicHttp(req, env, hm[1]!, path);
-				if (pub instanceof Response) return pub;
+				const path = publicPath(url.pathname.slice(`/vm/${hm[1]}/http`.length) || "/");
+				const allowed = await publicHttp(req, env, hm[1]!, path);
+				if (allowed instanceof Response) return allowed;
+				const pub = allowed.req;
 				// Public GET/HEAD of the cacheable paths go through PublicFastApi so Workers Caching can
 				// collapse concurrent identical URLs. POSTs, the index, /redoc and anything we do not
 				// collapse still go straight to the DO (traced).
-				if ((req.method === "GET" || req.method === "HEAD") && publicCachePath(path)) {
+				if ((req.method === "GET" || req.method === "HEAD") && allowed.route.cache !== "none") {
 					const api = (ctx as unknown as { exports: { PublicFastApi: { fetch(r: Request, init?: RequestInit): Promise<Response> } } }).exports.PublicFastApi;
 					const hPub = new Headers(pub.headers);
 					const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");
-					if (colo) hPub.set("x-uk-colo", colo);
+					if (colo) hPub.set(UK.colo, colo);
 					const r = await api.fetch(new Request(pub, { headers: hPub }));
 					const h = new Headers(r.headers);
 					const st = (h.get("cf-cache-status") ?? "").toUpperCase();

@@ -19,6 +19,17 @@ const IMPORT_TX = 512;
 /** Chunk objects written at once. */
 const PUT_PAR = 16;
 
+/** R2 answers a busy moment with 503 (10043), 500 (10001) or 429 (10058); the docs say retry with backoff. */
+export async function r2put(bucket: R2Bucket, key: string, body: string | Uint8Array, opts?: R2PutOptions): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try { await bucket.put(key, body, opts); return; } catch (e) {
+			const msg = String((e as Error)?.message ?? e);
+			if (attempt >= 5 || !/\((10001|10043|10058)\)\s*$/.test(msg)) throw e;
+			await new Promise((r) => setTimeout(r, 250 * 2 ** attempt + Math.random() * 250));
+		}
+	}
+}
+
 import { BLOCK, CHUNK_KIBS, DiskHasher, chunkKey, diskBlocks, startPool, stopPool, type ChunkIndex, type GoldenSource } from "./store.ts";
 import { imageKey, imageRoot, indexKey, rangePointerKey, sha256Hex, type RangeIndex } from "./range.ts";
 
@@ -66,14 +77,14 @@ class ChunkWriter {
 		if (!len) return;
 		this.chunks.push(c);
 		this.bytes += len;
-		const p = this.bucket.put(chunkKey(this.prefix, this.kib, c), data.slice(0, len)).then(() => { this.#inflight.delete(p); });
+		const p = r2put(this.bucket, chunkKey(this.prefix, this.kib, c), data.slice(0, len)).then(() => { this.#inflight.delete(p); });
 		this.#inflight.add(p);
 		if (this.#inflight.size >= PUT_PAR) await Promise.race(this.#inflight);
 	}
 	async done(sha256: string, blocks: number): Promise<ChunkIndex> {
 		await Promise.all(this.#inflight);
 		const ix: ChunkIndex = { kib: this.kib, chunks: this.chunks, blocks, sha256, bytes: this.bytes, at: new Date().toISOString() };
-		await this.bucket.put(`${this.prefix}k${this.kib}/index.json`, JSON.stringify(ix));
+		await r2put(this.bucket, `${this.prefix}k${this.kib}/index.json`, JSON.stringify(ix));
 		return ix;
 	}
 }
@@ -127,7 +138,7 @@ export async function exportGolden(storage: DurableObjectStorage, bucket: R2Buck
 		let off = 4 + part.length * 8;
 		part.forEach(([n, d], i) => { dv.setUint32(4 + i * 8, n, true); dv.setUint32(8 + i * 8, BLOCK, true); buf.set(d, off); off += BLOCK; });
 		const z = await gz(buf, "gzip");
-		await bucket.put(`${pre}c${chunks}`, z);
+		await r2put(bucket, `${pre}c${chunks}`, z);
 		chunks++; rows += part.length; bytes += size; packed += z.length;
 		part = [];
 	};
@@ -145,7 +156,7 @@ export async function exportGolden(storage: DurableObjectStorage, bucket: R2Buck
 	for (const r of rechunk) { await r.flush(); await r.w.done(sha256, hash.blocks); }
 	const m: GoldenManifest = { name, identity: meta.get("identity")!, gen: meta.get("gen") ?? null, rows, bytes, packed, chunks, at: new Date().toISOString(), ms: 0, prefix: pre, layouts, sha256 };
 	m.ms = Date.now() - t0;
-	await bucket.put(`golden/${name}/manifest.json`, JSON.stringify(m));
+	await r2put(bucket, `golden/${name}/manifest.json`, JSON.stringify(m));
 	return m;
 }
 

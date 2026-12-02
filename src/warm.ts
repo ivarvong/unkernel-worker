@@ -2,6 +2,7 @@
 // Warm images: a disk golden (golden.ts) plus the web kernel's RAM snapshot (index.ts redissnap rows), taken
 // while the guest is parked, stored in R2 so that a NEW vm can start from it (restore instead of boot).
 import { stampCmd } from "./trace.ts";
+import { r2put } from "./golden.ts";
 //
 // Layout in the GOLDEN bucket:
 //   warm/<name>/manifest.json     WarmManifest (below)
@@ -12,7 +13,9 @@ import { stampCmd } from "./trace.ts";
 // a time, each checked against its sha256: the isolate holds one part (1 MiB), never a second copy of the memory.
 
 /** The kernel bundle this Worker is built with: src/unkernel.wasm's sha256 (fetch-kernel.sh KERNEL_SHA). */
-export const KERNEL_SHA = "a039a644c159699300b951a8ae2b1bbd1f97aeb7981474c7a17f414149c1ed54";
+export const KERNEL_SHA = "0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad";
+/** hygieneScript's seed: 16 bytes for the machine-id, 64 for the kernel's pool. */
+export const HYGIENE_SEED_BYTES = 80;
 /** This file's manifest format; a clone refuses another. */
 export const WARM_FORMAT = 1;
 
@@ -70,17 +73,20 @@ export async function uploadParts(bucket: R2Bucket, parts: Iterable<Uint8Array>)
 		const sha = await sha256Hex(p);
 		const key = warmPartKey(sha);
 		if (await bucket.head(key)) reused++;
-		else { await bucket.put(key, p, { sha256: sha }); uploaded++; }
+		else { await r2put(bucket, key, p, { sha256: sha }); uploaded++; }
 		out.push({ sha256: sha, bytes: p.byteLength });
 		bytes += p.byteLength;
 	}
 	return { parts: out, bytes, uploaded, reused };
 }
 
-/** Read the parts in order, each checked against its sha256, one at a time. */
+/** Parts read ahead of the consumer (each part is a separate R2 GET; one at a time made a 91 MiB clone 13 s on prod). */
+const PART_PREFETCH = 8;
+
+/** Read the parts in order, each checked against its sha256, with up to PART_PREFETCH GETs in flight. */
 export async function* readParts(bucket: R2Bucket, m: WarmManifest, onPart: ((i: number, a: { getMs: number; bodyMs: number; bytes: number; key: string }) => void) | null = null, delayMs = 0): AsyncGenerator<Uint8Array> {
-	for (const [i, p] of m.parts.entries()) {
-		const t0 = Date.now();
+	const fetchPart = async (i: number): Promise<Uint8Array> => {
+		const p = m.parts[i]!, t0 = Date.now();
 		// delayMs (E2E_HOOKS only, trace stage): an artificial wait in part 1's read, to check it lands in that part's span.
 		if (delayMs > 0 && i === 1) await new Promise((r) => setTimeout(r, delayMs));
 		const o = await bucket.get(warmPartKey(p.sha256));
@@ -89,8 +95,17 @@ export async function* readParts(bucket: R2Bucket, m: WarmManifest, onPart: ((i:
 		const b = new Uint8Array(await o.arrayBuffer());
 		onPart?.(i, { getMs: t1 - t0, bodyMs: Date.now() - t1, bytes: b.byteLength, key: p.sha256.slice(0, 12) });
 		if (b.byteLength !== p.bytes || (await sha256Hex(b)) !== p.sha256) throw new Error(`warm image ${m.name}: part ${i} does not match its sha256`);
-		yield b;
-	}
+		return b;
+	};
+	const ahead = new Map<number, Promise<Uint8Array>>();
+	try {
+		for (let i = 0; i < m.parts.length; i++) {
+			for (let k = i; k < Math.min(m.parts.length, i + PART_PREFETCH); k++) if (!ahead.has(k)) { const pr = fetchPart(k); pr.catch(() => {}); ahead.set(k, pr); }
+			const b = await ahead.get(i)!;
+			ahead.delete(i);
+			yield b;
+		}
+	} finally { ahead.clear(); }
 }
 
 export async function warmManifest(bucket: R2Bucket, name: string): Promise<WarmManifest | null> {
@@ -105,8 +120,9 @@ export async function warmManifest(bucket: R2Bucket, name: string): Promise<Warm
  * time per clone (median, n=5, production trace) for what the kernel already does.
  */
 export function hygieneScript(seed: Uint8Array, hostname: string, reseed: boolean, opts: { stamp: boolean; sleepS: number } = { stamp: false, sleepS: 0 }): string {
+	// The machine-id (world-readable) takes the first 16 bytes; only the rest go into the pool.
 	let bin = "";
-	for (const b of seed) bin += String.fromCharCode(b);
+	for (const b of seed.subarray(16)) bin += String.fromCharCode(b);
 	const b64 = btoa(bin);
 	const mid = Array.from(seed.subarray(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
 	const lines = [

@@ -59,7 +59,6 @@ export interface JobView {
 
 const now = () => Date.now();
 const rid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export async function hmac(key: string, msg: string): Promise<string> {
 	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

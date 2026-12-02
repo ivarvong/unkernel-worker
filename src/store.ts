@@ -210,7 +210,7 @@ export function r2GoldenSource(bucket: R2Bucket): GoldenSource {
 			return o ? await o.json<ChunkIndex>() : null;
 		},
 		async chunks(prefix, kib, cs) {
-			const out: Uint8Array[] = new Array(cs.length);
+			const out: Uint8Array[] = Array.from({ length: cs.length });
 			let next = 0;
 			const worker = async () => {
 				for (;;) {
@@ -299,9 +299,9 @@ async function goldenIndex(src: GoldenSource, prefix: string, kib: number): Prom
 	return ix;
 }
 
-/** Golden chunks `cs` (all in the index), from the isolate's cache or the source, deduplicating fetches in flight. */
 /** One read that needed golden chunks, for a trace: first chunk, chunks needed, chunks fetched by this read, bytes fetched, ms waited. */
 export type GoldenRead = { first: number; chunks: number; fetched: number; kib: number; bytes: number; ms: number; why: string; held: number };
+/** Golden chunks `cs` (all in the index), from the isolate's cache or the source, deduplicating fetches in flight. */
 function goldenChunks(src: GoldenSource, g: LazyGolden, cs: number[], mine?: { r2Chunks: number; r2Bytes: number }): Promise<Map<number, Uint8Array>> {
 	const out = new Map<number, Uint8Array>(), waits: Promise<void>[] = [], want: number[] = [];
 	for (const c of cs) {
@@ -656,7 +656,7 @@ export const DISK_DEFAULTS: DiskConfig = {
 
 /** A config from defaults, then `base` (the VM Worker's env DISK_CONFIG), then `over` (the request), clamped. */
 export function diskConfig(over?: unknown, base?: Partial<DiskConfig>): DiskConfig {
-	const o = { ...DISK_DEFAULTS, ...(base ?? {}), ...(over && typeof over === "object" ? over as Partial<DiskConfig> : {}) };
+	const o = { ...DISK_DEFAULTS, ...base, ...(over && typeof over === "object" ? over as Partial<DiskConfig> : {}) };
 	const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : d);
 	const D = DISK_DEFAULTS;
 	return {
