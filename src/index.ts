@@ -36,6 +36,7 @@ import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
+import { PACK_LOG2, PF_DEFAULTS, cmdKey, imageId, loadProfiles, mergeProfile, pfOpts, profileKey, profileOrder, successors, type PfOpts, type PhaseKey, type Profile } from "./prefetch.ts";
 import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
@@ -62,6 +63,8 @@ function dirtyMaxBytes(env: unknown): number | null {
 	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) * 4096 : null;
 }
 /** /warm/<name>/clone options: a trace, an artificial part delay (E2E_HOOKS), and two measurement switches (default on): copy the image's hot list at clone time, keep fetched golden chunks in the vm's rows. */
+/** One prefetch phase in progress (prefetch.ts): its profile (if any), and what this phase does with it. */
+type PfPhase = { key: PhaseKey; image: string; prof: Profile | null; mode: "pack" | "profile" | "online" | "off"; t0: number; lookupMs: number; kib: number };
 type WarmCloneOpts = { trace: boolean; partDelayMs: number; fill: boolean; readThrough: boolean;
 	/** Read the disk golden's range image (range.ts, 64 KiB chunks through ImageRange) instead of its 1 MiB chunk objects; null: chunk objects. */
 	range: RangeOpts | null;
@@ -337,6 +340,70 @@ export class VM extends DurableObject {
 
 	#diskStore: SqlStore | undefined;
 	#cowDisk: CowDisk | undefined;
+
+	// Predictive prefetch (prefetch.ts): this exec's switches, the restore phase in progress (if any) and its summary.
+	#pf: PfOpts = PF_DEFAULTS;
+	#pfRestore: Promise<PfPhase | null> | null = null;
+
+	/** Begin a prefetch phase on the lazy data disk: start recording, prefetch its profile (or arm the online predictor). */
+	async #pfBegin(key: PhaseKey): Promise<PfPhase | null> {
+		const store = this.#diskStore, lazy = store?.lazy, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN, o = this.#pf;
+		if (!store || !lazy || !bucket) return null;
+		const t0 = Date.now(), image = await imageId(lazy.version);
+		if (o.record) store.startRecording();
+		store.pfPar = o.par;
+		const prof = await bucket.get(profileKey(image, key)).then((r) => r ? r.json<Profile>() : null).catch(() => null);
+		const mode = o.profile && prof ? (o.pack && prof.pack ? "pack" : "profile") : o.online ? "online" : "off";
+		if (prof && mode === "pack") void store.prefetchPack(prof.pack!).then(() => store.prefetchChunks(profileOrder(prof)));
+		if (prof && mode === "profile") store.prefetchChunks(profileOrder(prof));
+		store.successors = mode === "online" ? successors(await loadProfiles(bucket, image).catch(() => [])) : null;
+		return { key, image, prof, mode, t0, lookupMs: Date.now() - t0, kib: lazy.kib };
+	}
+
+	/** End a phase: its touches merged into the profile (R2 put, not awaited by the guest), and what the prediction got right. */
+	async #pfEnd(p: PfPhase | null): Promise<Record<string, unknown> | null> {
+		const store = this.#diskStore, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!p || !store || !bucket) return null;
+		const run = store.takeRecording(), inProf = new Set(p.prof ? profileOrder(p.prof) : []);
+		const count = (h: string) => run.filter((t) => t.how === h).length;
+		const sum = { key: p.key, mode: p.mode, lookupMs: p.lookupMs, ms: Date.now() - p.t0, touches: run.length, local: count("local"), wait: count("wait"), fetch: count("fetch"), profRuns: p.prof?.runs ?? 0, profChunks: inProf.size, inProfile: run.filter((t) => inProf.has(t.c)).length, chunks: run.map((t) => t.c) };
+		if (this.#pf.record && run.length) {
+			const put = bucket.get(profileKey(p.image, p.key)).then((r) => r ? r.json<Profile>() : null).then((old) => bucket.put(profileKey(p.image, p.key), JSON.stringify(mergeProfile(old, p.image, p.key, p.kib, run)), { httpMetadata: { contentType: "application/json" } })).catch((e) => console.log(`[pf] profile put failed: ${String(e).slice(0, 200)}`));
+			this.ctx.waitUntil(put);
+		}
+		return sum;
+	}
+
+	/**
+	 * Build the pack of profile `key` from this vm's read-through rows: the profile's chunks this vm holds, in profile
+	 * order, back to back in 1 MiB blocks (last one zero padded), as `img/sha256/<root>` (multipart, 8 MiB parts, so at
+	 * most one part in memory); recorded in the profile. Root: sha256 over the golden prefix and the chunk list.
+	 */
+	async #pfPack(key: PhaseKey): Promise<Record<string, unknown>> {
+		const store = this.#diskStore ?? null, sql = this.ctx.storage.sql, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		const lazy = store?.lazy ?? poolOf(sql)?.lazy ?? null;
+		if (!lazy || !bucket) return { failed: "no lazy disk or bucket" };
+		const image = await imageId(lazy.version), prof = await bucket.get(profileKey(image, key)).then((r) => r ? r.json<Profile>() : null);
+		if (!prof) return { failed: `no profile ${key}` };
+		const held = new Set(gchkList(sql)), chunks = profileOrder(prof).filter((c) => held.has(c));
+		const size = lazy.kib * 1024, per = (1 << PACK_LOG2) / size, blocksPerPart = 8, t0 = Date.now();
+		const root = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`pack1:${lazy.prefix}:${lazy.kib}:${chunks.join(",")}`)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+		const nb = Math.ceil(chunks.length / per), up = await bucket.createMultipartUpload(`img/sha256/${root}`);
+		const parts: R2UploadedPart[] = [];
+		for (let b0 = 0, n = 1; b0 < nb; b0 += blocksPerPart, n++) {
+			const bs = Math.min(blocksPerPart, nb - b0), buf = new Uint8Array(bs << PACK_LOG2);
+			const cs = chunks.slice(b0 * per, (b0 + bs) * per);
+			for (let i = 0; i < cs.length; i += 32) {
+				const part = cs.slice(i, i + 32);
+				for (const r of sql.exec(`SELECT c, d FROM gchk WHERE c IN (${part.map(() => "?").join(",")})`, ...part)) buf.set(new Uint8Array(r.d as ArrayBuffer), (cs.indexOf(r.c as number)) * size);
+			}
+			parts.push(await up.uploadPart(n, buf));
+		}
+		await up.complete(parts);
+		const np: Profile = { ...prof, pack: { root, log2: PACK_LOG2, chunks, bytes: nb << PACK_LOG2 } };
+		await bucket.put(profileKey(image, key), JSON.stringify(np), { httpMetadata: { contentType: "application/json" } });
+		return { ok: true, key, root, chunks: chunks.length, of: prof.chunks.length, blocks: nb, ms: Date.now() - t0 };
+	}
 	#diskStats = { forcedFlushes: 0, maxDirty: 0, maxDirtyBytes: 0, maxHostBytes: 0, dirtyBytes: 4 << 20, saveBytes: 2 << 20, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 }, flushes: 0, lastFlushMs: 0, flushMsTotal: 0 };
 
 	/** The layout of a disk this object creates: DISK_LAYOUT (c64, c128, c256, c1024, log, log4), else DEFAULT_LAYOUT. */
@@ -1284,6 +1351,8 @@ export class VM extends DurableObject {
 		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
 		if (data.store instanceof SqlStore) data.store.onSave = (r) => { const t = this.#trace; if (t) t.t.point("disk.save", t.parent, r); };
 		mark("dataDiskMs");
+		// A restore (RAM snapshot present): its golden reads are the "restore" prefetch phase (ended by the exec that asked).
+		if (this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'redissnap'").toArray().length && this.ctx.storage.sql.exec("SELECT 1 FROM redissnap LIMIT 1").toArray().length) this.#pfRestore = this.#pfBegin("restore").catch(() => null);
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), this.#webMib(), { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
@@ -1658,12 +1727,19 @@ export class VM extends DurableObject {
 			if (body.deferSync === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('defer_off', '1')");
 			if (body.readThrough === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gchk_off', '1')");
 		}
+		// Prefetch (prefetch.ts): pf = "off" or {record, profile, online, pack, par}; pfPack = a command (or "restore"): build its pack.
+		const bx = body as { pf?: unknown; pfPack?: unknown };
+		if (typeof bx.pfPack === "string") return Response.json(await this.#pfPack(bx.pfPack === "restore" ? "restore" : await cmdKey(bx.pfPack)));
+		this.#pf = pfOpts(bx.pf);
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
 		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
-		const t0 = Date.now(), was = !!this.#web;
+		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows, rs0 = { ...rangeStats };
 		const vm = await this.#ensureWeb();
 		const readyMs = Date.now() - t0;
+		const restorePf = this.#pfRestore ? await this.#pfEnd(await this.#pfRestore) : null;
+		this.#pfRestore = null;
+		const phase = await this.#pfBegin(await cmdKey(cmd)).catch(() => null);
 		this.#webInflight++;
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -1678,7 +1754,9 @@ export class VM extends DurableObject {
 				for (;;) { const c = await r.read(); if (c.done) break; await w.write(c.value); }
 				clearTimeout(timer);
 				const end = await p.ended;
-				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read() }) + "\n"));
+				const cmdPf = await this.#pfEnd(phase), st = this.#diskStore;
+				const pf = { restore: restorePf, cmd: cmdPf, counters: st ? { ...st.pf } : null, waste: st ? (({ touched: _t, ...w }) => w)(st.pfWaste()) : null, store: st ? { r2Chunks: st.stats.r2Chunks, gchkRows: st.stats.gchkRows, gchkReads: st.stats.gchkReads, goldenReads: st.stats.goldenReads, raChunks: st.stats.raChunks, syncMs: st.stats.syncMs } : null, range: { fetches: rangeStats.fetches - rs0.fetches, bytes: rangeStats.bytes - rs0.bytes }, rowsWritten: this.#acct.rows - r0, opts: this.#pf };
+				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read(), pf }) + "\n"));
 			} catch (e) {
 				try { await w.write(enc.encode("\n" + JSON.stringify({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) }) + "\n")); } catch { /* the caller went away */ }
 			} finally {

@@ -57,6 +57,7 @@ import { starve, yieldGate } from "../unkernel/js/core/wasi.ts";
 /** Every storage sync of a disk save (performance.now() before and after, the store's counters after): src/otel.ts. */
 export const syncHook: { fn: null | ((t0: number, t1: number, stats: { rows: number; bytes: number; saves: number }) => void) } = { fn: null };
 import { ZSWAP_DEFAULT_PCT } from "./swap.ts";
+import { ONLINE_DEPTH, type Pack, type Touch } from "./prefetch.ts";
 
 export const BLOCK = 4096;
 /** Default chunk size in KiB for a disk created (or re-prepared) by this version. */
@@ -200,6 +201,8 @@ export interface GoldenSource {
 	index(prefix: string, kib: number): Promise<ChunkIndex | null>;
 	/** Chunk contents (trailing zeros may be cut off); every requested chunk must be in the index. */
 	chunks(prefix: string, kib: number, cs: number[]): Promise<Array<Uint8Array>>;
+	/** Block i of pack `root` (prefetch.ts Pack) as the chunks `cs` it holds, each checked against the index (range sources only). */
+	pack?(prefix: string, root: string, log2: number, i: number, cs: number[]): Promise<Array<Uint8Array>>;
 }
 
 export function chunkKey(prefix: string, kib: number, c: number): string { return `${prefix}k${kib}/${c}`; }
@@ -732,6 +735,78 @@ export class SqlStore implements OverlayStore {
 	/** Golden chunks this object holds in read-through rows (loaded at open; read-through adds to it). */
 	#held = new Set<number>();
 	prefetch = { chunks: 0, ms: 0 };
+	/** The phase being recorded (prefetch.ts): first golden reads since t0. */
+	recording: { t0: number; seen: Set<number>; touches: Touch[] } | null = null;
+	/** Predictive prefetch counters: chunks issued / landed in rows, pack blocks, guest reads that waited on a
+	 * prefetch in flight (waits) or started their own fetch (stalls) and their ms, rows written by prefetch. */
+	pf = { issued: 0, fetched: 0, packBlocks: 0, waits: 0, stalls: 0, stallMs: 0, rows: 0, online: 0 };
+	#pfQueue: number[] = [];
+	#pfActive = 0;
+	pfPar = 16;
+	/** Chunks prefetch put in rows, and every golden chunk the guest read this session (waste = first minus second). */
+	#pfDone = new Set<number>();
+	#touched = new Set<number>();
+	/** Online predictor (prefetch.ts successors); null: off. */
+	successors: Map<number, number> | null = null;
+	startRecording(): void { this.recording = { t0: Date.now(), seen: new Set(), touches: [] }; }
+	takeRecording(): Touch[] { const r = this.recording; this.recording = null; return r ? r.touches : []; }
+	/** Prefetched chunks the guest has not read (so far), and the golden chunks it read. */
+	pfWaste(): { unused: number; used: number; touched: number[] } {
+		let unused = 0;
+		for (const c of this.#pfDone) if (!this.#touched.has(c)) unused++;
+		return { unused, used: this.#pfDone.size - unused, touched: [...this.#touched] };
+	}
+	/** Queue golden chunks for prefetch into the read-through rows, at most pfPar fetches in flight (front: next). */
+	prefetchChunks(cs: number[], front = false): void {
+		if (!this.#lazy || !this.#src || !this.#readThrough) return;
+		if (front) this.#pfQueue.unshift(...cs); else this.#pfQueue.push(...cs);
+		this.#pump();
+	}
+	#pump(): void {
+		const lazy = this.#lazy, src = this.#src;
+		if (!lazy || !src) return;
+		while (this.#pfActive < this.pfPar && this.#pfQueue.length) {
+			const c = this.#pfQueue.shift()!, k = chunkKey(lazy.prefix, lazy.kib, c);
+			if (!this.#gchunks.has(c) || this.#held.has(c) || goldenCache.has(k) || goldenLoading.has(k)) continue;
+			this.#pfActive++; this.pf.issued++;
+			const p = src.chunks(lazy.prefix, lazy.kib, [c]).then((b) => b[0]!);
+			goldenLoading.set(k, p);
+			p.then((d) => { this.#keep(c, d); }, () => {}).finally(() => { if (goldenLoading.get(k) === p) goldenLoading.delete(k); this.#pfActive--; this.#pump(); });
+		}
+	}
+	/** A prefetched chunk into this object's read-through rows (once). */
+	#keep(c: number, d: Uint8Array): void {
+		this.pf.fetched++;
+		if (this.#held.has(c)) return;
+		this.#held.add(c); this.#pfDone.add(c);
+		this.pf.rows += this.#storage.sql.exec("INSERT OR IGNORE INTO gchk (c, d) VALUES (?, ?)", c, d).rowsWritten;
+	}
+	/** Prefetch a pack (prefetch.ts Pack): its 1 MiB blocks, pfPar in flight, each block's chunks into the rows. */
+	async prefetchPack(p: Pack): Promise<void> {
+		const lazy = this.#lazy, src = this.#src;
+		if (!lazy || !src?.pack || !this.#readThrough) return;
+		const per = (1 << p.log2) / (lazy.kib * 1024), nb = Math.ceil(p.chunks.length / per);
+		let next = 0;
+		const worker = async (): Promise<void> => {
+			for (let i = next++; i < nb; i = next++) {
+				const cs = p.chunks.slice(i * per, (i + 1) * per);
+				if (cs.every((c) => this.#held.has(c))) continue;
+				const all = src.pack!(lazy.prefix, p.root, p.log2, i, cs);
+				this.pf.packBlocks++;
+				cs.forEach((c, j) => {
+					const k = chunkKey(lazy.prefix, lazy.kib, c);
+					if (this.#held.has(c) || goldenCache.has(k) || goldenLoading.has(k)) return;
+					const one = all.then((b) => b[j]!);
+					one.catch(() => {});
+					goldenLoading.set(k, one);
+					one.finally(() => { if (goldenLoading.get(k) === one) goldenLoading.delete(k); }).catch(() => {});
+				});
+				const bufs = await all.catch(() => null);
+				if (bufs) { this.pf.issued += cs.length; cs.forEach((c, j) => this.#keep(c, bufs[j]!)); }
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(this.pfPar, nb) }, worker));
+	}
 	#syncs: number[] = [];
 	/** Sync latency percentiles (ms) of this store's saves so far. */
 	syncPct(): { n: number; p50: number; p99: number; max: number } {
@@ -942,6 +1017,27 @@ export class SqlStore implements OverlayStore {
 			// The isolate's cache first (no copy), then this object's read-through rows, then R2.
 			const remote: number[] = [], local: number[] = [];
 			for (const c of fromGolden) (goldenCache.has(chunkKey(lazy.prefix, lazy.kib, c)) ? remote : local).push(c);
+			// Record (prefetch.ts): how the guest gets each chunk on its first read this phase.
+			const how = (c: number): Touch["how"] => {
+				const k = chunkKey(lazy.prefix, lazy.kib, c);
+				return this.#held.has(c) || goldenCache.has(k) ? "local" : goldenLoading.has(k) ? "wait" : "fetch";
+			};
+			const hows = fromGolden.map(how), rec = this.recording;
+			fromGolden.forEach((c, i) => {
+				this.#touched.add(c);
+				if (rec && !rec.seen.has(c) && rec.touches.length < 4 * 4096) { rec.seen.add(c); rec.touches.push({ c, t: Date.now() - rec.t0, how: hows[i]! }); }
+			});
+			const stalled = hows.some((h) => h !== "local");
+			for (const h of hows) { if (h === "wait") this.pf.waits++; if (h === "fetch") this.pf.stalls++; }
+			// Online predictor: on a stall at c, the chunks that followed c in this image's profiles.
+			if (this.successors) {
+				const chain: number[] = [];
+				for (const [i, c0] of fromGolden.entries()) {
+					if (hows[i] !== "fetch") continue;
+					for (let c = this.successors.get(c0), d = 0; c !== undefined && d < ONLINE_DEPTH; c = this.successors.get(c), d++) if (!this.#held.has(c)) chain.push(c);
+				}
+				if (chain.length) { this.pf.online += chain.length; this.prefetchChunks(chain, true); }
+			}
 			const held = local.length ? gchkRows(sql, local) : new Map<number, Uint8Array>();
 			for (const c of local) {
 				const v = held.get(c);
@@ -966,6 +1062,7 @@ export class SqlStore implements OverlayStore {
 				}
 			}
 			// A read that waited on golden chunks (fetched now, or already in flight from a prefetch or another read).
+			if (stalled) this.pf.stallMs += Date.now() - t;
 			this.onGoldenRead?.({ first: fromGolden[0] ?? -1, chunks: fromGolden.length, fetched, kib: lazy.kib, bytes: own.r2Bytes, ms: Date.now() - t, why, held: held.size });
 			if (why === "rmw") this.stats.rmwGolden += fromGolden.length; else this.stats.goldenReads += fromGolden.length;
 		}

@@ -147,6 +147,21 @@ export function rangeGoldenSource(img: Fetcher, other: GoldenSource | null, opts
 	return {
 		kind: "range",
 		readahead: opts.readahead,
+		// A pack block (prefetch.ts): chunks cs back to back; each slice must hash to the index's sum for that chunk.
+		async pack(prefix, root, log2, i, cs) {
+			const { ix, pos } = await load(prefix);
+			if (!HEX64.test(root)) throw new Error(`pack ${root}: not a sha256`);
+			const t = Date.now(), r = await get(`/img/${root}/${log2}/${i}`);
+			if (r.status !== 200) throw new Error(`pack ${root} block ${i}: HTTP ${r.status}`);
+			const d = new Uint8Array(await r.arrayBuffer()), size = ix.kib * 1024;
+			rangeStats.ms += Date.now() - t; rangeStats.bytes += d.length;
+			if (d.length < cs.length * size) throw new Error(`pack ${root} block ${i}: ${d.length} bytes, want ${cs.length * size}`);
+			return Promise.all(cs.map(async (c, j) => {
+				const p = pos.get(c), s = d.slice(j * size, (j + 1) * size);
+				if (p === undefined || await sha256Hex(s) !== ix.sums[p]) { rangeStats.bad++; throw new Error(`pack ${root} block ${i}: chunk ${c} refused (not the index's bytes)`); }
+				return s;
+			}));
+		},
 		async index(prefix, kib) {
 			if (!prefix.startsWith(RANGE_PREFIX)) return other ? other.index(prefix, kib) : null;
 			const { ix } = await load(prefix);
