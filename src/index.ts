@@ -5,6 +5,10 @@
 // kernel is a module import (compiled at upload) and the aarch64 JIT is off.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import kernelModule from "./unkernel.wasm";
+// A translated program (tools/aot: bench.a64 translated offline to wasm) installed into kwemu's JIT slots when AOT="1"
+// (needs a kernel with the JIT tier, e.g. worker-kernel-b32c4f42). It checks the code bytes at every entry, so other
+// programs run interpreted as before.
+import aotBench from "./aot/bench.K.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
 import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../unkernel/js/core/snapshot.ts";
 import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redis-bootstrap.ts";
@@ -90,6 +94,11 @@ let isolateRuns = 0;
  * Kernels of this isolate whose guest memory has been garbage-collected (a FinalizationRegistry on
  * each kernel's WebAssembly.Memory): evidence that Kernel.dispose() really lets the memory go.
  */
+/** kwemu tier options: interpreter only, or (AOT="1") the translated program in the JIT slots. */
+function cpuTier(env: unknown): { jit: boolean; translated?: WebAssembly.Module } {
+	return (env as { AOT?: string }).AOT === "1" ? { jit: true, translated: aotBench } : { jit: false };
+}
+
 export const kernelsFreed = { n: 0, booted: 0 };
 const freedReg = typeof FinalizationRegistry === "function" ? new FinalizationRegistry<number>(() => { kernelsFreed.n++; }) : undefined;
 export function trackFree(vm: KernelInstance): void {
@@ -350,7 +359,7 @@ export class VM extends DurableObject {
 		// Forced telemetry (kprof.ts), off unless the KPROF_PERIOD var is set: a sample every that many user instructions.
 		const kp = kprofPeriod(this.env);
 		const vm = await createKernelOn(platform, {
-			jit: false,
+			...cpuTier(this.env),
 			memoryMiB: adm.mib,
 			...(kp ? { telemetry: { period: kp, keepLog: false, maxSamples: 200000 } } : {}),
 			distro: disk,
@@ -716,7 +725,7 @@ export class VM extends DurableObject {
 				return { mode: llm.kind, boot, vm: { ...v, costUsd: llmCostUsd(v), tokenBudget: llm.tokenBudget } };
 			} });
 			const vm = await createKernelOn(platform, {
-				jit: false, memoryMiB, distro: disk, net,
+				...cpuTier(this.env), memoryMiB, distro: disk, net,
 				disks: [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
