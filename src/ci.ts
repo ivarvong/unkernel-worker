@@ -675,7 +675,7 @@ export function checkSpec(spec: RunSpec): string {
 async function viewKey(token: string, runId: string): Promise<string> {
 	const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
 	const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`view:${runId}`)));
-	return [...mac.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+	return Array.from(mac.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** The /ci/ routes (index.ts hands every /ci/ request here). */

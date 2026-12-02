@@ -10,14 +10,18 @@ import { Input, readHead, latin1Bytes } from "../unkernel/js/core/http.ts";
 export interface Duplex { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> }
 interface Conn { w: WritableStreamDefaultWriter<Uint8Array>; r: ReadableStreamDefaultReader<Uint8Array>; inp: Input; used: number; at: number }
 
-/** An idle connection older than this is closed, not reused: under uvicorn's default keep-alive timeout (5 s). */
-const IDLE_MS = 4000;
+/**
+ * An idle connection older than this is closed, not reused. Must stay under the guest server's own keep-alive timeout
+ * (guest/fastapi/start.sh: uvicorn --timeout-keep-alive 600) so the server never closes a connection we are about to
+ * reuse; it is also above the web kernel's idle stop (5 min), so within one VM lifetime a connection is not reopened.
+ */
+export const POOL_IDLE_MS = 330_000;
 const MAX_IDLE = 16;
 const NO_BODY = new Set([204, 205, 304]);
 
 export class GuestHttpPool {
 	#idle: Conn[] = [];
-	stats = { opened: 0, reused: 0, retried: 0, closedIdle: 0, notReused: 0 };
+	stats = { opened: 0, reused: 0, retried: 0, closedIdle: 0, notReused: 0, prewarmFailed: 0 };
 	constructor(private readonly connect: (port: number) => Promise<Duplex>, private readonly port = 80) {}
 
 	#drop(c: Conn): void {
@@ -35,7 +39,7 @@ export class GuestHttpPool {
 	#take(): Conn | undefined {
 		const now = Date.now();
 		for (let c = this.#idle.pop(); c; c = this.#idle.pop()) {
-			if (now - c.at < IDLE_MS && !c.inp.eof) return c;
+			if (now - c.at < POOL_IDLE_MS && !c.inp.eof) return c;
 			this.stats.closedIdle++;
 			this.#drop(c);
 		}
@@ -46,6 +50,11 @@ export class GuestHttpPool {
 		c.at = Date.now();
 		if (this.#idle.length >= MAX_IDLE) { this.#drop(c); return; }
 		this.#idle.push(c);
+	}
+
+	/** Open one connection and park it idle (no request): the next request reuses it instead of paying the CONNECT. */
+	async prewarm(): Promise<void> {
+		try { this.#give(await this.#open()); } catch { this.stats.prewarmFailed++; }
 	}
 
 	close(): void {

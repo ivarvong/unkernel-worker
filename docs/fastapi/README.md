@@ -130,8 +130,15 @@ wait is not in the DO at all: the Worker↔DO round trip, 37–42 ms p50 for a t
 
 **Fix (structural): keep-alive bridge.** `src/guest-http.ts` keeps HTTP/1.1 connections to uvicorn open
 (idle ≤ 4 s, under uvicorn's 5 s keep-alive; at most 16), streams responses by content-length or chunked, and retries
-once on a reused connection that closed before a byte came back. Streaming request bodies, `x-uk-pool: 0` or
-`WEB_POOL=0` use the old path. 0 errors and 0 retries in the runs below (271 reuses in prod).
+once on a reused connection that closed before a byte came back. Only a streamed request body of unknown length
+uses one CONNECT per request (the `x-uk-pool: 0` / `WEB_POOL=0` A/B switches were deleted in t104u). 0 errors and 0 retries in the runs below (271 reuses in prod).
+
+With uvicorn's default 5 s keep-alive (and the pool's 4 s idle under it), a request after ~5 s of idle paid a new
+kwtty CONNECT (p50 4.35 ms in 6/6 after-idle prod traces, [t100u report](data/traces/t100u/REPORT.md)). A 3 s
+heartbeat papered over that for a day; since t104u the cause is fixed instead: uvicorn runs with
+`--timeout-keep-alive 600`, the pool keeps idle connections for 330 s (`POOL_IDLE_MS`, above the 5-minute VM idle
+stop), and one connection is opened at boot or restore (`GuestHttpPool.prewarm`). The host closes its connections
+before a RAM snapshot so a restored guest holds no orphaned sockets.
 
 Local, kotel on, p50 of 30 at c=1 (ms; DO and guest rows on the DO clock, workerd's 1 ms timer):
 
@@ -149,7 +156,7 @@ Local, kotel on, p50 of 30 at c=1 (ms; DO and guest rows on the DO clock, worker
 The guest wake-up rows (written → asgi, response → DO) are 2–4 ms either way, within the ±1.1–1.7 ms Python clock
 bracket; keep-alive moves some wake-up into uvicorn's epoll (it was idle) but removes 4–5 ms of setup and the close.
 
-Local A/B, same tree, interleaved, 3 repeats × 300 requests, kotel off (`scripts/fastapi-ab.sh`,
+Local A/B, same tree, interleaved, 3 repeats × 300 requests, kotel off (`scripts/fastapi-ab.sh`, deleted in t104u with the switch;
 [data/ab/local.jsonl](data/ab/local.jsonl)):
 
 | case | c | old req/s | new req/s | old p50 ms | new p50 ms |
@@ -318,15 +325,22 @@ won:
    Arm `pool` uses the pool instead. Each request is already one query, so there is nothing to merge.
 4. uvloop + httptools + `--no-access-log` were already on (`start.sh`); Python 3.14, pydantic 2.12.5, FastAPI 0.136.1.
 
+The A/B arms (`x-bench-arm: old|nofast|pool`, the second pool, `PG_ONE_CON`) were deleted on December 1, 2026
+(t104u) after one last prod check on the Worker's clock at c=8, 3 repeats × 160, mostly DFW: the fast path is
++36–54% req/s over FastAPI alone (health 88–101 vs 63–87, get 60–80 vs 43–50, post 52–58 vs 37–42), so it stays.
+`app.py` now writes the domain (SQL and JSON) once; FastAPI and the fast path are two adapters over it, and the fast
+path's routes are one declared table (`FAST_ROUTES`). `guest/fastapi/test_app.py` checks that both adapters answer
+the same bytes and that everything else falls through to FastAPI's errors.
+
 Not kept: **deferring the disk save** (PRs #27, #29, #30). A guest disk flush could wait (until no guest HTTP request
 is in flight, 2 more finish, or 100 ms) before its DO SQLite save, so the save's write doesn't hold a response at the
-output gate. It was within noise locally and in prod (table below), so it is off: per VM with
-`POST /vm/<id>/web/defer {"on":true}` (DO meta `diskdefer`), for all VMs with `DISK_DEFER=1`, per request with
-`x-uk-defer: 1|0`. No VM has it on.
+output gate. It was within noise locally and in prod (table below), so the code was deleted (December 1, 2026, t104u);
+`DISK_DEFER`, `x-uk-defer` and `/web/defer` no longer exist.
 
 ### Prod, Worker's clock (no client network)
 
-`POST /vm/fastapi/web/bench` (admin) sends n requests at concurrency c from the Worker to the DO's `/http` and times
+`POST /vm/fastapi/web/bench` (admin; `BenchSpec` in `src/web-admin.ts`: `{kind: health|get|post, c, n}` for load,
+`{kind: health|get, n, idleMs}` for after-idle; both report the guest pool's opened/reused deltas) sends n requests at concurrency c from the Worker to the DO's `/http` and times
 them on the Worker's clock (it advances at every response), so the box's Internet path is out of the numbers; the
 Worker <-> DO round trip is in them (the bench Worker runs in the colo nearest the caller, the DO where it was
 created; that round trip moved between ~40 and ~100 ms during the runs, which dominates c=1). c=8 req/s is the
@@ -365,7 +379,7 @@ Where the local time went before (traced, c=1, median): uvicorn parse to ASGI 2.
 3–5 ms, the pg span 5.3 ms (get) / 6.2 ms (post), response start to first byte at the DO 2.3–2.9 ms. Python, not
 Postgres, was the main guest cost (Postgres CPU 2.5–4.2 ms per request in kprof).
 
-Earlier client-side local A/B of step 1 and the deferral (`scripts/fastapi-ab4.sh`, 3 repeats × 200, 12:00 PM EST;
+Earlier client-side local A/B of step 1 and the deferral (`scripts/fastapi-ab4.sh`, removed since; in git history before 3e167e0, 3 repeats × 200, 12:00 PM EST;
 base = old app + no deferral) ([data](data/speed/local.jsonl)):
 
 | case | c | base req/s | defer req/s | app req/s | both req/s | base p50 ms | defer p50 ms | app p50 ms | both p50 ms | errors |
@@ -406,10 +420,7 @@ a response path to begin with.
 Unchanged by all of the above: Postgres runs `fsync=on`, `full_page_writes=on`, `synchronous_commit=off`. A commit is
 acknowledged before its WAL is flushed; the WAL writer flushes within ~3 × `wal_writer_delay` (≈ 600 ms), and a guest
 flush completes only once its DO SQLite save is durable, so a crash of the DO can lose roughly the last 600 ms of
-acknowledged writes and never corrupts the database (WAL ordering holds). With the deferral on (per VM, off
-everywhere) the save of a flush may start up to `DEFER_MAX_MS` (100 ms) later, widening that window to ~700 ms; the
-flush still completes only when durable, so a request that itself fsyncs (e.g. `synchronous_commit=on`) would wait
-up to 100 ms more, and nothing becomes corruptible.
+acknowledged writes and never corrupts the database (WAL ordering holds).
 
 ### Tracing cost
 
@@ -421,6 +432,11 @@ per request, so it can't be sampled. It is off for `fastapi` (`POST /vm/fastapi/
 guest kernel lane on the public pages then shows the guest's idle periods only.
 
 ## Nearby Durable Object (fastapi-enam)
+
+**Removed (t104u, December 1, 2026).** No placement win (below), so `fastapi-enam` was taken off `PUBLIC_HTTP`
+and its Durable Object storage deleted with `DELETE /vm/fastapi-enam/web {"confirm":"fastapi-enam"}` (refused for a
+public VM). `VM_HINTS`, `/web/where`, `/web/export` and `/web/import` no longer exist; the bench reports the DO's colo
+(`doColo`) and the ping. The record below is kept as it was measured.
 
 The 40–100 ms left in earlier Worker-side benches was the **Worker <-> DO round trip**, not guest time. Diagnosis
 (1:27–1:30 PM EST, Tuesday December 1, 2026, America/New_York):
@@ -447,10 +463,6 @@ Worker <-> DO ping (same afternoon, `/web/where` plus the benches; both DOs in I
 | ATL | 30 ms (n=9) | 20 ms (n=6) |
 | DFW | 40 ms (n=11) | 35 ms (n=11) |
 
-Public paths (same allowlist, sanitization and per-IP rate limits as fastapi; not the default):
-https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi-enam/http/ and
-https://unkernel-redis-poc.ivar.workers.dev/vm/fastapi-enam/traces
-
 Worker-clock A/B, 3 repeats × 100, 1:30–1:33 PM EST, version `1e5d84e4-bbd0-4719-964d-5ef7e1841b7a`
 ([data](data/speed/prod-enam-wbench.jsonl)). Medians move with the Worker's entry colo, not with the VM:
 when a repeat of both arms entered the same colo, p50 matched (POST c=1 ATL: 40 vs 39 ms, ping 16 ms both).
@@ -461,7 +473,7 @@ that diverge.
 ## Workers Cache (request collapsing, no stale reads)
 
 Public GET/HEAD of `/health`, `/items/{id}`, `/items?limit=`, `/docs` and `/openapi.json` on `/vm/fastapi/http/`
-(and the same paths on `/vm/fastapi-enam/http/`) go through a named Worker entrypoint, `PublicFastApi`, with
+go through a named Worker entrypoint, `PublicFastApi`, with
 [Workers Caching](https://developers.cloudflare.com/workers/cache/) enabled. The default entrypoint has
 caching off, so Redis, admin routes, POSTs, `/`, `/redoc` and anything authenticated always run.
 
@@ -472,13 +484,16 @@ put a lock in front of the default entrypoint. Workers Caching sits in front of 
 requests for the same cache key arrive at one colo with no fresh entry, runs that entrypoint **once** and
 streams the response to every waiter.
 
-**Freshness:** successful responses carry `Cache-Control: public, max-age=0, must-revalidate`. The stored entry
-is stale the moment it is written, so a later request is never served that leftover body — the Worker (and the
-DO) run again. `must-revalidate` also turns off Cloudflare's default stale-if-error (otherwise a Worker 5xx
-could have served the previous body indefinitely). Errors, 429s and non-2xx are `Cache-Control: no-store` and
-do not collapse. Authenticated requests never enter `PublicFastApi`. `Set-Cookie` is stripped. POSTs are uncached
-and there is no purge-on-POST: with max-age=0 there is nothing fresh to purge. Collapsing is per cache key
-(the full URL, so each `?limit=` is distinct) and per colo; two colos that miss at once each run the DO once.
+**Freshness:** successful data responses (`/health`, `/items/{id}`, `/items?limit=`) carry
+`Cache-Control: public, max-age=0, must-revalidate`. The stored entry is stale the moment it is written, so a
+later request is never served that leftover body — the Worker (and the DO) run again. `must-revalidate` also
+turns off Cloudflare's default stale-if-error (otherwise a Worker 5xx could have served the previous body
+indefinitely). `/docs` and `/openapi.json` are static and now carry `Cache-Control: public, max-age=300` (a
+later request at the same colo can HIT and skip the origin; see [data/traces/t100u/REPORT.md](data/traces/t100u/REPORT.md)).
+Errors, 429s and non-2xx are `Cache-Control: no-store` and do not collapse. Authenticated requests never enter
+`PublicFastApi`. `Set-Cookie` is stripped. POSTs are uncached and there is no purge-on-POST: with max-age=0
+on data routes there is nothing fresh to purge. Collapsing is per cache key (the full URL, so each `?limit=`
+is distinct) and per colo; two colos that miss at once each run the DO once.
 
 `x-cache` is `HIT` only if `Cf-Cache-Status` is HIT (a leftover fresh body — not expected with max-age=0).
 A fill, a revalidation, and the waiters of a collapsed burst all see `MISS` (or EXPIRED / REVALIDATED) and
@@ -490,7 +505,7 @@ its own `x-trace-url` (no HIT, no reused body).
 
 Worker-clock A/B, production `unkernel-redis-poc` version `f64e83f0-357a-4a2f-ac6c-200f329af12c` (PR #38,
 `774d3b865d2988485d873af9bec45c00230b828a`), 1:48–1:49 PM EST, `POST /vm/fastapi/web/bench` with
-`{sameUrl, collapse}`, c=8, n=96, same URL (`/health` or `/items/1`). off = `cache: "no-store"` (each request is
+`{sameUrl, collapse}` (that bench mode was removed in t104u; the data stays), c=8, n=96, same URL (`/health` or `/items/1`). off = `cache: "no-store"` (each request is
 its own origin fetch); on = Workers Caching collapse. `originHits` is the DO's `httpOrigin` delta. Collapsing is
 per colo; the Worker entry colo flaps (DO stays IAD). All 96/96 were HTTP 200.
 ([data](data/speed/prod-collapse-wbench.jsonl))
@@ -526,8 +541,34 @@ collapse is weaker than the Worker-clock 1/8 — each colo collapses only its ow
 | get | 2 | 96 / 96 | 38 / 96 | 297 | 226 | 24.5 | 31.7 |
 | get | 3 | 96 / 96 | 38 / 96 | 259 | 214 | 27.5 | 30.7 |
 
-fastapi-enam is still running as a point-in-time copy; it is not the public default and it diverges from fastapi
-on every write. Ivar has not decided its fate.
+fastapi-enam was deleted in t104u (see "Nearby Durable Object").
+
+## After-idle CONNECT, `/docs` TTL, R2, hugepages (t100u)
+
+Tuesday, December 1, 2026, afternoon ET. 83 unique public traces plus a Worker-clock A/B. Full stage table,
+round-trip counts, verdicts, and numbers: [data/traces/t100u/REPORT.md](data/traces/t100u/REPORT.md).
+
+**Fewer round trips.** Public `webPing` was already off (0/83). The leftover RT was the after-idle kwtty
+CONNECT (p50 4.35 ms). Prod kept the guest HTTP bridge warm with a 3 s heartbeat (replaced in t104u by a 600 s uvicorn keep-alive; see "One request, hop by hop"). Worker-clock
+A/B, 3 repeats, n=6, idleMs=5200, DO IAD: every `off` run opened 6 connections; every `on` run opened 0 and
+reused 13. Matched DFW Worker p50 was flat (~51–53 ms) because the Worker→DO RPC dominates; the reconnect is
+still gone. Kept. Waterfalls (also written to `/workspace/`):
+[after-idle GET](data/traces/t100u/t100u-waterfall-after-idle-get.png),
+[warm POST](data/traces/t100u/t100u-waterfall-warm-post.png).
+
+**R2.** Warm requests do not touch R2. A snapshot restore after deploy reported `boot.totalMs=117` with every
+sub-counter also 117 (cannot split R2 vs SQLite vs restore). The triggering `/health` was 1633 ms client,
+mostly Worker/isolate and Worker→DO. No restore-path change.
+
+**Hugepages.** No page-fault, TLB, or THP spans in the 83 traces (kotel off; guest idle is timer / host wake
+only). No hugepage work.
+
+**Workers Cache.** `/docs` and `/openapi.json` now have `max-age=300`. First `/docs` per colo was MISS (ATL
+674.6 ms client, DFW 619.8 ms); subsequent HITs (n=22) p50 250.5 ms client, and they skip the origin (no new
+traces). Client HIT time from this box is still mostly box-to-edge RTT. Data routes stay `max-age=0,
+must-revalidate`. Kept.
+
+Shipped in PRs #43 and #44 on `unkernel-redis-poc` only, Version ID `8b219ccb-f05b-48dc-bacc-5f96fcebc59f`.
 
 ## Reproduce
 
@@ -542,9 +583,8 @@ node scripts/fastapi-wamp.mjs fastapi 300 1 on off nofsync   # local only (guest
 node scripts/fastapi-cpu-split.mjs fastapi 300 health get post  # local only
 curl -H "authorization: Bearer $RUN_TOKEN" "$URL/vm/fastapi/prof.folded?sec=10" > p.folded  # KPROF_PERIOD set locally
 scripts/fastapi-native.sh /tmp/fastapi-native setup && scripts/fastapi-native.sh /tmp/fastapi-native start  # :18080
-scripts/fastapi-ab.sh fastapi out.jsonl 3 300 && python3 scripts/fastapi-ab-summary.py out.jsonl  # keep-alive vs CONNECT
 curl -X POST -H "authorization: Bearer $RUN_TOKEN" -d '{"on":true}' $URL/vm/fastapi/web/telemetry  # kotel on (cold boot)
-node scripts/otel-collect.mjs fastapi out/keepalive local 30 health,get,post 1   # 0: CONNECT per request
+node scripts/otel-collect.mjs fastapi out/keepalive local 30 health,get,post
 node scripts/otel-render.ts out/keepalive/post.otlp.json post.png "title"      # MPL=/workspace/mpl
 python3 scripts/otel-ab-table.py out/*/summary.json
 ```

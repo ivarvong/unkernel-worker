@@ -194,7 +194,7 @@ function main() {
   if (!src) { console.error("usage: decode-kotel.mjs dump.json [outDir]"); process.exit(2); }
   const dump = JSON.parse(readFileSync(src, "utf8"));
   const log = Buffer.from(dump.log, "base64");
-  const { recs, comms, dataRecs, dataTruncated } = parseKwtel(log);
+  const { recs, dataRecs, dataTruncated } = parseKwtel(log);
   const socks = recs.filter((r) => r.kind === "SOCK");
   const mysqlSocks = socks.filter((s) => s.rport === 3306 || s.lport === 3306);
   const writes = socks.filter(isMysqlClientWrite).sort((a, b) => a.ts - b.ts);
@@ -215,7 +215,6 @@ function main() {
     const decoded = [];
     // Walk writes to attribute timestamps: consume packets from the concatenated
     // buffer, assign ts of the write that contained the packet's first byte.
-    let offset = 0;
     const writeSpans = [];
     let off = 0;
     for (const w of st.writes) {
@@ -262,7 +261,6 @@ function main() {
   const reads = socks.filter(isMysqlClientRead).sort((a, b) => a.ts - b.ts);
   let rttSum = 0, rttN = 0;
   for (const q of queries) {
-    const rd = reads.find((r) => r.sk === streams.find((s) => s.decoded.some((d) => d.ts === q.ts))?.sk && r.ts >= (q.ts ?? 0));
     // simpler: first READ after this query ts on any mysql sock of same tid
     const rd2 = reads.find((r) => r.tid === q.tid && r.ts >= (q.ts ?? 0));
     const rdU = rd2;

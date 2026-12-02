@@ -1,0 +1,839 @@
+{
+  "bridge": [
+    {
+      "rep": 1,
+      "arm": "off",
+      "kind": "health",
+      "entry": "ATL",
+      "clientMs": 31682.5,
+      "bench": {
+        "case": "health",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 33,
+        "p90Ms": 42,
+        "p99Ms": 42,
+        "wallMs": 31400,
+        "rps": 0.2,
+        "opened": 6,
+        "reused": 1,
+        "retried": 0,
+        "closedIdle": 7,
+        "bridgeKeep": false,
+        "workerColo": "ATL",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "off",
+      "kind": "get",
+      "entry": "DFW",
+      "clientMs": 31864.8,
+      "bench": {
+        "case": "get",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 51,
+        "p90Ms": 77,
+        "p99Ms": 77,
+        "wallMs": 31532,
+        "rps": 0.2,
+        "opened": 6,
+        "reused": 1,
+        "retried": 0,
+        "closedIdle": 6,
+        "bridgeKeep": false,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "on",
+      "kind": "health",
+      "entry": "DFW",
+      "clientMs": 32152.0,
+      "bench": {
+        "case": "health",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 54,
+        "p90Ms": 136,
+        "p99Ms": 136,
+        "wallMs": 31622,
+        "rps": 0.2,
+        "opened": 0,
+        "reused": 13,
+        "retried": 0,
+        "closedIdle": 0,
+        "bridgeKeep": true,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "on",
+      "kind": "get",
+      "entry": "DFW",
+      "clientMs": 32277.5,
+      "bench": {
+        "case": "get",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 56,
+        "p90Ms": 64,
+        "p99Ms": 64,
+        "wallMs": 31528,
+        "rps": 0.2,
+        "opened": 0,
+        "reused": 13,
+        "retried": 0,
+        "closedIdle": 0,
+        "bridgeKeep": true,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 2,
+      "arm": "off",
+      "kind": "health",
+      "entry": "DFW",
+      "clientMs": 32201.7,
+      "bench": {
+        "case": "health",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 52,
+        "p90Ms": 75,
+        "p99Ms": 75,
+        "wallMs": 31531,
+        "rps": 0.2,
+        "opened": 6,
+        "reused": 1,
+        "retried": 0,
+        "closedIdle": 6,
+        "bridgeKeep": false,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 2,
+      "arm": "off",
+      "kind": "get",
+      "entry": "IAD",
+      "clientMs": 31588.0,
+      "bench": {
+        "case": "get",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 28,
+        "p90Ms": 40,
+        "p99Ms": 40,
+        "wallMs": 31363,
+        "rps": 0.2,
+        "opened": 6,
+        "reused": 1,
+        "retried": 0,
+        "closedIdle": 6,
+        "bridgeKeep": false,
+        "workerColo": "IAD",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 2,
+      "arm": "on",
+      "kind": "health",
+      "entry": "IAD",
+      "clientMs": 31576.3,
+      "bench": {
+        "case": "health",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 25,
+        "p90Ms": 33,
+        "p99Ms": 33,
+        "wallMs": 31354,
+        "rps": 0.2,
+        "opened": 0,
+        "reused": 13,
+        "retried": 0,
+        "closedIdle": 0,
+        "bridgeKeep": true,
+        "workerColo": "IAD",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 2,
+      "arm": "on",
+      "kind": "get",
+      "entry": "ATL",
+      "clientMs": 31699.3,
+      "bench": {
+        "case": "get",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 44,
+        "p90Ms": 47,
+        "p99Ms": 47,
+        "wallMs": 31448,
+        "rps": 0.2,
+        "opened": 0,
+        "reused": 13,
+        "retried": 0,
+        "closedIdle": 0,
+        "bridgeKeep": true,
+        "workerColo": "ATL",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 3,
+      "arm": "off",
+      "kind": "health",
+      "entry": "DFW",
+      "clientMs": 31879.4,
+      "bench": {
+        "case": "health",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 50,
+        "p90Ms": 55,
+        "p99Ms": 55,
+        "wallMs": 31505,
+        "rps": 0.2,
+        "opened": 6,
+        "reused": 1,
+        "retried": 0,
+        "closedIdle": 6,
+        "bridgeKeep": false,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 3,
+      "arm": "off",
+      "kind": "get",
+      "entry": "DFW",
+      "clientMs": 31897.8,
+      "bench": {
+        "case": "get",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 51,
+        "p90Ms": 67,
+        "p99Ms": 67,
+        "wallMs": 31516,
+        "rps": 0.2,
+        "opened": 6,
+        "reused": 1,
+        "retried": 0,
+        "closedIdle": 6,
+        "bridgeKeep": false,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 3,
+      "arm": "on",
+      "kind": "health",
+      "entry": "DFW",
+      "clientMs": 32020.4,
+      "bench": {
+        "case": "health",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 53,
+        "p90Ms": 67,
+        "p99Ms": 67,
+        "wallMs": 31524,
+        "rps": 0.2,
+        "opened": 0,
+        "reused": 13,
+        "retried": 0,
+        "closedIdle": 0,
+        "bridgeKeep": true,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    },
+    {
+      "rep": 3,
+      "arm": "on",
+      "kind": "get",
+      "entry": "DFW",
+      "clientMs": 32082.9,
+      "bench": {
+        "case": "get",
+        "c": 1,
+        "n": 6,
+        "idleMs": 5200,
+        "codes": {
+          "200": 6
+        },
+        "p50Ms": 50,
+        "p90Ms": 62,
+        "p99Ms": 62,
+        "wallMs": 31513,
+        "rps": 0.2,
+        "opened": 0,
+        "reused": 13,
+        "retried": 0,
+        "closedIdle": 0,
+        "bridgeKeep": true,
+        "workerColo": "DFW",
+        "doColo": "IAD",
+        "doLoc": "US"
+      }
+    }
+  ],
+  "docs": [
+    [
+      {
+        "rep": 1,
+        "i": 0,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 674.6,
+        "cache": "MISS",
+        "cc": "public, max-age=300",
+        "age": null
+      },
+      {
+        "rep": 1,
+        "i": 1,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 619.8,
+        "cache": "MISS",
+        "cc": "public, max-age=300",
+        "age": null
+      },
+      {
+        "rep": 1,
+        "i": 2,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 330.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "1"
+      },
+      {
+        "rep": 1,
+        "i": 3,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 234.9,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "0"
+      },
+      {
+        "rep": 1,
+        "i": 4,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 406.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "1"
+      },
+      {
+        "rep": 1,
+        "i": 5,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 320.7,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "1"
+      },
+      {
+        "rep": 1,
+        "i": 6,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 453.8,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "3"
+      },
+      {
+        "rep": 1,
+        "i": 7,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 554.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "3"
+      }
+    ],
+    [
+      {
+        "rep": 2,
+        "i": 0,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 190.7,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "5"
+      },
+      {
+        "rep": 2,
+        "i": 1,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 294.0,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "5"
+      },
+      {
+        "rep": 2,
+        "i": 2,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 449.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "5"
+      },
+      {
+        "rep": 2,
+        "i": 3,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 202.0,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "6"
+      },
+      {
+        "rep": 2,
+        "i": 4,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 568.7,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "6"
+      },
+      {
+        "rep": 2,
+        "i": 5,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 232.3,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "7"
+      },
+      {
+        "rep": 2,
+        "i": 6,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 159.6,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "7"
+      },
+      {
+        "rep": 2,
+        "i": 7,
+        "status": 200,
+        "colo": "ATL",
+        "ms": 222.6,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "8"
+      }
+    ],
+    [
+      {
+        "rep": 3,
+        "i": 0,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 230.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "9"
+      },
+      {
+        "rep": 3,
+        "i": 1,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 501.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "9"
+      },
+      {
+        "rep": 3,
+        "i": 2,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 250.5,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "10"
+      },
+      {
+        "rep": 3,
+        "i": 3,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 239.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "10"
+      },
+      {
+        "rep": 3,
+        "i": 4,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 164.2,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "10"
+      },
+      {
+        "rep": 3,
+        "i": 5,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 221.1,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "11"
+      },
+      {
+        "rep": 3,
+        "i": 6,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 231.6,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "11"
+      },
+      {
+        "rep": 3,
+        "i": 7,
+        "status": 200,
+        "colo": "DFW",
+        "ms": 296.9,
+        "cache": "HIT",
+        "cc": "public, max-age=300",
+        "age": "12"
+      }
+    ]
+  ],
+  "warm_post": [
+    {
+      "rep": 1,
+      "entry": "ATL",
+      "clientMs": 1006.6,
+      "bench": {
+        "case": "post",
+        "c": 1,
+        "n": 20,
+        "codes": {
+          "201": 20
+        },
+        "p50Ms": 36,
+        "p90Ms": 44,
+        "p99Ms": 51,
+        "wallMs": 756,
+        "rps": 26.5,
+        "workerColo": "ATL",
+        "doColo": "IAD",
+        "pingMs": 18
+      }
+    },
+    {
+      "rep": 2,
+      "entry": "ATL",
+      "clientMs": 1048.2,
+      "bench": {
+        "case": "post",
+        "c": 1,
+        "n": 20,
+        "codes": {
+          "201": 20
+        },
+        "p50Ms": 36,
+        "p90Ms": 44,
+        "p99Ms": 47,
+        "wallMs": 742,
+        "rps": 27,
+        "workerColo": "ATL",
+        "doColo": "IAD",
+        "pingMs": 16
+      }
+    },
+    {
+      "rep": 3,
+      "entry": "ATL",
+      "clientMs": 1099.7,
+      "bench": {
+        "case": "post",
+        "c": 1,
+        "n": 20,
+        "codes": {
+          "201": 20
+        },
+        "p50Ms": 39,
+        "p90Ms": 50,
+        "p99Ms": 54,
+        "wallMs": 806,
+        "rps": 24.8,
+        "workerColo": "ATL",
+        "doColo": "IAD",
+        "pingMs": 17
+      }
+    }
+  ],
+  "notes": [
+    {
+      "warm_health": {
+        "status": 200,
+        "colo": "ATL",
+        "ms": 269.8,
+        "cache": "EXPIRED"
+      }
+    },
+    {
+      "web_after_warm": {
+        "colo": "DFW",
+        "fromSnapshot": true,
+        "bridgeKeep": {
+          "on": true,
+          "touches": 12,
+          "lastMs": 1,
+          "pool": {
+            "opened": 2,
+            "reused": 12,
+            "retried": 0,
+            "closedIdle": 0,
+            "notReused": 0
+          }
+        }
+      }
+    },
+    {
+      "set_keep": {
+        "rep": 1,
+        "arm": "off",
+        "resp": {
+          "ok": true,
+          "on": false,
+          "touches": 12,
+          "lastMs": 1,
+          "pool": {
+            "opened": 2,
+            "reused": 12,
+            "retried": 0,
+            "closedIdle": 0,
+            "notReused": 0
+          }
+        },
+        "entry": "DFW",
+        "ms": 516.4
+      }
+    },
+    {
+      "set_keep": {
+        "rep": 1,
+        "arm": "on",
+        "resp": {
+          "ok": true,
+          "on": true,
+          "touches": 12,
+          "lastMs": 1,
+          "pool": {
+            "opened": 14,
+            "reused": 15,
+            "retried": 0,
+            "closedIdle": 13,
+            "notReused": 0
+          }
+        },
+        "entry": "IAD",
+        "ms": 314.2
+      }
+    },
+    {
+      "set_keep": {
+        "rep": 2,
+        "arm": "off",
+        "resp": {
+          "ok": true,
+          "on": false,
+          "touches": 25,
+          "lastMs": 0,
+          "pool": {
+            "opened": 14,
+            "reused": 43,
+            "retried": 0,
+            "closedIdle": 13,
+            "notReused": 0
+          }
+        },
+        "entry": "DFW",
+        "ms": 411.0
+      }
+    },
+    {
+      "set_keep": {
+        "rep": 2,
+        "arm": "on",
+        "resp": {
+          "ok": true,
+          "on": true,
+          "touches": 25,
+          "lastMs": 0,
+          "pool": {
+            "opened": 26,
+            "reused": 46,
+            "retried": 0,
+            "closedIdle": 25,
+            "notReused": 0
+          }
+        },
+        "entry": "DFW",
+        "ms": 627.7
+      }
+    },
+    {
+      "set_keep": {
+        "rep": 3,
+        "arm": "off",
+        "resp": {
+          "ok": true,
+          "on": false,
+          "touches": 38,
+          "lastMs": 1,
+          "pool": {
+            "opened": 26,
+            "reused": 74,
+            "retried": 0,
+            "closedIdle": 25,
+            "notReused": 0
+          }
+        },
+        "entry": "DFW",
+        "ms": 277.0
+      }
+    },
+    {
+      "set_keep": {
+        "rep": 3,
+        "arm": "on",
+        "resp": {
+          "ok": true,
+          "on": true,
+          "touches": 38,
+          "lastMs": 1,
+          "pool": {
+            "opened": 38,
+            "reused": 77,
+            "retried": 0,
+            "closedIdle": 37,
+            "notReused": 0
+          }
+        },
+        "entry": "DFW",
+        "ms": 264.8
+      }
+    },
+    {
+      "after_idle_public_health": {
+        "status": 200,
+        "colo": "DFW",
+        "ms": 514.7,
+        "cache": "EXPIRED"
+      }
+    },
+    {
+      "warm_post_public": {
+        "status": 201,
+        "colo": "DFW",
+        "ms": 257.0,
+        "id": 13588
+      }
+    },
+    {
+      "traces_list_ctype": "text/html; charset=utf-8",
+      "traces_len": 130142
+    }
+  ]
+}

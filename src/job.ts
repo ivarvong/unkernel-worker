@@ -19,7 +19,7 @@ import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../u
 import { starve, vclock, yieldGate } from "../unkernel/js/core/wasi.ts";
 import { ioPulse, journalRows, rollbackJournal, storedGen, clearJournal, compactLog, guestPrelude, type DiskConfig } from "./store.ts";
 const guestPreludeOf = (c: Record<string, unknown>) => guestPrelude(c as unknown as DiskConfig);
-import { socketsBackend, type EgressPolicy } from "./net.ts";
+import { socketsBackend, type EgressPolicy, type LlmGatewayConfig } from "./net.ts";
 import { swapLine } from "./swap.ts";
 
 /** Snapshot rows: under the 2 MB SQLite row limit. */
@@ -80,6 +80,8 @@ export interface JobDeps {
 	runBusy(): boolean;
 	/** What the guest may reach (net.ts). */
 	egress(): EgressPolicy;
+	/** The LLM gateway, or null when it is off (net.ts). */
+	llm(): LlmGatewayConfig | null;
 	/** SQLite rows this instance has written so far (index.ts countRows). */
 	rowsWritten?(): number;
 	/** A job with `notify` ended: hand its status to the CI run (an outgoing call; it never holds an incoming event open on this VM). */
@@ -104,6 +106,9 @@ export interface JobSpec {
 	telemetry?: { period?: number; key?: string };
 }
 
+/** The phases of the one job this runner is driving (#active). */
+type JobPhase = "booting" | "running" | "finishing" | "snapshotting";
+interface ActiveJob { id: string; vm?: KernelInstance; started: number; idle0: number; phase: JobPhase }
 interface Hop { n: number; kind: string; phase: string; startedAt: number; version?: string }
 interface Job {
 	id: string; vm: string; cmds: string[]; memoryMiB: number; budgetMs: number; timeoutSec: number; maxHops: number; outMax?: number; swap?: number;
@@ -156,7 +161,7 @@ function b64(s: string): string {
 export class JobRunner {
 	#d: JobDeps;
 	/** The hop running in this instance (its kernel is the object's only one). */
-	#active: { id: string; vm?: KernelInstance; started: number; idle0: number; phase: string } | null = null;
+	#active: ActiveJob | null = null;
 	#log: string[] = [];
 
 	constructor(d: JobDeps) { this.#d = d; }
@@ -366,7 +371,7 @@ export class JobRunner {
 		const ctx = this.#d.ctx, sql = this.#sql;
 		const t0 = Date.now();
 		vclock.reset();
-		const a = (this.#active = { id: j.id, started: t0, idle0: vclock.idleNow(), phase: "booting" as string });
+		const a: ActiveJob = (this.#active = { id: j.id, started: t0, idle0: vclock.idleNow(), phase: "booting" });
 		const rows0 = this.#d.rowsWritten?.() ?? 0, rowsNow = () => (this.#d.rowsWritten?.() ?? 0) - rows0;
 		j.rowsWritten ??= 0;
 		this.#log = [];
@@ -416,7 +421,7 @@ export class JobRunner {
 			if (!j.checkpoints) {
 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "clear", disk: j.disk });
 				vm = await createKernelOn(this.#d.platform, {
-					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
+					jit: false, memoryMiB: j.memoryMiB, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm()),
 					disks: [data], onOutput: () => {}, log,
 					...(j.telemetry ? { telemetry: { period: j.telemetry.period, keepLog: true, maxSamples: 200000 } } : {}),
 				}) as KernelInstance;
@@ -430,7 +435,7 @@ export class JobRunner {
 				})());
 				const data = await this.#d.dataDisk(log, { journal: true, onMismatch: "refuse", disk: j.disk });
 				vm = await createKernelOn(this.#d.platform, {
-					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress()),
+					jit: false, restore: snap, distro: await this.#d.distro(), net: socketsBackend(log, this.#d.egress(), this.#d.llm()),
 					disks: [data], onOutput: () => {}, log,
 					...(j.telemetry ? { telemetry: { period: j.telemetry.period, keepLog: true, maxSamples: 200000 } } : {}),
 				}) as KernelInstance;

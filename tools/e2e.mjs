@@ -4,7 +4,7 @@
 // Env: E2E_BASE (http://127.0.0.1:<port>), E2E_RUN_TOKEN, E2E_VM_TOKEN (never printed), E2E_ONLY (comma list of
 // stage names), E2E_FULL=1 (the slow variants), E2E_LOG (a file: full replies for failing stages), E2E_HEADERS (a JSON
 // object of headers added to every request and the terminal WebSocket, e.g. an access proxy's token; never printed).
-import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 
 const BASE = process.env.E2E_BASE ?? "http://127.0.0.1:8871";
 const RUN = process.env.E2E_RUN_TOKEN ?? "", VMT = process.env.E2E_VM_TOKEN ?? "";
@@ -71,8 +71,9 @@ function term(vm, cmds, until, maxMs) {
 		ws.binaryType = "arraybuffer";
 		const dec = new TextDecoder();
 		let out = "", sent = 0, i = 0;
-		const clean = () => out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
-		const done = (err) => { clearInterval(iv); clearTimeout(to); try { ws.close(); } catch {} err ? reject(Object.assign(new Error(err), { ctx: clean().slice(-3000) })) : resolve(clean()); };
+		// oxlint-disable-next-line no-control-regex -- strips ANSI escape sequences (ESC is the point)
+		const clean = () => out.replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
+		const done = (err) => { clearInterval(iv); clearTimeout(to); try { ws.close(); } catch {} if (err) reject(Object.assign(new Error(err), { ctx: clean().slice(-3000) })); else resolve(clean()); };
 		ws.onmessage = (e) => { if (typeof e.data !== "string") out += dec.decode(e.data, { stream: true }); };
 		ws.onerror = () => done("websocket error");
 		ws.onclose = (e) => done(`websocket closed ${e.code} ${e.reason}`);
@@ -248,7 +249,7 @@ const stages = [
 	["base-image", async () => {
 		// The base image (src/base-image.ts): memory, then R2 (base/sha256/<hex>), then upstream; sha256 checked before use.
 		// Local only (E2E_HOOKS: opts.baseImage { upstream, dropMemory }; PUT /dev/r2/ writes the simulated bucket).
-		if (!/^http:\/\/127\.0\.0\.1:/.test(BASE)) return { skip: "local only (E2E_HOOKS, /dev/r2/)" };
+		if (!BASE.startsWith("http://127.0.0.1:")) return { skip: "local only (E2E_HOOKS, /dev/r2/)" };
 		const vm = `${tag}-img`, DEAD = "https://upstream.invalid/alpine.erofs";
 		const boot = (hooks) => run(vm, ["true"], { timeoutSec: 60, baseImage: hooks });
 		const ok = (j, src, what) => must(j.baseImage?.source === src && j.baseImage.verified === true && res(j, 0).code === 0, `${what}: want source ${src}, got ${JSON.stringify(j.baseImage)}`, brief(j));
@@ -324,6 +325,110 @@ if (FULL) stages.push(["swap/terminal", async () => {
 	return out.match(/^HOG_OK \d+MB.*/m)[0];
 }]);
 
+if (process.env.E2E_LLMGW === "1") stages.push(["llmgw", async () => {
+	// The LLM gateway (src/net.ts handleLlm; e2e.sh --llmgw starts tools/llmgw-mock.mjs, which 401s any other key).
+	// The key is a fresh random canary in the dev server's .dev.vars; the guest only ever gets "dummy". Checks the
+	// injection (the mock saw the canary on every request, never a guest credential), the refusals, the budget, and
+	// that the canary (raw, hex, base64) is in no /run/ reply (guest env, /proc, an upstream that echoes the
+	// request), nor the dev server log, nor the object's storage.
+	const vars = readFileSync(process.env.E2E_DEV_VARS, "utf8"), key = /^LLM_API_KEY=(.*)$/m.exec(vars)[1].trim();
+	const forms = (b) => { const s = Buffer.from(b); return [s, Buffer.from(s.toString("hex")), ...[0, 1, 2].map((k) => Buffer.from(Buffer.concat([Buffer.alloc(k), s]).toString("base64").slice(4, -4)))]; };
+	const hits = (buf) => forms(key).reduce((n, f) => { let i = -1, c = 0; while ((i = buf.indexOf(f, i + 1)) >= 0) c++; return n + c; }, 0);
+	const req = (head, body = "") => `printf '${head.replace(/\n/g, "\\r\\n")}\\r\\n\\r\\n${body}' | nc -w 10 192.0.2.81 80`;
+	const chat = (content, extra = "") => { const b = JSON.stringify({ model: "mock-1", stream: true, messages: [{ role: "user", content }] }); return req(`POST /v1/chat/completions HTTP/1.1\nHost: 192.0.2.81\ncontent-type: application/json\ncontent-length: ${b.length}${extra}\nconnection: close`, b); };
+	const status = (o) => (/^HTTP\/1\.1 (\d+)/.exec(o ?? "") ?? [])[1];
+	const cmds = [
+		chat("hi", "\nauthorization: Bearer GUEST-AUTH\nx-api-key: GUEST-XKEY\ncookie: c=GUEST-COOKIE\napi-key: GUEST-APIKEY"),
+		chat("ECHO_HEADERS"),
+		req("GET /v1/files HTTP/1.1\nHost: x"),
+		req("DELETE /v1/chat/completions HTTP/1.1\nHost: x"),
+		req("GET http://evil.example/v1/models HTTP/1.1\nHost: evil.example"),
+		req("GET /v1/models/../models HTTP/1.1\nHost: x"),
+		req("CONNECT example.com:443 HTTP/1.1\nHost: example.com:443"),
+		`head -c 9437184 /dev/zero > /tmp/big && { printf 'POST /v1/chat/completions HTTP/1.1\\r\\nHost: x\\r\\ncontent-length: 9437184\\r\\n\\r\\n'; cat /tmp/big; } | nc -w 20 192.0.2.81 80 | head -1; rm -f /tmp/big`,
+		"env; for p in /proc/[0-9]*; do cat $p/environ $p/cmdline 2>/dev/null; echo; done",
+		`for i in $(seq 1 ${Number(process.env.E2E_LLM_BUDGET ?? 12)}); do printf 'GET /v1/models HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | nc -w 10 192.0.2.81 80 | head -1; done | sort | uniq -c`,
+	];
+	const n0 = readFileSync(process.env.E2E_LLM_MOCK_LOG, "utf8").split("\n").filter(Boolean).length;
+	const j = await run(`${tag}-llm`, cmds, { timeoutSec: 300, swap: 0, outMax: 20000 });
+	const o = (i) => String(res(j, i).out ?? "");
+	const seen = readFileSync(process.env.E2E_LLM_MOCK_LOG, "utf8").split("\n").filter(Boolean).slice(n0).map((l) => JSON.parse(l));
+	must(status(o(0)) === "200" && (o(0).match(/"content":"/g) ?? []).length >= 10, `chat ${status(o(0))}: injection failed or no stream`, o(0).slice(0, 600));
+	must(seen.length > 0 && seen.every((r) => r.headers.authorization === `Bearer ${key}`) && !JSON.stringify(seen).includes("GUEST-"), "upstream did not get exactly the canary credential", seen.map((r) => ({ url: r.url, ok: r.ok, keys: Object.keys(r.headers) })));
+	must(status(o(1)) === "400" && /\*{20,}/.test(o(1)), `echo ${status(o(1))}: the echoed credential was not masked`, o(1).slice(0, 400).replaceAll(key, "<KEY>"));
+	const codes = [2, 3, 4, 5, 6].map((i) => status(o(i)));
+	must(codes.join() === "403,403,403,403,405", `refusals ${codes.join()} (want 403,403,403,403,405)`, codes);
+	must(o(7).startsWith("HTTP/1.1 413"), `oversize: ${o(7).slice(0, 80)}`);
+	const budget = o(9).replace(/\s+/g, " ").trim();
+	must(/429/.test(budget), `budget: no 429 (${budget})`);
+	const leaks = { replies: hits(Buffer.from(JSON.stringify(j))), devLog: process.env.E2E_DEV_LOG ? hits(readFileSync(process.env.E2E_DEV_LOG)) : 0, storage: 0 };
+	const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (e.isFile()) leaks.storage += hits(readFileSync(p)); } };
+	if (process.env.E2E_STATE_DIR && existsSync(process.env.E2E_STATE_DIR)) walk(process.env.E2E_STATE_DIR);
+	must(!leaks.replies && !leaks.devLog && !leaks.storage, `credential bytes found: ${JSON.stringify(leaks)}`, leaks);
+	return `injected on ${seen.length}/${seen.length} upstream requests, guest creds dropped, echo masked, refusals ${codes.join()}, 413, budget "${budget}", canary hits replies/log/storage 0/0/0`;
+}]);
+
+if (process.env.E2E_LLMGW_AI === "1") stages.push(["llmgw/ai", async () => {
+	// The LLM gateway's Workers AI mode (src/llm-ai.ts; e2e.sh --llmgw-ai): LLM_UPSTREAM=binding with the recorded fake
+	// binding (src/llm-fake.ts, E2E_HOOKS), so no network and no spend. Checks the translation (text stream, a tool call,
+	// the JSON shape, usage), the caps the Worker applies (max tokens, reasoning), the model allowlist (403), the route
+	// list (403), and the per-VM token ledger: 429 at the budget, still 429 after a reboot, counters in the /run/ reply.
+	const M = "@cf/thinkingmachines/inkling-2-small", TB = Number(process.env.E2E_LLM_TOKEN_BUDGET ?? 700);
+	const req = (head, body = "") => `printf '${head.replace(/\n/g, "\\r\\n")}\\r\\n\\r\\n%s' '${body}' | nc -w 10 192.0.2.81 80`;
+	const post = (o) => { const b = JSON.stringify(o); return req(`POST /v1/chat/completions HTTP/1.1\nHost: 192.0.2.81\ncontent-type: application/json\ncontent-length: ${b.length}\nconnection: close`, b); };
+	const msg = (content) => [{ role: "user", content }];
+	const tools = [{ type: "function", function: { name: "bash", description: "Run a shell command", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } } }];
+	const text = post({ model: M, stream: true, stream_options: { include_usage: true }, max_completion_tokens: 99999, reasoning_effort: "max", messages: msg("Say hello in five words") });
+	const cmds = [
+		text,
+		post({ model: M, stream: true, tools, tool_choice: "auto", messages: msg("List the files in / using the bash tool.") }),
+		post({ model: M, max_tokens: 64, messages: msg("Say hi") }),
+		post({ model: "gpt-4o", stream: true, messages: msg("hi") }),
+		post({ model: M, messages: msg("hi") }).replace("/v1/chat/completions", "/v1/messages"),
+		req("GET /v1/models HTTP/1.1\nHost: x"),
+		req("POST /v1/chat/completions HTTP/1.1\nHost: x\ncontent-length: 5", "nope!"),
+		// Whole replies (no `| head`, which hangs up early and overlaps the next request with the drain).
+		`for i in 1 2 3 4; do ${text} > /tmp/r; head -1 /tmp/r; done`,
+	];
+	const status = (o) => (/^HTTP\/1\.1 (\d+)/.exec(o ?? "") ?? [])[1];
+	const sse = (o) => o.split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
+	const vm = `${tag}-ai`;
+	const j = await run(vm, cmds, { timeoutSec: 300, swap: 0, outMax: 60000 });
+	const o = (i) => String(res(j, i).out ?? "");
+	// 0: text stream, extras dropped, usage once at the end, [DONE].
+	const c0 = sse(o(0)), content = c0.map((c) => c.choices[0]?.delta?.content ?? "").join(""), u0 = c0.at(-1)?.usage;
+	must(status(o(0)) === "200" && /content-type: text\/event-stream/.test(o(0)) && content === "Hello to you, dear friend", `text stream ${status(o(0))}: "${content}"`, o(0).slice(0, 800));
+	must(!/"p":|neurons|"reasoning":|"response":/.test(o(0)) && o(0).trim().endsWith("data: [DONE]"), "text stream: binding extras not dropped or no [DONE]", o(0).slice(-600));
+	must(u0?.prompt_tokens === 27 && u0?.completion_tokens === 148 && c0.filter((c) => c.usage).length === 1, `text usage ${JSON.stringify(u0)}`);
+	must(c0.some((c) => c.choices[0]?.delta?.reasoning_content) && c0.some((c) => c.choices[0]?.finish_reason === "stop"), "text stream: no reasoning_content or finish stop");
+	// 1: tool call.
+	const c1 = sse(o(1)), tc = c1.flatMap((c) => c.choices[0]?.delta?.tool_calls ?? []);
+	const args = tc.map((t) => t.function?.arguments ?? "").join(""), u1 = c1.at(-1)?.usage;
+	must(tc[0]?.id === "chatcmpl-tool-986ed9dbad418164" && tc[0]?.function?.name === "bash" && args === '{"command":"ls -la /"}' && c1.some((c) => c.choices[0]?.finish_reason === "tool_calls"), `tool call: ${JSON.stringify(tc).slice(0, 300)}`, o(1).slice(0, 800));
+	must(u1?.prompt_tokens === 105 && u1?.completion_tokens === 66, `tool usage ${JSON.stringify(u1)}`);
+	// 2: JSON.
+	const b2 = JSON.parse(o(2).slice(o(2).indexOf("\r\n\r\n") + 4));
+	must(status(o(2)) === "200" && b2.object === "chat.completion" && b2.choices[0].message.content === "Hi! I'm In" && b2.usage.prompt_tokens === 17 && b2.usage.completion_tokens === 64 && !("neurons" in b2.usage), `json: ${o(2).slice(0, 400)}`);
+	// 3-6: refusals and the model list.
+	const codes = [3, 4, 6].map((i) => status(o(i)));
+	must(codes.join() === "403,403,400", `refusals ${codes.join()} (want 403 other model, 403 /v1/messages, 400 bad JSON)`, [o(3), o(4), o(6)].map((x) => x.slice(0, 200)));
+	must(status(o(5)) === "200" && o(5).includes(`"id":"${M}"`), `models: ${o(5).slice(0, 300)}`);
+	// The caps: the first request asked for 99999 tokens at "max"; the Worker sent 1024 at "low".
+	const firstAi = (j.logs ?? []).find((l) => l.startsWith("[llm] ai ")) ?? "";
+	must(firstAi.startsWith("[llm] ai stream max=1024 effort=low "), `caps: first request logged "${firstAi.slice(0, 80)}" (want max=1024 effort=low)`, j.logs);
+	// 7: the token ledger (TB tokens): 427 spent above, 175 per text request, so 200 200 429 429.
+	const seq = o(7).match(/HTTP\/1\.1 \d+/g)?.map((x) => x.slice(9)).join() ?? "";
+	const want = [];
+	for (let used = 427, i = 0; i < 4; i++) { want.push(used < TB ? "200" : "429"); if (used < TB) used += 175; }
+	must(seq === want.join(), `token budget ${TB}: ${seq} (want ${want.join()})`, { out: o(7), logs: (j.logs ?? []).filter((l) => l.includes("[llm]")), llm: j.llm });
+	const spent = 427 + 175 * want.filter((x) => x === "200").length;
+	must(j.llm?.mode === "binding" && j.llm.vm.input + j.llm.vm.output === spent && j.llm.boot.inputTokens + j.llm.boot.outputTokens === spent, `reply counters: ${JSON.stringify(j.llm)}`);
+	// A reboot (a new /run/ on the same VM) keeps the ledger: still 429.
+	const j2 = await run(vm, [`${text} > /tmp/r; head -1 /tmp/r`], { timeoutSec: 120, swap: 0 });
+	must(/429/.test(String(res(j2, 0).out ?? "")) && j2.llm.vm.input + j2.llm.vm.output === spent && j2.llm.boot.requests === 0, `after reboot: ${String(res(j2, 0).out).slice(0, 80)} ${JSON.stringify(j2.llm)}`);
+	return `text "${content}" 27/148, tool bash ${args} 105/66, json 17/64, refusals ${codes.join()}, caps 1024/low, ledger ${seq} then 429 after reboot, vm ${spent} tokens $${j.llm.vm.costUsd}`;
+}]);
+
 if (process.env.E2E_KPROF === "1") stages.push(["prof", async () => {
 	// kprof (KPROF_PERIOD set): the web kernel samples; /vm/<id>/prof.* and their auth (as kprof's smoke-on.sh).
 	const vm = `${tag}-kp`, u = `${BASE}/vm/${vm}`;
@@ -382,6 +487,53 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	// One connection each for repack and pack-objects, one per delta thread; at most 3 open at once, none refused.
 	must(th.nf && th.nf.conns === 4 && th.nf.refused === 0 && th.nf.window > 0 && th.nf.errors === 0, `host counters at pack.threads=2: ${JSON.stringify(th.nf)}`, ctx);
 	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms; threads=2 pack ${th.sha.slice(0, 12)} fsck 0, ${res(j, 4).ms} ms (conns ${th.nf.conns}, window ${th.nf.window})`;
+}]);
+
+if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
+	// Warm images (src/warm.ts; e2e.sh --warm): a web kernel with a long-lived guest process holding a secret only in
+	// its memory is made into an image; two NEW vms start from it. Checks: the process and its secret arrived in both
+	// (restore, not boot), the clones' /dev/urandom, uuid and machine-id differ (the kernel's vmfork reseed on restore
+	// plus the host's hygiene step), the guest clock is the host's, and an image made with another kernel sha is refused.
+	const ex = async (vm, cmd) => {
+		const r = await fetch(`${BASE}/vm/${vm}/web/exec`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ cmd, timeoutMs: 60000 }) });
+		const t = await r.text();
+		must(r.ok, `web/exec ${r.status}: ${t.slice(0, 200)}`);
+		const lines = t.split("\n");
+		return { start: JSON.parse(lines[0]), out: lines.slice(1).filter((l) => !l.startsWith('{"event"')).join("\n"), end: JSON.parse(lines.filter((l) => l.startsWith('{"event"')).at(-1)) };
+	};
+	const warm = async (img, body, clone = false) => {
+		const r = await fetch(`${BASE}/warm/${img}${clone ? "/clone" : ""}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+		return { status: r.status, j: await r.json() };
+	};
+	const src = `${tag}-ws`, img = `${tag}-img`, bad = `${tag}-bad`;
+	const holder = `rm -f ~/q; mkfifo ~/q; setsid sh -c 'S=$(head -c8 /dev/urandom | od -An -tx1 | tr -d " \\n"); N=0; while :; do while read -r l; do N=$((N+1)); echo "secret=$S count=$N" > /home/user/a; done < /home/user/q; done' </dev/null >/dev/null 2>&1 & sleep 0.5; echo ping > ~/q; sleep 0.3; cat ~/a`;
+	const probe = `echo ping > ~/q; sleep 0.3; cat ~/a; echo urandom=$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \\n'); echo uuid=$(cat /proc/sys/kernel/random/uuid); echo machine_id=$(cat /etc/machine-id); echo date=$(date +%s)`;
+	const h = await ex(src, holder);
+	const secret = /secret=([0-9a-f]{16}) count=1/.exec(h.out)?.[1];
+	must(secret, "holder did not start", h);
+	const c = await warm(img, { vm: src });
+	must(c.status === 200 && c.j.ok && c.j.parts > 0, `create ${c.status}`, c.j);
+	const kv = (out) => Object.fromEntries(out.split(/\s+/).filter((x) => x.includes("=")).map((x) => x.split("=")));
+	const clones = [];
+	for (const v of ["a", "b"]) {
+		const vm = `${tag}-w${v}`;
+		const k = await warm(img, { vm }, true);
+		must(k.status === 200 && k.j.ok, `clone ${vm} ${k.status}`, k.j);
+		const p = await ex(vm, probe);
+		must(p.start.boot?.path === "snapshot", `clone ${vm} booted (${p.start.boot?.path}), want a restore`, p.start);
+		clones.push({ ...kv(p.out), restoreMs: p.start.boot?.restoreMs, hostNow: Math.floor(p.end.at / 1000) });
+	}
+	const [a, b] = clones, ctx = { secret, create: c.j, clones };
+	must(a.secret === secret && b.secret === secret && a.count === "2" && b.count === "2", "the in-memory state did not arrive in both clones", ctx);
+	must(a.urandom && a.urandom !== b.urandom, "/dev/urandom is the same in both clones", ctx);
+	must(a.uuid !== b.uuid, "uuid is the same in both clones", ctx);
+	must(/^[0-9a-f]{32}$/.test(a.machine_id) && a.machine_id !== b.machine_id, "machine-id is the same in both clones", ctx);
+	must(clones.every((x) => Math.abs(Number(x.date) - x.hostNow) <= 2), "the guest clock is not the host's", ctx);
+	const t = await warm(bad, { vm: `${tag}-wa`, tamperKernelSha: true }); // from clone a (its web kernel is up)
+	must(t.status === 200 && t.j.ok, `tampered create ${t.status}`, t.j);
+	const r = await warm(bad, { vm: `${tag}-wr` }, true);
+	must(r.status === 409 && r.j.refused === true && /kernel/.test(r.j.failed), `a mismatched kernel sha was not refused: ${r.status}`, r.j);
+	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
 }]);
 
 let failed = 0;
