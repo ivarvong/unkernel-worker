@@ -743,6 +743,8 @@ export class SqlStore implements OverlayStore {
 	#pfQueue: number[] = [];
 	#pfActive = 0;
 	pfPar = 16;
+	/** Readahead chunks while a profiled phase runs (prefetch.ts PfOpts.ra); -1: the source's own. */
+	raOverride = -1;
 	/** Chunks prefetch put in rows, and every golden chunk the guest read this session (waste = first minus second). */
 	#pfDone = new Set<number>();
 	#touched = new Set<number>();
@@ -979,7 +981,7 @@ export class SqlStore implements OverlayStore {
 	 */
 	/** Readahead (sources with readahead > 0): the golden chunks after the last one fetched, into the isolate's cache, not awaited. */
 	#readahead(lazy: LazyGolden, fetched: number[]): void {
-		const n = this.#src?.readahead ?? 0;
+		const n = this.raOverride >= 0 ? this.raOverride : this.#src?.readahead ?? 0;
 		if (!n || !fetched.length) return;
 		const want: number[] = [];
 		for (let c = Math.max(...fetched) + 1, k = 0; k < n * 4 && want.length < n; c++, k++) {

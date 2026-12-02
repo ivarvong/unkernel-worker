@@ -64,7 +64,8 @@ function dirtyMaxBytes(env: unknown): number | null {
 }
 /** /warm/<name>/clone options: a trace, an artificial part delay (E2E_HOOKS), and two measurement switches (default on): copy the image's hot list at clone time, keep fetched golden chunks in the vm's rows. */
 /** One prefetch phase in progress (prefetch.ts): its profile (if any), and what this phase does with it. */
-type PfPhase = { key: PhaseKey; image: string; prof: Profile | null; mode: "pack" | "profile" | "online" | "off"; t0: number; lookupMs: number; kib: number };
+type PfPhase = { key: PhaseKey; image: string; prof: Profile | null; mode: "pack" | "profile" | "online" | "off"; t0: number; lookupMs: number; kib: number; early: boolean };
+type PfExec = { restore: Record<string, unknown> | null; phase: PfPhase | null; rs0: typeof rangeStats };
 type WarmCloneOpts = { trace: boolean; partDelayMs: number; fill: boolean; readThrough: boolean;
 	/** Read the disk golden's range image (range.ts, 64 KiB chunks through ImageRange) instead of its 1 MiB chunk objects; null: chunk objects. */
 	range: RangeOpts | null;
@@ -345,6 +346,21 @@ export class VM extends DurableObject {
 	#pf: PfOpts = PF_DEFAULTS;
 	#pfRestore: Promise<PfPhase | null> | null = null;
 
+	/** The command the exec that is booting this kernel will run (PfOpts.early: its profile is prefetched during the restore). */
+	#pfNext: PhaseKey | null = null;
+	/** Profiles whose prefetch already started early (key -> the profile loaded, or null: none exists). */
+	#pfEarly = new Map<PhaseKey, Promise<Profile | null>>();
+
+	/** Load profile `key` of the lazy data disk's image and start prefetching it (pack, then the chunks not in it). */
+	async #pfStart(key: PhaseKey): Promise<Profile | null> {
+		const store = this.#diskStore, lazy = store?.lazy, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN, o = this.#pf;
+		if (!store || !lazy || !bucket || !o.profile) return null;
+		const prof = await bucket.get(profileKey(await imageId(lazy.version), key)).then((r) => r ? r.json<Profile>() : null).catch(() => null);
+		if (prof && o.pack && prof.pack) void store.prefetchPack(prof.pack).then(() => store.prefetchChunks(profileOrder(prof)));
+		else if (prof) store.prefetchChunks(profileOrder(prof));
+		return prof;
+	}
+
 	/** Begin a prefetch phase on the lazy data disk: start recording, prefetch its profile (or arm the online predictor). */
 	async #pfBegin(key: PhaseKey): Promise<PfPhase | null> {
 		const store = this.#diskStore, lazy = store?.lazy, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN, o = this.#pf;
@@ -352,12 +368,37 @@ export class VM extends DurableObject {
 		const t0 = Date.now(), image = await imageId(lazy.version);
 		if (o.record) store.startRecording();
 		store.pfPar = o.par;
-		const prof = await bucket.get(profileKey(image, key)).then((r) => r ? r.json<Profile>() : null).catch(() => null);
+		const early = this.#pfEarly.get(key);
+		this.#pfEarly.delete(key);
+		const prof = await (early ?? this.#pfStart(key));
 		const mode = o.profile && prof ? (o.pack && prof.pack ? "pack" : "profile") : o.online ? "online" : "off";
-		if (prof && mode === "pack") void store.prefetchPack(prof.pack!).then(() => store.prefetchChunks(profileOrder(prof)));
-		if (prof && mode === "profile") store.prefetchChunks(profileOrder(prof));
+		store.raOverride = prof && mode !== "online" ? o.ra : -1;
 		store.successors = mode === "online" ? successors(await loadProfiles(bucket, image).catch(() => [])) : null;
-		return { key, image, prof, mode, t0, lookupMs: Date.now() - t0, kib: lazy.kib };
+		return { key, image, prof, mode, t0, lookupMs: Date.now() - t0, kib: lazy.kib, early: early !== undefined };
+	}
+
+	/** vm.page-cluster to set before the next exec's command (web exec {pageCluster}); null: leave it. */
+	#pageCluster: number | null = null;
+	async #tuneGuest(vm: KernelInstance): Promise<void> {
+		const pc = this.#pageCluster;
+		if (pc === null) return;
+		this.#pageCluster = null;
+		await vm.exec("/bin/sh", ["-c", `if command -v sudo >/dev/null; then exec sudo sh -c "$0"; else exec sh -c "$0"; fi`, `echo ${pc} > /proc/sys/vm/page-cluster`]).catch(() => null);
+	}
+
+	/** Around one web exec (both exec paths): end the restore phase (if this exec booted), begin the command's. */
+	async #pfExecBegin(cmd: string): Promise<PfExec> {
+		const restore = this.#pfRestore ? await this.#pfEnd(await this.#pfRestore) : null;
+		this.#pfRestore = null;
+		this.#pfNext = null;
+		const phase = await this.#pfBegin(await cmdKey(cmd)).catch(() => null);
+		return { restore, phase, rs0: { ...rangeStats } };
+	}
+	/** The exec's prefetch summary: both phases, store counters, ImageRange fetches and bytes, rows written. */
+	async #pfExecEnd(x: PfExec, r0: number): Promise<Record<string, unknown>> {
+		const cmdPf = await this.#pfEnd(x.phase), st = this.#diskStore;
+		if (st) st.raOverride = -1;
+		return { restore: x.restore, cmd: cmdPf, counters: st ? { ...st.pf } : null, waste: st ? (({ touched: _t, ...w }) => w)(st.pfWaste()) : null, store: st ? { r2Chunks: st.stats.r2Chunks, gchkRows: st.stats.gchkRows, gchkReads: st.stats.gchkReads, goldenReads: st.stats.goldenReads, raChunks: st.stats.raChunks, syncMs: st.stats.syncMs } : null, range: { fetches: rangeStats.fetches - x.rs0.fetches, bytes: rangeStats.bytes - x.rs0.bytes, ms: rangeStats.ms - x.rs0.ms }, rowsWritten: this.#acct.rows - r0, opts: this.#pf };
 	}
 
 	/** End a phase: its touches merged into the profile (R2 put, not awaited by the guest), and what the prediction got right. */
@@ -366,7 +407,7 @@ export class VM extends DurableObject {
 		if (!p || !store || !bucket) return null;
 		const run = store.takeRecording(), inProf = new Set(p.prof ? profileOrder(p.prof) : []);
 		const count = (h: string) => run.filter((t) => t.how === h).length;
-		const sum = { key: p.key, mode: p.mode, lookupMs: p.lookupMs, ms: Date.now() - p.t0, touches: run.length, local: count("local"), wait: count("wait"), fetch: count("fetch"), profRuns: p.prof?.runs ?? 0, profChunks: inProf.size, inProfile: run.filter((t) => inProf.has(t.c)).length, chunks: run.map((t) => t.c) };
+		const sum = { key: p.key, mode: p.mode, early: p.early, lookupMs: p.lookupMs, ms: Date.now() - p.t0, touches: run.length, local: count("local"), wait: count("wait"), fetch: count("fetch"), profRuns: p.prof?.runs ?? 0, profChunks: inProf.size, inProfile: run.filter((t) => inProf.has(t.c)).length, chunks: run.map((t) => t.c) };
 		if (this.#pf.record && run.length) {
 			const put = bucket.get(profileKey(p.image, p.key)).then((r) => r ? r.json<Profile>() : null).then((old) => bucket.put(profileKey(p.image, p.key), JSON.stringify(mergeProfile(old, p.image, p.key, p.kib, run)), { httpMetadata: { contentType: "application/json" } })).catch((e) => console.log(`[pf] profile put failed: ${String(e).slice(0, 200)}`));
 			this.ctx.waitUntil(put);
@@ -1352,7 +1393,11 @@ export class VM extends DurableObject {
 		if (data.store instanceof SqlStore) data.store.onSave = (r) => { const t = this.#trace; if (t) t.t.point("disk.save", t.parent, r); };
 		mark("dataDiskMs");
 		// A restore (RAM snapshot present): its golden reads are the "restore" prefetch phase (ended by the exec that asked).
-		if (this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'redissnap'").toArray().length && this.ctx.storage.sql.exec("SELECT 1 FROM redissnap LIMIT 1").toArray().length) this.#pfRestore = this.#pfBegin("restore").catch(() => null);
+		if (this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'redissnap'").toArray().length && this.ctx.storage.sql.exec("SELECT 1 FROM redissnap LIMIT 1").toArray().length) {
+			this.#pfRestore = this.#pfBegin("restore").catch(() => null);
+			const next = this.#pfNext;
+			if (next && this.#pf.early) this.#pfEarly.set(next, this.#pfStart(next).catch(() => null));
+		}
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
 		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), this.#webMib(), { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
@@ -1741,13 +1786,16 @@ export class VM extends DurableObject {
 		this.#pf = pfOpts(bx.pf);
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
+		if (!this.#web) this.#pfNext = await cmdKey(cmd);
+		// Swap readahead experiment: {pageCluster: 0..6} sets the guest's vm.page-cluster (as root) before the command.
+		const pc = Number((body as { pageCluster?: unknown }).pageCluster);
+		this.#pageCluster = Number.isInteger(pc) && pc >= 0 && pc <= 6 ? pc : null;
 		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
-		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows, rs0 = { ...rangeStats };
+		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows;
 		const vm = await this.#ensureWeb();
 		const readyMs = Date.now() - t0;
-		const restorePf = this.#pfRestore ? await this.#pfEnd(await this.#pfRestore) : null;
-		this.#pfRestore = null;
-		const phase = await this.#pfBegin(await cmdKey(cmd)).catch(() => null);
+		await this.#tuneGuest(vm);
+		const pfx = await this.#pfExecBegin(cmd);
 		this.#webInflight++;
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -1762,8 +1810,7 @@ export class VM extends DurableObject {
 				for (;;) { const c = await r.read(); if (c.done) break; await w.write(c.value); }
 				clearTimeout(timer);
 				const end = await p.ended;
-				const cmdPf = await this.#pfEnd(phase), st = this.#diskStore;
-				const pf = { restore: restorePf, cmd: cmdPf, counters: st ? { ...st.pf } : null, waste: st ? (({ touched: _t, ...w }) => w)(st.pfWaste()) : null, store: st ? { r2Chunks: st.stats.r2Chunks, gchkRows: st.stats.gchkRows, gchkReads: st.stats.gchkReads, goldenReads: st.stats.goldenReads, raChunks: st.stats.raChunks, syncMs: st.stats.syncMs } : null, range: { fetches: rangeStats.fetches - rs0.fetches, bytes: rangeStats.bytes - rs0.bytes }, rowsWritten: this.#acct.rows - r0, opts: this.#pf };
+				const pf = await this.#pfExecEnd(pfx, r0);
 				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read(), pf }) + "\n"));
 			} catch (e) {
 				try { await w.write(enc.encode("\n" + JSON.stringify({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) }) + "\n")); } catch { /* the caller went away */ }
@@ -1799,12 +1846,14 @@ export class VM extends DurableObject {
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
 			try {
-				const was = !!this.#web;
+				const was = !!this.#web, r0 = this.#acct.rows;
 				const wait = t.begin("vm.gate", root, { wasRunning: was });
 				this.#trace = { t, parent: wait }; // a boot nests under the wait for the web kernel
 				vm = await this.#ensureWeb();
 				t.end(wait, { path: String(was ? "running" : this.#webBootInfo.path) }, "worker-cpu");
 				this.#webInflight++;
+				await this.#tuneGuest(vm);
+				const pfx = await this.#pfExecBegin(cmd);
 				t.point("counters.start", root, this.#counters(vm), "worker-cpu");
 				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() });
 				const ex = t.begin("guest.exec", root, {}, "worker-cpu");
@@ -1824,8 +1873,9 @@ export class VM extends DurableObject {
 				const end = await p.ended;
 				t.end(ex, { exit: JSON.stringify(end).slice(0, 80) }, "worker-cpu");
 				t.point("counters.end", root, this.#counters(vm), "worker-cpu");
+				const pf = await this.#pfExecEnd(pfx, r0);
 				t.end(root, {}, "worker-cpu");
-				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read() });
+				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read(), pf });
 			} catch (e) {
 				t.end(root, { error: String((e as Error)?.message ?? e).slice(0, 200) }, "worker-cpu");
 				line({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) });

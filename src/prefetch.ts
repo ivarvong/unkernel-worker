@@ -27,16 +27,18 @@ export interface Pack { root: string; log2: number; chunks: number[]; bytes: num
 export interface Profile { format: 1; image: string; key: PhaseKey; kib: number; runs: number; chunks: ProfileChunk[]; pack: Pack | null; at: string }
 
 /** Prefetch switches for one exec (web exec body `pf`); defaults: everything on (automatic). */
-export interface PfOpts { record: boolean; profile: boolean; online: boolean; pack: boolean; par: number }
-export const PF_DEFAULTS: PfOpts = { record: true, profile: true, online: true, pack: true, par: 16 };
-export const PF_OFF: PfOpts = { record: true, profile: false, online: false, pack: false, par: 16 };
+/** ra: the sequential readahead (chunks) while a phase has a profile; -1: the source's own (RangeOpts.readahead).
+ * early: on a restore, start the command's profile prefetch with the restore's, before the guest runs the command. */
+export interface PfOpts { record: boolean; profile: boolean; online: boolean; pack: boolean; par: number; ra: number; early: boolean }
+export const PF_DEFAULTS: PfOpts = { record: true, profile: true, online: true, pack: true, par: 16, ra: -1, early: false };
+export const PF_OFF: PfOpts = { record: true, profile: false, online: false, pack: false, par: 16, ra: -1, early: false };
 
 export function pfOpts(v: unknown): PfOpts {
 	if (v === "off") return PF_OFF;
 	if (typeof v !== "object" || v === null) return PF_DEFAULTS;
 	const o = v as Record<string, unknown>, b = (k: keyof PfOpts) => typeof o[k] === "boolean" ? o[k] as boolean : PF_DEFAULTS[k] as boolean;
-	const par = Number(o.par);
-	return { record: b("record"), profile: b("profile"), online: b("online"), pack: b("pack"), par: [1, 2, 4, 8, 16, 32, 64].includes(par) ? par : PF_DEFAULTS.par };
+	const par = Number(o.par), ra = Number(o.ra);
+	return { record: b("record"), profile: b("profile"), online: b("online"), pack: b("pack"), par: [1, 2, 4, 8, 16, 32, 64].includes(par) ? par : PF_DEFAULTS.par, ra: Number.isInteger(ra) && ra >= 0 && ra <= 64 ? ra : -1, early: b("early") };
 }
 
 async function hex(s: string): Promise<string> {
