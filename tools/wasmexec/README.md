@@ -50,3 +50,13 @@ an executable) are compiled with `-include kwcompat.h -isystem include` and link
 Not done: sockets, signals, `mmap` of files, `poll`, locks, checkpointing a running program, and anything that
 forks. A program that needs those stays an interpreted aarch64 binary.
 
+## Wasm-native processes (NATIVE_EXEC=1, a kernel with kwnative.c)
+
+With the var set, tools bundled into the Worker (`tools/native-bundle.mjs OUT` copies them to `src/native/`, then
+restart) and a kernel built from unkernel with the patch "wasm: run wasm-native processes", an exec of `kwrun`
+does not interpret it: `src/native-wasi.ts` runs in its place as that task, in the kernel's isolate, and answers
+the shim's requests with the task's own Linux syscalls. No vsock, no proxy process, no second isolate; nothing is
+shipped per exec. A program the Worker is not bundled with is exec'd through `kwrun-proxy` (the same kwrun under
+another build-id) and takes the path above. Only `/run` kernels get it. Measurements and limits:
+hillclimb/README.md, Hillclimb #3.
+

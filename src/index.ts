@@ -30,6 +30,7 @@ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isola
 import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
+import { nativeExec } from "./native-tools.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -718,6 +719,8 @@ export class VM extends DurableObject {
 			const vm = await createKernelOn(platform, {
 				jit: false, memoryMiB, distro: disk, net,
 				disks: [data],
+				// Wasm-native processes (native-wasi.ts): off unless NATIVE_EXEC=1, tools are bundled and the kernel has kwnative.c.
+				...nativeExec(this.env),
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
 				...(tel ? { telemetry: { period: tel.period ?? 100000, ...(tel.otel && kotelOn(this.env) ? { otel: kotelOptions(this.env, `run-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: traceLog.add }) } : {}) } } : {}),

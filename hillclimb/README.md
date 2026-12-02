@@ -6,6 +6,56 @@ The brief asked for port 8790. That port was already bound by `sand-host` (uid 9
 
 Branch `hillclimb`, off `unkernel-worker` `@ bd6faac`. Persist and wrangler registry are private to this worktree.
 
+## Hillclimb #3: wasm programs as kernel tasks, in the kernel's isolate (2 Dec 2026)
+
+Local miniflare only, same box and session as #2 below (evening of 2 Dec 2026 UTC). **Not** production. This needs a kernel that is **not the pin**: unkernel `1a77d57` (the pin's tree plus the patch "wasm: run wasm-native processes"), built here with `KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel` and bundled with the pin's own initramfs, command line and data disk template (the `base` step could not download erofs-utils through this box's proxy). On the pinned kernel everything below is inert and #2's path runs; that was checked after the change.
+
+#2 ended with a round trip at about 0.2 ms, a third of it crossing isolates, and an exec that ships its module. This pass removes all three for programs the Worker is bundled with: an exec of `kwrun` (known by its build-id) never interprets kwrun. `src/native-wasi.ts` runs in its place, as that task, in the kernel's isolate: it reads argv from /proc/self, finds the bundled module by the sha256 of the guest's file, and runs it under the same WASI shim (`src/wasi-shim.ts`, now one function used in both places). The shim's requests are answered by Linux syscalls of the task itself. A module the Worker does not hold falls back: the launcher execs `kwrun-proxy`, which takes #2's path.
+
+### Result
+
+| workload | interpreted | wasm via proxy (#2) | **wasm, native task** | native | native task / native | compute / in requests |
+|---|---|---|---|---|---|---|
+| `hello.c` compile + link + run (tcc) | 1.42 s | 41 ms | **32 ms** | 37 ms (tcc 8 ms) | **0.9x** | 5 / 6 ms |
+| 12-file C compile + link + run (tcc) | 11.9 s | 64 ms | **46 ms** | 213 ms (tcc 9 ms) | **0.2x** | 7 / 12 ms |
+| 4 MiB tree: tar+gzip, untar, sha256 of every file | 5.75 s | 954 ms | **595 ms** | 213 ms | **2.8x** | 211 / 92 ms |
+| same, without the sha256 pass | 5.57 s | 706 ms | **380 ms** | 218 ms | **1.7x** | 235 / 102 ms |
+| same, page cache warm | 5.51 s | - | **306 ms** | 218 ms | **1.4x** | 222 / 39 ms |
+| gawk + sed + gawk on a 2 MB log | 10.4 s | 253 ms | **205 ms** | 98 ms | **2.1x** | 137 / 127 ms |
+| jq identity 1 KB > /dev/null | 80 ms | 26 ms | **20 ms** | 6 ms | **3.2x** | 5 / 1 ms |
+| jq filter 1 KB | 84 ms | 24 ms | **19 ms** | 6 ms | **3.2x** | 5 / 1 ms |
+| jq identity 100 KB > /dev/null | 597 ms | 32 ms | **31 ms** | 14 ms | **2.3x** | 12 / 3 ms |
+| jq filter 100 KB | 493 ms | 31 ms | **30 ms** | 10 ms | **3x** | 11 / 2 ms |
+| jq identity 1 MB \| sha256sum | 4.83 s | 209 ms | **202 ms** | 80 ms | **2.5x** | 71 / 104 ms |
+| jq identity 1 MB > /dev/null | 4.71 s | 114 ms | **112 ms** | 67 ms | **1.7x** | 80 / 15 ms |
+| jq filter 1 MB | 4.11 s | 97 ms | **107 ms** | 66 ms | **1.6x** | 82 / 7 ms |
+
+- **A request costs 12-25 us instead of 190-210** (tar extract: 1,136 requests, 14-18 ms in all; a request is two to five syscalls, so about 5 us per syscall). Not the under-1 us the layer probe suggested: each syscall is two promise hand-offs, two stack switches and two `performance.now()` for the counters. Unoptimized.
+- **An exec costs about 2 ms** (40 x `jq --version` 78-82 ms, 40 x `tcc -v` 67-75 ms, against 11 ms for the empty loop), where #2 measured 6.2 and 4.3 ms: nothing is shipped. A static aarch64 no-op is 0.4 ms on this kernel. A module that is not bundled costs 4.3 ms (launcher, exec of the proxy, #2's path).
+- **tar is 1.7x cold and 1.4x warm.** Every `/run` boots with an empty page cache, so the first read of the tree is real disk I/O (first `tar czf` in a boot: 82 ms in requests, second: 23 ms). Warm, in one boot: `tar czf` 200 ms + `tar xzf` 41 ms = 241 ms against 218 ms native. The rest of the warm row (306 ms) is the interpreted `rm -rf`, `mkdir` and shell around the two tars.
+- **The jq rows did not move** (they made 17-29 requests to begin with): 1.6-1.7x at 1 MB, 80 ms of compute against 67 ms for the whole native command, plus the exec and the harness's 5 ms per command. Their compute reads 7-17 ms higher here than in the Loader isolate in #2 (80-82 against 65-73 ms); two runs, not chased.
+- Rows with a pipe into an interpreted stage (`| sha256sum`, gawk's `wc`) wait on that stage; their "in requests" time is mostly that wait.
+- Output is byte-identical to the interpreted arm and to native on every row, as in #2. JSON: [`out/native-suite.json`](out/native-suite.json), [`out/native-suite-warm.json`](out/native-suite-warm.json).
+
+### What it is not yet
+
+- **A curated set.** Five modules, statically imported by `src/native-tools.ts`. The general form is the kernel in an isolate that is loaded with its image's modules; not built.
+- **No preemption.** A native task runs until its next syscall: gzip's 200 ms holds the kernel and the Worker's isolate that long. It needs a poll at loop headers.
+- **No fork, threads or vfork** from a native task (the kernel patch refuses or restarts), **not part of a snapshot**, so only `/run` passes `native`; jobs and web kernels do not.
+- **Still WASI.** The shim and kwcompat stand between the program and the syscalls it could now make directly. A Linux-ABI libc would make the module's import the syscall itself.
+- **Memory.** A program's memory is outside guest RAM and inside the isolate's limit; not accounted (`NativeOptions.reserve` exists, unused).
+- **Production**: not run. The pin is unchanged, so nothing deployed can take this path.
+
+### Repro
+
+```
+# unkernel at 1a77d57: clang 22, zig 0.16, node 24 (./setup.sh --check), then
+KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel && kernel/build.sh datadisk && kernel/build.sh base   # bundle -> src/unkernel.wasm
+tools/wasmexec/tools/build.sh /tmp/wasm-out && node tools/wasmexec/tools/native-bundle.mjs /tmp/wasm-out
+# .dev.vars: WASM_EXEC=1 and NATIVE_EXEC=1; restart cf dev; hillclimb/scripts/setup-wasm.sh /tmp/wasm-out hc1
+OUT_NAME=native-suite.json REPEATS=5 node hillclimb/scripts/bench-wasm.mjs
+```
+
 ## Hillclimb #2: the tools as host-compiled wasm (2 Dec 2026)
 
 Local miniflare only, on a different box from the passes below (4 vCPU cloud container, Linux 6.18, Node 24.22.3, `cf dev` on **127.0.0.1:8792**, afternoon of 2 Dec 2026 UTC). **Not** production. Kernel pin unchanged (`worker-kernel-0ae94b94`, JIT=0); nothing in the kernel or the interpreter changed. The interpreted baseline was measured again here, in the same session, so every ratio is same-box.

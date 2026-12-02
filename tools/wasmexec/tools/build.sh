@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # build.sh [OUT]: jq, GNU sed, gawk, bsdtar (libarchive + zlib) and tcc (aarch64 musl target) as wasm32-wasip1
 # programs for kwrun, plus kwrun itself and tcc's aarch64 runtime library, in OUT (default ./out):
-#   OUT/kwrun  OUT/bin/{jq,sed,gawk,tar,tcc}  OUT/lib/tcc/{libtcc1.a,include/}
+#   OUT/kwrun  OUT/kwrun-proxy  OUT/bin/{jq,sed,gawk,tar,tcc}  OUT/lib/tcc/{libtcc1.a,include/}
 # Needs wasi-sdk 29 (WASI_SDK, default /opt/wasi-sdk), zig 0.16 (for kwrun: aarch64-linux-musl), a host gcc
 # (tcc's cross build compiles its own runtime library), curl, make. Downloads the sources it builds; commits none.
 # Each program links ../libkwcompat (kwcompat.c, kwstat.c): see ../kwcompat.h for what that adds to WASI.
@@ -28,7 +28,10 @@ export CC=$W/wcc AR=$SDK/bin/llvm-ar RANLIB=$SDK/bin/llvm-ranlib CFLAGS=-O2
 rm -f "$W/libkwcompat.a"; "$AR" rcs "$W/libkwcompat.a" "$W/kwcompat.o" "$W/kwstat.o"
 KWLD="-L$W -Wl,-u,kw_anchor -lkwcompat -Wl,--wrap=stat,--wrap=lstat,--wrap=fstat,--wrap=fstatat,--wrap=chmod,--wrap=fchmod,--wrap=fchmodat,--wrap=statvfs,--wrap=fstatvfs,--wrap=open,--wrap=openat,--wrap=mkdir,--wrap=mkdirat -s -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman -lwasi-emulated-getpid -lsetjmp"
 
-zig cc -target aarch64-linux-musl -O2 -static "$WX/kwrun.c" -o "$OUT/kwrun"
+# kwrun twice: under the build-id a Worker with wasm-native processes knows (src/native-wasi.ts KWRUN_BUILD_ID), and
+# as kwrun-proxy under another, which that launcher execs for a program the Worker is not bundled with.
+zig cc -target aarch64-linux-musl -O2 -static -Wl,--build-id=0x6b7772756e2d6e61746976652d763100 "$WX/kwrun.c" -o "$OUT/kwrun"
+zig cc -target aarch64-linux-musl -O2 -static -Wl,--build-id=sha1 "$WX/kwrun.c" -o "$OUT/kwrun-proxy"
 
 get() { # get NAME URL SHA256: download once, check, unpack into $W/NAME
 	local f=$W/$1.tar
@@ -65,4 +68,4 @@ H
 	"$CC" -O2 -w -include kwcfg.h tcc.c $KWLD -o "$OUT/bin/tcc"
 	rm -rf "$OUT/lib/tcc/include" && cp -r include "$OUT/lib/tcc/include")
 cp "$HERE/install.sh" "$OUT/install.sh"
-ls -l "$OUT/kwrun" "$OUT/bin" "$OUT/lib/tcc"
+ls -l "$OUT/kwrun" "$OUT/kwrun-proxy" "$OUT/bin" "$OUT/lib/tcc"

@@ -23,6 +23,8 @@ out=src/unkernel.wasm tmp=src/unkernel.wasm.part
 # src/nativefn.wasm (native functions, tools/nativefn/build.sh) is optional: an empty module (the 8-byte wasm
 # header) stands in so the Worker always bundles; src/nativefn.ts then reports the feature unavailable.
 [ -f src/nativefn.wasm ] || printf '\0asm\1\0\0\0' > src/nativefn.wasm
+# src/native/*.wasm (wasm-native processes, tools/wasmexec/tools/native-bundle.mjs) are optional in the same way.
+mkdir -p src/native; for t in gawk jq sed tar tcc; do [ -f src/native/$t.wasm ] || printf '\0asm\1\0\0\0' > src/native/$t.wasm; done
 if [ "${1:-}" = release ]; then
 	want=$RELEASE_SHA
 	curl -fsSL "https://github.com/pithings/unkernel/releases/download/$TAG/unkernel-up.wasm.gz" | gunzip > "$tmp"

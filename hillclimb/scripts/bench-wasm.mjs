@@ -24,6 +24,8 @@ const rows = [
 		native: `rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && (cd /tmp/hc-untar && find tree -type f | sort | xargs sha256sum | sha256sum) && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz`, note: "interp busybox tar; wasm bsdtar 3.8.1; native GNU tar. The find|sha256sum check runs interpreted in both guest arms" },
 	{ name: "targz_only", guest: `cd ${D} && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz`,
 		native: `rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && test -d /tmp/hc-untar/tree && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz`, note: "the suite's original command (no content check)" },
+	{ name: "targz_warm", pre: `cat ${D}/tree/*/* >/dev/null`, guest: `cd ${D} && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz`,
+		native: `rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && test -d /tmp/hc-untar/tree && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz`, note: "targz_only with the tree read once before the timed command: every /run boots with an empty page cache, native has a warm one" },
 	{ name: "gawk_sed", guest: `cd ${D} && gawk -f count.awk access.log | wc -l >/tmp/o && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/o && cat /tmp/o`,
 		native: `gawk -f count.awk access.log | wc -l >/tmp/hc-o && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/hc-o && cat /tmp/hc-o`, note: "gawk + GNU sed on all three" },
 	...["1kb", "100kb", "1mb"].flatMap((sz) => [
@@ -48,12 +50,13 @@ function nativeMs(cmd) {
 	return { ms: xs.map((x) => +x.toFixed(2)), p50: +median(xs).toFixed(2), out: out.trim().slice(-200) };
 }
 
-async function guestMs(cmd, wasm) {
+async function guestMs(cmd, wasm, pre) {
 	const runs = [];
 	for (let i = 0; i < REPEATS + (wasm ? 1 : 0); i++) {
-		const j = await run(VM, wasm ? [ARM, W + cmd] : [cmd], { memoryMiB: 96, timeoutSec: 600, outMax: 8000 }, { timeoutMs: 650_000 });
-		const c = (j.results ?? [])[wasm ? 1 : 0] ?? {};
-		const wx = (c.wasmExec?.runs ?? []).map((r) => ({ prog: String(r.argv0).split("/").pop(), totalMs: r.ms?.total, sysMs: r.ms?.sys, computeMs: r.ms?.compute, calls: r.calls, hostMs: r.hostMs, memBytes: r.memBytes, code: r.code, trap: r.trap }));
+		const cmds = [...(wasm ? [ARM] : []), ...(pre ? [pre] : []), (wasm ? W : "") + cmd], at = cmds.length - 1;
+		const j = await run(VM, cmds, { memoryMiB: 96, timeoutSec: 600, outMax: 8000 }, { timeoutMs: 650_000 });
+		const c = (j.results ?? [])[at] ?? {};
+		const wx = (c.wasmExec?.runs ?? []).map((r) => ({ native: r.native === true, prog: String(r.argv0).split("/").pop(), totalMs: r.ms?.total, sysMs: r.ms?.sys, computeMs: r.ms?.compute, calls: r.calls, hostMs: r.hostMs, memBytes: r.memBytes, code: r.code, trap: r.trap }));
 		runs.push({ ok: !!(j.done && c.state === "done" && c.code === 0), ms: c.ms, bootMs: j.bootMs, out: String(c.out ?? "").trim().slice(-200), wx, loads: c.wasmExec?.loads });
 		if (!runs.at(-1).ok) console.log(`  FAILED ${JSON.stringify(c).slice(0, 600)} ${j.error ?? ""}`);
 	}
@@ -67,8 +70,8 @@ const report = { label: "local-miniflare", at: new Date().toISOString(), url: lo
 for (const r of list) {
 	const e = { note: r.note, guestCmd: r.guest, wasmCmd: r.wasm ?? r.guest, nativeCmd: r.native };
 	if (modes.includes("native")) { e.native = nativeMs(r.native); if (r.native2) { try { e.native2 = { tool: r.native2[1], ...nativeMs(r.native2[0]) }; } catch (x) { e.native2 = { tool: r.native2[1], error: String(x).slice(0, 200) }; } } }
-	if (modes.includes("interp")) e.interp = await guestMs(r.guest, false);
-	if (modes.includes("wasm")) e.wasm = await guestMs(r.wasm ?? r.guest, true);
+	if (modes.includes("interp")) e.interp = await guestMs(r.guest, false, r.pre);
+	if (modes.includes("wasm")) e.wasm = await guestMs(r.wasm ?? r.guest, true, r.pre);
 	if (e.interp && e.wasm && r.id !== false) e.identical = e.interp.out === e.wasm.out;
 	if (e.native && e.wasm && r.id !== false) e.identicalNative = e.native.out === e.wasm.out;
 	const x = (a, b) => (a?.p50 && b?.p50 ? +(a.p50 / b.p50).toFixed(1) : null);
