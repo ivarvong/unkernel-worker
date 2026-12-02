@@ -1,0 +1,2 @@
+{ "name": "pywasm-probe", "main": "pyo.js", "compatibility_date": "2026-11-23", "compatibility_flags": ["nodejs_compat"], "worker_loaders": [{ "binding": "LOADER" }],
+  "rules": [{ "type": "Data", "globs": ["**/*.bin"] }, { "type": "Text", "globs": ["**/*.txt"] }] }
