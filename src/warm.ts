@@ -2,6 +2,7 @@
 // Warm images: a disk golden (golden.ts) plus the web kernel's RAM snapshot (index.ts redissnap rows), taken
 // while the guest is parked, stored in R2 so that a NEW vm can start from it (restore instead of boot).
 import { stampCmd } from "./trace.ts";
+import { r2put } from "./golden.ts";
 //
 // Layout in the GOLDEN bucket:
 //   warm/<name>/manifest.json     WarmManifest (below)
@@ -68,17 +69,20 @@ export async function uploadParts(bucket: R2Bucket, parts: Iterable<Uint8Array>)
 		const sha = await sha256Hex(p);
 		const key = warmPartKey(sha);
 		if (await bucket.head(key)) reused++;
-		else { await bucket.put(key, p, { sha256: sha }); uploaded++; }
+		else { await r2put(bucket, key, p, { sha256: sha }); uploaded++; }
 		out.push({ sha256: sha, bytes: p.byteLength });
 		bytes += p.byteLength;
 	}
 	return { parts: out, bytes, uploaded, reused };
 }
 
-/** Read the parts in order, each checked against its sha256, one at a time. */
+/** Parts read ahead of the consumer (each part is a separate R2 GET; one at a time made a 91 MiB clone 13 s on prod). */
+const PART_PREFETCH = 8;
+
+/** Read the parts in order, each checked against its sha256, with up to PART_PREFETCH GETs in flight. */
 export async function* readParts(bucket: R2Bucket, m: WarmManifest, onPart: ((i: number, a: { getMs: number; bodyMs: number; bytes: number; key: string }) => void) | null = null, delayMs = 0): AsyncGenerator<Uint8Array> {
-	for (const [i, p] of m.parts.entries()) {
-		const t0 = Date.now();
+	const fetchPart = async (i: number): Promise<Uint8Array> => {
+		const p = m.parts[i]!, t0 = Date.now();
 		// delayMs (E2E_HOOKS only, trace stage): an artificial wait in part 1's read, to check it lands in that part's span.
 		if (delayMs > 0 && i === 1) await new Promise((r) => setTimeout(r, delayMs));
 		const o = await bucket.get(warmPartKey(p.sha256));
@@ -87,8 +91,17 @@ export async function* readParts(bucket: R2Bucket, m: WarmManifest, onPart: ((i:
 		const b = new Uint8Array(await o.arrayBuffer());
 		onPart?.(i, { getMs: t1 - t0, bodyMs: Date.now() - t1, bytes: b.byteLength, key: p.sha256.slice(0, 12) });
 		if (b.byteLength !== p.bytes || (await sha256Hex(b)) !== p.sha256) throw new Error(`warm image ${m.name}: part ${i} does not match its sha256`);
-		yield b;
-	}
+		return b;
+	};
+	const ahead = new Map<number, Promise<Uint8Array>>();
+	try {
+		for (let i = 0; i < m.parts.length; i++) {
+			for (let k = i; k < Math.min(m.parts.length, i + PART_PREFETCH); k++) if (!ahead.has(k)) { const pr = fetchPart(k); pr.catch(() => {}); ahead.set(k, pr); }
+			const b = await ahead.get(i)!;
+			ahead.delete(i);
+			yield b;
+		}
+	} finally { ahead.clear(); }
 }
 
 export async function warmManifest(bucket: R2Bucket, name: string): Promise<WarmManifest | null> {
