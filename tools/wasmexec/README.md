@@ -24,3 +24,11 @@ the run gets a new isolate.
 Shim env switches: `KWWM=<MiB>` write mirror: preads of a file this program created (O_CREAT|O_EXCL, not O_APPEND) are
 served from the bytes it wrote (index-pack re-reads its output pack once per object: 18,760 of 19,151 round trips on
 tj/commander.js), `KWRA=1` sequential read-ahead (no gain measured in local workerd), `KWTRACE=1` syscall trace.
+
+Loader id: `wx-<module sha256>-<sha256 of the shim source, 16 hex>`, so a loaded isolate can only ever run the shim of the
+Worker version that asked for it; every run reports `shimRev`, `shim` and `hostVersion`. A VM Durable Object that stays
+up across a deploy keeps calling its own (old) version's WasmHost until it restarts; its runs are old code, consistently.
+
+e2e: `E2E_WASM_IPACK=1 E2E_KWRUN=<kwrun> E2E_GIT_WASM=<git.wasm> ./e2e.sh --only wasm/index-pack` (needs a server with
+`LOADER`, `GOLDEN` and `WASM_EXEC=1`, e.g. `--url`): a repo made in the guest, cloned with stock git and through the
+overlay; the .idx must match and fsck must pass.

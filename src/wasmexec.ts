@@ -13,6 +13,7 @@
 //
 // Off by default: on only when the env has a LOADER binding (Worker Loader), a GOLDEN bucket, and WASM_EXEC is "1".
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { createHash } from "node:crypto";
 import type { KernelInstance } from "../unkernel/js/core/instance.ts";
 import type { VsockConnection } from "../unkernel/js/core/vsock.ts";
 import { isolateId } from "./isolate.ts";
@@ -32,15 +33,27 @@ interface Loader { get(id: string, cb: () => Promise<WorkerCode>): { getEntrypoi
 interface Busy { busy: number }
 type Sys = (frame: Uint8Array) => Promise<Uint8Array>;
 interface ProgArgs { argv: string[]; environ: string[]; sys: Sys }
-interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
+/** Epoch ms (Date.now) in the loaded isolate: run() entered, instance made, first syscall sent, run ended. Workers clocks advance only at I/O. */
+interface ShimAt { enter: number; inst: number; firstSys: number; end: number }
+interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; ms: { total: number; sys: number }; shimRev: string; at: ShimAt }
 /** How WasmHost got the program: `fetched` (the Loader asked for the code, so it read the module from R2) or `cached` (the Loader reused the isolate for this id). */
 type ModuleLoad = { kind: "fetched"; bytes: number; fetchMs: number } | { kind: "cached" };
-interface HostRun extends RunResult { load: ModuleLoad; launchMs: number; hostIsolate: string; busy: number | null }
+/** ms after WasmHost.run was entered: the Loader's code callback (null when cached), and the loaded isolate's ShimAt points. */
+interface Hops { loaderCb: number | null; enter: number; inst: number; firstSys: number; end: number; returned: number }
+interface HostRun extends RunResult { load: ModuleLoad; launchMs: number; hostIsolate: string; busy: number | null; shim: string; hostVersion: string | null; hops: Hops }
 interface Launcher { run(a: { key: string; id: string } & ProgArgs): Promise<HostRun> }
-interface Env { LOADER: Loader; GOLDEN: R2Bucket; WASM_EXEC?: string }
+interface Env { LOADER: Loader; GOLDEN: R2Bucket; WASM_EXEC?: string; VERSION?: { id: string } }
 
 /** Per-isolate counters; index.ts may report the per-command difference. */
 export const wasmExecStats = { conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, loads: 0, uploads: 0, uploadBytes: 0, runs: [] as unknown[] };
+
+/**
+ * The Loader id of a module: its sha256 and the shim's. A loaded isolate holds the shim it was made with, so an id
+ * that names the shim's content means a deploy that changes the shim can never be served an isolate of the old one.
+ */
+let shimHash: string | null = null;
+export const shimId = (): string => (shimHash ??= createHash("sha256").update(SHIM).digest("hex").slice(0, 16));
+const loaderId = (moduleSha: string): string => `wx-${moduleSha}-${shimId()}`;
 
 export function serveWasmExec(vm: KernelInstance, env: unknown, ctx: DurableObjectState): boolean {
 	const e = env as Partial<Env> | undefined, host = (ctx as unknown as { exports?: { WasmHost?: Launcher } }).exports?.WasmHost;
@@ -128,16 +141,16 @@ async function handle(conn: VsockConnection, bucket: R2Bucket, host: Launcher): 
 		const f = await frames.next();
 		if (!f) return;
 		wasmExecStats.bytesIn += f.length;
-		const h = parseHello(f), key = `wasm/${h.sha}`, t0 = performance.now();
-		const have = await bucket.head(key);
+		const h = parseHello(f), key = `wasm/${h.sha}`, t0 = performance.now(), helloAt = Date.now();
+		const have = await bucket.head(key), headMs = Math.round(performance.now() - t0);
 		const uploadMs = have !== null && have.size === h.size ? null : await upload(bucket, key, h, sys);
 		const upIn = runIn; runIn = 0; runOut = 0; vsMs = 0;
-		const res = await host.run({ key, id: `wx-${h.sha}-${SHIM.length.toString(36)}`, argv: h.argv, environ: h.environ, sys }).catch((x: unknown) => {
+		const res = await host.run({ key, id: loaderId(h.sha), argv: h.argv, environ: h.environ, sys }).catch((x: unknown) => {
 			wasmExecStats.runs.push({ argv0: h.argv[0], bytes: h.size, sha: h.sha.slice(0, 16), uploadMs, error: String(x).slice(0, 300), vmIsolate: isolateId(), vsockMs: Math.round(vsMs), hostMs: Math.round(performance.now() - t0) });
 			throw x;
 		});
 		if (res.load.kind === "fetched") wasmExecStats.loads++;
-		wasmExecStats.runs.push({ argv0: h.argv[0], bytes: h.size, sha: h.sha.slice(0, 16), uploadMs, uploadBytesIn: upIn, ...res, vmIsolate: isolateId(), vsockMs: Math.round(vsMs), hostMs: Math.round(performance.now() - t0), runBytesIn: runIn, runBytesOut: runOut });
+		wasmExecStats.runs.push({ argv0: h.argv[0], bytes: h.size, sha: h.sha.slice(0, 16), uploadMs, uploadBytesIn: upIn, headMs, helloAt, ...res, vmIsolate: isolateId(), vsockMs: Math.round(vsMs), hostMs: Math.round(performance.now() - t0), runBytesIn: runIn, runBytesOut: runOut });
 		if (wasmExecStats.runs.length > 20) wasmExecStats.runs.shift();
 		const ex = new Uint8Array(12), ev = new DataView(ex.buffer);
 		ev.setUint32(0, 8, true); ev.setUint32(4, 1, true); ev.setUint32(8, res.code, true);
@@ -154,9 +167,10 @@ async function handle(conn: VsockConnection, bucket: R2Bucket, host: Launcher): 
  */
 export class WasmHost extends WorkerEntrypoint<Env> {
 	async run(a: { key: string; id: string } & ProgArgs): Promise<HostRun> {
-		const t0 = performance.now(), bucket = this.env.GOLDEN;
-		let load: ModuleLoad = { kind: "cached" };
+		const t0 = performance.now(), e0 = Date.now(), bucket = this.env.GOLDEN;
+		let load: ModuleLoad = { kind: "cached" }, cbAt: number | null = null;
 		const attempt = (id: string): Promise<RunResult | Busy> => this.env.LOADER.get(id, async () => {
+			cbAt = Date.now();
 			const t = performance.now(), o = await bucket.get(a.key);
 			if (o === null) throw new Error(`no module ${a.key}`);
 			const wasm = await o.arrayBuffer();
@@ -170,7 +184,9 @@ export class WasmHost extends WorkerEntrypoint<Env> {
 		const first = await attempt(a.id), busy = "busy" in first ? first.busy : null;
 		const res = "busy" in first ? await attempt(`${a.id}-${crypto.randomUUID()}`) : first;
 		if ("busy" in res) throw new Error(`new loaded isolate busy (${res.busy} B)`);
-		return { ...res, load, busy, launchMs: Math.round(performance.now() - t0), hostIsolate: isolateId() };
+		const rel = (x: number): number => x - e0;
+		const hops: Hops = { loaderCb: cbAt === null ? null : rel(cbAt), enter: rel(res.at.enter), inst: rel(res.at.inst), firstSys: res.at.firstSys ? rel(res.at.firstSys) : -1, end: rel(res.at.end), returned: rel(Date.now()) };
+		return { ...res, load, busy, launchMs: Math.round(performance.now() - t0), hostIsolate: isolateId(), shim: shimId(), hostVersion: this.env.VERSION?.id ?? null, hops };
 	}
 }
 
@@ -186,6 +202,8 @@ const werr = (r) => EMAP[-r] ?? 29;
 const ftype = (mode) => { switch (mode & 0o170000) { case 0o060000: return 1; case 0o020000: return 2; case 0o040000: return 3; case 0o100000: return 4; case 0o140000: return 6; case 0o120000: return 7; case 0o010000: return 0; default: return 0; } };
 class Exit { constructor(c) { this.code = c; } }
 const enc = new TextEncoder(), dec = new TextDecoder();
+// Reported by every run, so a run shows which shim code executed (the Loader id also names the shim's sha256).
+const SHIM_REV = "r4a";
 
 function wasi(st) {
 	const { sys } = st;
@@ -222,6 +240,7 @@ function wasi(st) {
 	async function callRaw(op, fields, tail, bg) {
 		if (ra && !bg) await settleRa();
 		const t = performance.now();
+		if (!st.firstSysAt) st.firstSysAt = Date.now();
 		const r = await sys(req(op, fields, tail));
 		st.calls++; if (!bg) st.sysMs += performance.now() - t;
 		const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
@@ -454,13 +473,21 @@ function wasi(st) {
 
 // The previous run's memory, until it is collected: a loaded isolate is reused for the next run of the same module
 // (same Loader id), and a second large memory next to an uncollected one can pass the isolate's memory limit.
-let prevMem = null;
+// A run still in progress makes the isolate busy too: concurrent runs of one module (e.g. split-check.sh shards) each
+// get their own isolate.
+let prevMem = null, running = 0;
 const REUSE_MAX = 32 << 20;
 export default class extends WorkerEntrypoint {
-	async run({ argv, environ, sys }) {
+	async run(a) {
 		const old = prevMem && prevMem.deref();
+		if (running > 0) return { busy: old ? old.buffer.byteLength : 1 };
 		if (old && old.buffer.byteLength > REUSE_MAX) return { busy: old.buffer.byteLength };
-		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, wmHits: 0, mono: 0 };
+		running++;
+		try { return await this.go(a); } finally { running--; }
+	}
+	async go({ argv, environ, sys }) {
+		const enter = Date.now();
+		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, wmHits: 0, mono: 0, firstSysAt: 0 };
 		const w = wasi(st);
 		const imports = {};
 		const trace = environ.includes("KWTRACE=1") ? [] : null;
@@ -477,6 +504,7 @@ export default class extends WorkerEntrypoint {
 		const t0 = performance.now();
 		const inst = new WebAssembly.Instance(mod, imports);
 		w.setMem(inst.exports.memory);
+		const instAt = Date.now();
 		prevMem = new WeakRef(inst.exports.memory);
 		let code = 0, trap = null;
 		try { await WebAssembly.promising(inst.exports._start)(); }
@@ -485,7 +513,7 @@ export default class extends WorkerEntrypoint {
 		if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 			const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
 		const total = performance.now() - t0;
-		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, wmHits: st.wmHits, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
+		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, wmHits: st.wmHits, memBytes: inst.exports.memory.buffer.byteLength, shimRev: SHIM_REV, at: { enter, inst: instAt, firstSys: st.firstSysAt, end: Date.now() }, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
 	}
 }
 `;

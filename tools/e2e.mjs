@@ -489,6 +489,37 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms; threads=2 pack ${th.sha.slice(0, 12)} fsck 0, ${res(j, 4).ms} ms (conns ${th.nf.conns}, window ${th.nf.window})`;
 }]);
 
+if (process.env.E2E_WASM_IPACK === "1") stages.push(["wasm/index-pack", async () => {
+	// `git clone` with index-pack as whole-program wasm (tools/wasmexec/git: git-wrap overlay, kwrun, git.wasm; needs
+	// LOADER + GOLDEN + WASM_EXEC=1). No network: the source repo is made in the guest with fast-import (300 commits,
+	// 900 objects). The wasm clone's .idx must equal stock git's, fsck must pass, and the run must have used the
+	// write mirror (KWWM). E2E_KWRUN / E2E_GIT_WASM: the built kwrun (aarch64) and git.wasm.
+	const kw = process.env.E2E_KWRUN ?? "", gw = process.env.E2E_GIT_WASM ?? "", dir = new URL("./wasmexec/git/", import.meta.url).pathname;
+	if (!existsSync(kw) || !existsSync(gw)) return { skip: "set E2E_KWRUN and E2E_GIT_WASM to the built kwrun and git.wasm" };
+	const vm = `${tag}-wip`;
+	for (const [path, file] of [["/home/user/kwrun", kw], ["/home/user/git.wasm", gw], ["/home/user/git-wrap", `${dir}git-wrap`], ["/home/user/mk-overlay.sh", `${dir}mk-overlay.sh`]]) {
+		const up = await fetch(`${BASE}/run/${vm}/file?path=${path}`, { method: "PUT", headers: auth, body: readFileSync(file) });
+		const uj = await up.json().catch(() => ({}));
+		must(up.ok && uj.code === 0, `upload ${path} ${up.status}`, uj);
+	}
+	const gen = `awk 'BEGIN{for(i=1;i<=300;i++){b="";for(j=1;j<=i;j++)b=b "line " j " of commit " int(j*7919%1000) "\\n"; printf "blob\\nmark :%d\\ndata %d\\n%s\\n",i,length(b),b; printf "commit refs/heads/main\\ncommitter t <t@e> %d +0000\\ndata 4\\nc%03d\\nM 100644 :%d f.txt\\nM 100644 :%d g%d.txt\\n\\n",1700000000+i,i,i,i,i%7}}'`;
+	const clone = (o, env = "") => `cd ~ && rm -rf ${o} && ${env} git clone -q --no-local file:///home/user/src ${o} 2>/dev/null; echo rc=$? idx=$(sha256sum ${o}/.git/objects/pack/*.idx | cut -c1-64) fsck=$(git -C ${o} fsck --full --strict >/dev/null 2>&1; echo $?)`;
+	const j = await run(vm, [
+		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && sudo mkdir -p /usr/local/bin /usr/local/lib && sudo install -m755 ~/kwrun /usr/local/bin/kwrun && sudo install -m644 ~/git.wasm /usr/local/lib/git.wasm && sh ~/mk-overlay.sh ~/wx /usr/bin/git $(git --exec-path) ~/git-wrap",
+		`cd ~ && rm -rf src && git init -q src && ${gen} | git -C src fast-import --quiet && git -C src config pack.threads 1 && git -C src count-objects -v | grep in-pack`,
+		clone("stock"), clone("wasm", "GIT_EXEC_PATH=/home/user/wx"),
+	], { memoryMiB: 96, timeoutSec: 600 });
+	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup", brief(j));
+	const kv = (r) => Object.fromEntries(String(r.out ?? "").trim().split(/\s+/).map((x) => x.split("=")));
+	const stock = kv(res(j, 2)), wasm = kv(res(j, 3)), runs = res(j, 3).wasmExec?.runs ?? [], ip = runs.find((r) => r.wmHits > 0);
+	const ctx = { stock, wasm, runs, ...brief(j) };
+	must(stock.rc === "0" && stock.fsck === "0" && /^[0-9a-f]{64}$/.test(stock.idx), "stock clone", ctx);
+	must(wasm.rc === "0" && wasm.fsck === "0", "wasm clone rc or fsck", ctx);
+	must(wasm.idx === stock.idx, `wasm .idx ${wasm.idx} != stock ${stock.idx}`, ctx);
+	must(ip && ip.code === 0, "no wasm index-pack run with write-mirror hits (did the overlay fall back?)", ctx);
+	return `idx ${stock.idx.slice(0, 12)} both ways, fsck 0/0; wasm index-pack ${ip.calls} calls, ${ip.wmHits} mirror hits, launch ${ip.launchMs} ms, shim ${ip.shim} (${ip.shimRev})`;
+}]);
+
 if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	// Warm images (src/warm.ts; e2e.sh --warm): a web kernel with a long-lived guest process holding a secret only in
 	// its memory is made into an image; two NEW vms start from it. Checks: the process and its secret arrived in both
