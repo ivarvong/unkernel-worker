@@ -71,6 +71,8 @@ export const LAYOUTS: readonly Layout[] = ["c64", "c128", "c256", "c1024", "c204
 export const DEFAULT_LAYOUT: Layout = "log";
 /** Blocks per log segment: 256 (1 MiB) or 1024 (4 MiB, "log4"; meta seg_blocks). */
 export const SEG_BLOCKS = 256;
+/** In-isolate cache of whole log segments (bytes; counts against the isolate next to guest RAM): 8 MiB = 8 full segments. */
+export const SEG_CACHE_BYTES = 8 << 20;
 export function segBlocks(l: Layout): number { return l === "log4" ? 1024 : l === "log2" ? 512 : 256; }
 export function isLog(l: Layout): boolean { return l === "log" || l === "log2" || l === "log4"; }
 /** Log index: segment * SLOTS + data slot (a segment has at most 1024 slots). */
@@ -759,11 +761,14 @@ export class SqlStore implements OverlayStore {
 	get layout(): Layout { return this.#log ? (this.#segBlocks === 1024 ? "log4" : this.#segBlocks === 512 ? "log2" : "log") : `c${this.chunkKiB}` as Layout; }
 	get lazy(): LazyGolden | null { return this.#lazy; }
 	/** Bytes of disk data this store holds in memory (its row cache and the save in flight); the isolate's golden cache is apart. */
-	get memBytes(): number { return this.#rows.bytes + this.inflightBytes; }
+	get memBytes(): number { return this.#rows.bytes + this.#segCacheBytes + this.inflightBytes; }
 	/** Reads and writes so far, for the /run/ reply. */
-	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0 };
+	stats = { saves: 0, chunks: 0, rows: 0, blocks: 0, maxSaveRows: 0, syncMs: 0, maxSyncMs: 0, journaled: 0, rmwRows: 0, rmwLegacy: 0, rmwGolden: 0, reads: 0, rowReads: 0, legacyReads: 0, goldenReads: 0, zeroReads: 0, cacheHits: 0, peakBytes: 0, segs: 0, logEntries: 0, r2Chunks: 0, r2Bytes: 0, bytes: 0, gchkReads: 0, gchkRows: 0, raChunks: 0, segHits: 0, segLoads: 0, readMsTotal: 0 };
 	/** Test only (/run/ failSaveAt): save number `failAt` throws the platform's reset error before writing anything. */
 	failAt = 0;
+	/** Does the guest wait at its next yield for each save's sync (default)? false = EXPERIMENT ONLY (meta 'nogate'): the
+	 * guest runs on while the commit is in flight, so a DO reset can lose writes the guest believes durable. */
+	gateGuest = true;
 	/** Test only (E2E_SAVE_DELAY_MS with E2E_HOOKS): extra latency after each chunk's commit, as prod's storage has. */
 	delayMs = 0;
 
@@ -788,7 +793,7 @@ export class SqlStore implements OverlayStore {
 			this.#writeMeta();
 			meta.delete("gen");
 			meta.delete("lazy");
-			this.#ix.clear(); this.#live.clear(); this.#nextSeg = 1;
+			this.#ix.clear(); this.#live.clear(); this.#nextSeg = 1; this.#segDrop();
 			// The template's blocks, as any other first write (and in the same format), outside any journal.
 			const journal = this.#journal;
 			this.#journal = false;
@@ -999,10 +1004,29 @@ export class SqlStore implements OverlayStore {
 		return true;
 	}
 
+	/** Whole log segments by number, most recent last, at most #segCacheCap bytes (SEG_CACHE_BYTES; 0 = off). */
+	#segCache = new Map<number, Uint8Array>();
+	#segCacheBytes = 0;
+	#segCacheCap = SEG_CACHE_BYTES;
+	set segCacheCap(n: number) { this.#segCacheCap = Math.max(0, n); if (!n) this.#segDrop(); }
+	#segDrop(): void { this.#segCache.clear(); this.#segCacheBytes = 0; }
+	#segGet(s: number): Uint8Array | null {
+		const hit = this.#segCache.get(s);
+		if (hit) { this.#segCache.delete(s); this.#segCache.set(s, hit); this.stats.segHits++; return hit; }
+		const r = this.#storage.sql.exec("SELECT d FROM seg WHERE s = ?", s).toArray()[0];
+		if (!r) return null;
+		const d = new Uint8Array(r.d as ArrayBuffer);
+		this.stats.segLoads++; this.stats.rowReads++;
+		if (d.length > this.#segCacheCap) return d;
+		this.#segCache.set(s, d); this.#segCacheBytes += d.length;
+		for (const [k, v] of this.#segCache) { if (this.#segCacheBytes <= this.#segCacheCap) break; this.#segCache.delete(k); this.#segCacheBytes -= v.length; }
+		return d;
+	}
+
 	async getBlocks(blocks: number[]): Promise<Map<number, Uint8Array>> {
 		const t = performance.now();
 		try { return await this.#getBlocks(blocks); }
-		finally { if (this.#readMs.length < 50000) this.#readMs.push(performance.now() - t); }
+		finally { const ms = performance.now() - t; this.stats.readMsTotal += ms; if (this.#readMs.length < 50000) this.#readMs.push(ms); }
 	}
 	#readMs: number[] = [];
 	/** Store read latency (ms; a guest read that missed CowDisk's memory: swap-in, page cache misses), percentiles. */
@@ -1029,6 +1053,12 @@ export class SqlStore implements OverlayStore {
 			}
 			for (const [s, list] of bySeg) {
 				list.sort((x, y) => x[1] - y[1]);
+				// Segment cache (segments are immutable): one whole-row read serves every later slot of that segment.
+				const whole = this.#segCacheCap > 0 ? this.#segGet(s) : null;
+				if (whole) {
+					for (const [b, slot] of list) out.set(b, whole.slice(slot * BLOCK, (slot + 1) * BLOCK));
+					continue;
+				}
 				for (let i = 0; i < list.length;) {
 					let j = i + 1;
 					while (j < list.length && list[j]![1] === list[j - 1]![1] + 1) j++;
@@ -1119,7 +1149,7 @@ export class SqlStore implements OverlayStore {
 		const t = Date.now(), p0 = performance.now();
 		// The guest waits at its next yield until this is durable (wasi.ts yieldGate).
 		const synced = this.#storage.sync();
-		yieldGate.hold(synced);
+		if (this.gateGuest) yieldGate.hold(synced);
 		try { await synced; } finally { this.inflightBytes = 0; }
 		if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
 		const ms = Date.now() - t;
@@ -1191,6 +1221,7 @@ export class SqlStore implements OverlayStore {
 		sql.exec("DELETE FROM meta");
 		this.#held.clear();
 		this.#rows.clear();
+		this.#segDrop();
 		this.#ix.clear(); this.#live.clear();
 	}
 

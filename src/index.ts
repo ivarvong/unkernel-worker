@@ -40,8 +40,8 @@ import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, 
 
 const MEMORY_MIB = 96;
 /** Guest RAM sizes a web kernel (and so a warm image) may have; a vm's own is meta 'web_mib' (set by a clone), else MEMORY_MIB. */
-type WebMib = 96 | 112 | 128;
-const WEB_MIBS: readonly WebMib[] = [96, 112, 128];
+type WebMib = 64 | 96 | 112 | 128;
+const WEB_MIBS: readonly WebMib[] = [64, 96, 112, 128];
 const webMibOf = (n: unknown): WebMib | null => WEB_MIBS.find((m) => m === Number(n)) ?? null;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
@@ -258,6 +258,8 @@ export class VM extends DurableObject {
 		const base = new ZeroBase(tpl.size);
 		base.identity = `kwdata:${tpl.size}`;
 		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB, readThrough: !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'gchk_off'").toArray().length });
+		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'segcache_off'").toArray().length) store.segCacheCap = 0;
+		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'nogate'").toArray().length) store.gateGuest = false;
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
@@ -1151,7 +1153,7 @@ export class VM extends DurableObject {
 		return {
 			switches: s.switches, idles: s.idles, yields: s.yields, uptimeMs: Math.round(s.uptimeMs),
 			blkReads: s.block.reads, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
-			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs } : {}),
+			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs, segHits: ds.segHits, segLoads: ds.segLoads, storeReads: ds.reads, readMs: Math.round(ds.readMsTotal), gchkReads: ds.gchkReads, gchkRows: ds.gchkRows, bytes: ds.bytes, rows: ds.rows } : {}),
 			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
 			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
 			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
@@ -1630,8 +1632,17 @@ export class VM extends DurableObject {
 	async #webExec(req: Request): Promise<Response> {
 		const doIn = Date.now();
 		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown };
+		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown; mib?: unknown; segCache?: unknown; noGate?: unknown };
 		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		// Before this vm's first boot only: its guest RAM (64/96/112/128) and the store's segment cache (on by default).
+		if (!this.#web && (body.mib !== undefined || body.segCache !== undefined || body.noGate !== undefined)) {
+			const sql = this.ctx.storage.sql, mib = body.mib === undefined ? null : webMibOf(body.mib);
+			if (body.mib !== undefined && mib === null) return new Response("mib: one of 64, 96, 112, 128\n", { status: 400 });
+			if (mib !== null) this.#setWebMib(mib);
+			if (body.segCache === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('segcache_off', '1')");
+			if (body.segCache === true) sql.exec("DELETE FROM meta WHERE k = 'segcache_off'");
+			if (body.noGate === true) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('nogate', '1')");
+		}
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
 		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
