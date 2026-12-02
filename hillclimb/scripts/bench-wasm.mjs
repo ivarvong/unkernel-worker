@@ -10,7 +10,7 @@ const REPEATS = Number(process.env.REPEATS ?? 5);
 const D = "/data/hillclimb";
 // One command per boot registers binfmt_misc (root, lost at every /run boot); the timed command only sets PATH.
 const ARM = "sudo sh /data/wasm/install.sh >/dev/null";
-const W = "export PATH=/data/wasm/bin:$PATH; ";
+const W = `export PATH=${process.env.WASM_BIN ?? "/data/wasm/bin"}:$PATH; `;
 const TCC = process.env.TCC_NATIVE ?? "tcc";
 
 // guest: the command for the interpreted arm; wasm: for the wasm arm (default: the same text with PATH set);
@@ -20,6 +20,9 @@ const rows = [
 		native: `gcc -O0 -o /tmp/hc-h hello.c && /tmp/hc-h`, native2: [`${TCC} -O0 -o /tmp/hc-h hello.c && /tmp/hc-h`, "tcc"], note: "interp gcc 15.2; wasm tcc 0.9.27 (tool swap)" },
 	{ name: "multifile_cc", guest: `cd /tmp && rm -f mf && gcc -O0 -o mf ${D}/multifile/main.c ${D}/multifile/mod*.c && ./mf`, wasm: `cd /tmp && rm -f mf && tcc -O0 -o mf ${D}/multifile/main.c ${D}/multifile/mod*.c && ./mf`,
 		native: `gcc -O0 -o /tmp/hc-mf multifile/main.c multifile/mod*.c && /tmp/hc-mf`, native2: [`${TCC} -O0 -o /tmp/hc-mf multifile/main.c multifile/mod*.c && /tmp/hc-mf`, "tcc"], note: "interp gcc 15.2; wasm tcc 0.9.27 (tool swap)" },
+	{ name: "make_cc", guest: `rm -rf /tmp/b && mkdir /tmp/b && cd /tmp/b && make -s -f ${D}/Makefile.mf CC=gcc && ./mf`, wasm: `rm -rf /tmp/b && mkdir /tmp/b && cd /tmp/b && make -s -f ${D}/Makefile.mf CC=tcc && ./mf`,
+		native: `W=$PWD; rm -rf /tmp/hc-b && mkdir /tmp/hc-b && cd /tmp/hc-b && make -s -f $W/Makefile.mf S=$W/multifile CC=gcc && ./mf`, native2: [`W=$PWD; rm -rf /tmp/hc-b && mkdir /tmp/hc-b && cd /tmp/hc-b && make -s -f $W/Makefile.mf S=$W/multifile CC=${TCC} && ./mf`, "make + tcc"],
+		note: "GNU make, one compiler process per file and a link (14 execs): interp make + gcc; wasm make 4.4.1 + tcc (needs posix_spawn: the Linux-ABI tools only)" },
 	{ name: "targz", guest: `cd ${D} && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && (cd /tmp/untar && find tree -type f | sort | xargs /usr/bin/sha256sum | /usr/bin/sha256sum) && rm -rf /tmp/untar /tmp/tree.tar.gz`,
 		native: `rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && (cd /tmp/hc-untar && find tree -type f | sort | xargs sha256sum | sha256sum) && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz`, note: "interp busybox tar; wasm bsdtar 3.8.1; native GNU tar. The find|sha256sum check runs interpreted in both guest arms" },
 	{ name: "targz_only", guest: `cd ${D} && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz`,

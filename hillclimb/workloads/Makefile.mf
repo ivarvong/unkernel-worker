@@ -1,0 +1,8 @@
+# The 12-file program of the suite, one compile per file and a link.
+S = /data/hillclimb/multifile
+SRCS = $(notdir $(wildcard $(S)/*.c))
+OBJS = $(SRCS:.c=.o)
+mf: $(OBJS)
+	$(CC) -o $@ $(OBJS)
+%.o: $(S)/%.c
+	$(CC) -O0 -c $< -o $@

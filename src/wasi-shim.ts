@@ -172,7 +172,7 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			const all = parts.length === 1 ? parts[0] : (() => { const a = new Uint8Array(got); let o = 0; for (const x of parts) { a.set(x, o); o += x.length; } return a; })();
 			dv().setUint32(nr, scatter(ip, n, all), true); return 0;
 		}
-		const rcDrop = (fd) => { if (!rcFiles.delete(fd)) return; for (const k of [...rc.keys()]) if (k.startsWith(fd + ":")) rc.delete(k); };
+		const rcDrop = (fd) => { if (!rcFiles.delete(fd)) return; for (const k of rc.keys()) if (k.startsWith(fd + ":")) rc.delete(k); };
 		const S = (f) => { f.isAsync = true; return f; }; // wrapped in WebAssembly.Suspending by run()
 		const imp = {
 			args_sizes_get(c, s) { const d = dv(); d.setUint32(c, st.argv.length, true); d.setUint32(s, st.argv.reduce((a, x) => a + enc.encode(x).length + 1, 0), true); return 0; },
@@ -305,7 +305,7 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			// Measuring only (tools/wasmexec/rt/rt.c): 0 returns at once, 1 suspends (JSPI) and resumes in this isolate,
 			// 2 also crosses to the Worker's isolate and back, 3 goes on to kwrun in the guest (an fstat of fd 3).
 			ping: S(async (k) => {
-				if (k === 1) { await null; return 0; }
+				if (k === 1) { await Promise.resolve(); return 0; }
 				if (k === 2) { const b = new Uint8Array(8); b[0] = 4; b[4] = 0xfe; b[5] = 0xff; await sys(b); return 0; }
 				return (await callRaw(OP.FSTAT, [3])).ret;
 			}),
@@ -326,10 +326,17 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			}),
 			inflate(p, n, d, cap) { try { const z = zlib.inflateSync(u8().subarray(p, p + n)); if (z.length > cap) return -1; u8().set(z, d); return z.length; } catch { return -1; } },
 		};
-		const drain = async () => { if (ra && ra.p) { const p = ra.p; ra = null; await p; } for (const fd of [...sb.keys()]) await sbSettle(fd); };
-		return { imp, host, str, drain, setMem: (m) => { mem = m; }, flushOut, exit: async (code) => { await flushOut(); } };
+		const drain = async () => { if (ra && ra.p) { const p = ra.p; ra = null; await p; } for (const fd of sb.keys()) await sbSettle(fd); };
+		return { imp, host, str, drain, setMem: (m) => { mem = m; }, flushOut };
 	}
 
+	// A module of tools/kwlibc is a Linux program, not a WASI one: it runs only as a wasm-native process.
+	if (WebAssembly.Module.imports(mod).some((i) => i.module === "kw")) {
+		const b = enc.encode(argv[0] + ": a Linux-ABI wasm program runs only as a wasm-native process (NATIVE_EXEC, bundled with the Worker)\n");
+		const f = new Uint8Array(16 + b.length), v = new DataView(f.buffer); v.setUint32(0, 12 + b.length, true); v.setUint32(4, OP.WRITEV, true); v.setUint32(8, 2, true); v.setUint32(12, b.length, true); f.set(b, 16);
+		await sys(f);
+		return { code: 126, trap: null, calls: 1, deferred: 0, frames: 1, memBytes: 0, ms: { total: 0, sys: 0, compute: 0 } };
+	}
 	const st = { argv, environ, sys, calls: 0, deferred: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
 	const w = wasi(st);
 	const imports = {};

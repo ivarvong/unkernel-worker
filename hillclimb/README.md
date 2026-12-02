@@ -6,6 +6,71 @@ The brief asked for port 8790. That port was already bound by `sand-host` (uid 9
 
 Branch `hillclimb`, off `unkernel-worker` `@ bd6faac`. Persist and wrangler registry are private to this worktree.
 
+## Hillclimb #4: Linux programs as wasm, on the kernel's own ABI (2 Dec 2026)
+
+Local miniflare only, same box and session as #2 and #3 below (night of 2 Dec 2026 UTC). **Not** production, and **not the pinned kernel**: unkernel `dbdaf76` (the pin's tree plus two patches: wasm-native processes, and a native task whose user memory is the host's), built here and bundled with the pin's initramfs as in #3. On the pinned kernel all of it is inert.
+
+#3 still ran WASI programs: a shim and a compat library stood between the program and the syscalls it could have made itself. This pass removes them. `tools/kwlibc` is musl with one more architecture, `wasm64`, which is aarch64's kernel ABI on a wasm machine: a program compiled with its `kwcc` is a wasm module with **one import, `kw.syscall`**. The kernel patch makes the module's memory the task's user memory (uaccess copies from and to it through the host), so each syscall enters the arm64 table with the program's own pointers. There is no table of syscalls in the Worker and nothing per syscall to translate; `src/native-wasi.ts` only starts the module and, for `posix_spawn`, forks the task.
+
+### What that buys
+
+- **Nothing was ported.** jq 1.8.1, GNU sed 4.9, gawk 5.3.2, bsdtar 3.8.1 (with zlib), GNU make 4.4.1 and tcc 0.9.27 build with `./configure --host=aarch64-linux-musl CC=kwcc` and no source change (`tools/kwlibc/build-tools.sh`; tcc keeps the one patch any aarch64 musl build of it needs). Under WASI five of them took a compat library, linker wrapping of thirteen libc calls and six new proxy operations (#2).
+- **Real semantics, because they are the kernel's.** `stat` modes and owners, `chmod`, `umask`, times, symlinks, pipes, `dup2`, cwd, exit codes: bsdtar's create + extract round trip of a tree with a 0750 directory, a 0755 file and a symlink matches the source on mode, mtime, size and owner, with no code of ours involved.
+- **Processes.** `posix_spawn`, `posix_spawnp` (file actions, a pipe for the child's errno), `system` and `popen` work from a wasm process: the parent's host side forks the kernel task, and the child (no wasm instance) applies the actions and execs. So GNU make runs a build: the row below is `make` spawning 13 `tcc -c` and a link, 15 wasm processes, each a real task. `fork` itself returns ENOSYS.
+
+### Result
+
+5 repeats, p50, same commands and identity checks as #2 (byte-identical to the interpreted arm and to native on every row that prints). JSON: [`out/linux-suite.json`](out/linux-suite.json).
+
+| workload | interpreted | WASI via proxy (#2) | WASI, native task (#3) | **Linux ABI, native task** | native | Linux ABI / native |
+|---|---|---|---|---|---|---|
+| `hello.c` compile + link + run (tcc) | 1.35 s | 41 ms | 32 ms | **34 ms** | 38 ms (tcc 7 ms) | **0.9x** |
+| 12-file C, one tcc + run | 12.1 s | 64 ms | 46 ms | **43 ms** | 204 ms (tcc 8 ms) | **0.2x** |
+| 12-file C, GNU make: 13 compiles + link + run | 12.4 s | - | - | **116 ms** | 236 ms (make + tcc 44 ms) | **0.5x** |
+| 4 MiB tree: tar+gzip, untar | 5.62 s | 706 ms | 380 ms | **340 ms** | 219 ms | **1.5x** |
+| same, page cache warm | 5.57 s | - | 306 ms | **291 ms** | 221 ms | **1.3x** |
+| gawk + sed + gawk on a 2 MB log | 10.6 s | 253 ms | 205 ms | **358 ms** | 99 ms | **3.6x** |
+| jq identity 1 KB > /dev/null | 103 ms | 26 ms | 20 ms | **17 ms** | 8 ms | **2.2x** |
+| jq identity 100 KB > /dev/null | 554 ms | 32 ms | 31 ms | **25 ms** | 18 ms | **1.4x** |
+| jq filter 100 KB | 451 ms | 31 ms | 30 ms | **24 ms** | 10 ms | **2.3x** |
+| jq identity 1 MB > /dev/null | 4.68 s | 114 ms | 112 ms | **92 ms** | 67 ms | **1.4x** |
+| jq filter 1 MB | 3.78 s | 97 ms | 107 ms | **119 ms** | 55 ms | **2.2x** |
+
+- The compile rows are still a tool swap against gcc (interpreted and native gcc; tcc as wasm). Against the same tools natively: one tcc 43 ms against 8 ms, make + tcc 116 ms against 44 ms. That gap is process starts: about 1.5 ms per wasm exec against well under 1 ms natively, and the interpreted shell around them.
+- Same tools on both sides: jq 1 MB to a file **1.4x**, tar+gzip and untar **1.3x** warm (1.5x cold: every `/run` boots with an empty page cache), jq filter 1.6-2.2x (89-119 ms over three runs), gawk + sed + gawk 2.4-3.6x (234-358 ms over five runs of the same build, the widest spread in the suite; its stages hand 32 KiB at a time to each other and to an interpreted `wc`, so it is the row most exposed to scheduling between a wasm task and an interpreted one). Not better than #3's 205 ms on that row.
+- An exec of a trivial Linux-ABI program costs **1.5 ms** (40 in a loop: 61-67 ms; the empty loop 8-9 ms; a static aarch64 no-op 0.5 ms).
+
+### Found by profiling on the way (all in kwlibc's `kwsys.c` or the launcher)
+
+| symptom | cause | after |
+|---|---|---|
+| jq 1 MB 174 ms, 18% of the isolate in the garbage collector | the heap grew the memory 64 KiB at a time: each `memory.grow` of a 64-bit memory makes a new buffer | grow by an eighth (1 MiB at least): GC 306 -> 36 ms over five runs, jq 108-131 ms |
+| a third of jq in musl's oldmalloc (`trim`, `__libc_malloc_impl`) | allocator | mallocng: ~102 ms |
+| 0.75 ms of `memset` per tcc start | the `mmap` emulation cleared memory that `memory.grow` had just handed out zeroed | only ranges that `munmap` returned are cleared: jq 85 ms per run in a loop |
+| gawk + sed 287 ms | musl's 1 KiB stdio buffer: a syscall per KiB through two pipes | `BUFSIZ` 32768: 234-241 ms |
+| 2.6 ms per exec, 26% GC | the launcher allocated three 1 MiB buffers per exec | 1.5 ms |
+| an exec from a wasm process died with SIGSEGV | the kernel wrote the new image's stack through the old task's host memory | the instance is dropped at `flush_thread()` (kernel patch) |
+
+### What it is not yet
+
+- **No fork, no threads, no signal handlers that run** (a handled signal takes its default action), no `dlopen`, C only. A shell needs fork: `sh` stays interpreted, and is now a visible part of every row.
+- **No preemption**: a wasm process runs until its next syscall and holds the kernel and the isolate meanwhile.
+- **A curated set**: sixteen module slots bundled with the Worker (`src/native-tools.ts`). A program that is not bundled cannot run this way (workerd compiles no wasm at run time) and, being a Linux-ABI module, cannot fall back to the WASI path either: it exits 126.
+- **Memory**: a program's memory is outside guest RAM and inside the isolate's limit, unaccounted; it is 64-bit, which costs up to 13% in loops (#2) and makes `memory.grow` allocate.
+- **Not a snapshot's**: only `/run` kernels pass `native`.
+- **Production**: not run. The pin is unchanged.
+
+### Repro
+
+```
+# unkernel at dbdaf76, built as in #3 -> src/unkernel.wasm
+COMPILER_RT_BUILTINS=.../compiler-rt/lib/builtins tools/kwlibc/build.sh /tmp/kwlibc
+tools/kwlibc/build-tools.sh /tmp/kwlibc /tmp/kwtools
+node tools/wasmexec/tools/native-bundle.mjs /tmp/kwtools/bin/{gawk,jq,sed,tar,tcc,make}
+# the same files to /data/wasm/lbin in the guest (PUT /run/<vm>/file), tcc's lib/ as in setup-wasm.sh; NATIVE_EXEC=1
+WASM_BIN=/data/wasm/lbin OUT_NAME=linux-suite.json REPEATS=5 node hillclimb/scripts/bench-wasm.mjs
+```
+
 ## Hillclimb #3: wasm programs as kernel tasks, in the kernel's isolate (2 Dec 2026)
 
 Local miniflare only, same box and session as #2 below (evening of 2 Dec 2026 UTC). **Not** production. This needs a kernel that is **not the pin**: unkernel `1a77d57` (the pin's tree plus the patch "wasm: run wasm-native processes"), built here with `KWEMU_JIT=0 KW_SMP=0 kernel/build.sh kernel` and bundled with the pin's own initramfs, command line and data disk template (the `base` step could not download erofs-utils through this box's proxy). On the pinned kernel everything below is inert and #2's path runs; that was checked after the change.
