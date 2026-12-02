@@ -1727,6 +1727,14 @@ export class VM extends DurableObject {
 			if (body.deferSync === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('defer_off', '1')");
 			if (body.readThrough === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gchk_off', '1')");
 		}
+		// Crash probe (durability tests): {crash: "abort"} resets this Durable Object at once with ctx.abort(): no stop,
+		// no snapshot, no sync; in-memory dirty blocks and the guest's RAM are gone. The reply says what was pending.
+		if ((body as { crash?: unknown }).crash === "abort") {
+			const st = this.#diskStore, pending = { web: !!this.#web, unsyncedBytes: st ? st.unsyncedBytes : -1, dirtyBlocks: this.#webData ? this.#webData.dirty.size : -1 };
+			console.log(`[web] crash probe: ctx.abort ${JSON.stringify(pending)}`);
+			this.ctx.abort(`crash probe ${JSON.stringify(pending)}`);
+			return Response.json({ aborted: true, ...pending });
+		}
 		// Prefetch (prefetch.ts): pf = "off" or {record, profile, online, pack, par}; pfPack = a command (or "restore"): build its pack.
 		const bx = body as { pf?: unknown; pfPack?: unknown };
 		if (typeof bx.pfPack === "string") return Response.json(await this.#pfPack(bx.pfPack === "restore" ? "restore" : await cmdKey(bx.pfPack)));

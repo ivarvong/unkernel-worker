@@ -1271,8 +1271,14 @@ export class SqlStore implements OverlayStore {
 		if (this.#unsynced < UNSYNCED_MAX) return;
 		this.#unsynced = 0;
 		this.stats.capSyncs++;
-		await this.#syncTimed(false);
+		// Tracked like a flush sync: a guest flush with nothing new to commit must still wait for this sync, which
+		// covers saves it may depend on (they were counted in #unsynced, which is now 0).
+		const p = this.#syncTimed(false).finally(() => { if (this.#syncing === p) this.#syncing = null; });
+		this.#syncing = p;
+		await p;
 	}
+	/** Bytes committed but not yet synced (deferred durability), for the crash probe. */
+	get unsyncedBytes(): number { return this.#unsynced; }
 	async #syncTimed(gate: boolean): Promise<void> {
 		this.stats.chunks++;
 		const t = Date.now(), p0 = performance.now();
