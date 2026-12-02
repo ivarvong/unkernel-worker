@@ -15,6 +15,7 @@
 // Workers Cache (per-entrypoint cache config; Cache-Control immutable). No Cache API is used anywhere.
 
 import type { ChunkIndex, GoldenSource } from "./store.ts";
+import { memSource } from "./memacct.ts";
 
 export const RANGE_PREFIX = "rimg/";
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -93,7 +94,9 @@ export async function serveImageRange(req: Request, bucket: R2Bucket | undefined
 // The VM side: a GoldenSource over ImageRange.
 
 /** Counters per isolate: ImageRange fetches (each one subrequest of the invocation that awaits it), bytes, verify ms. */
-export const rangeStats = { fetches: 0, bytes: 0, ms: 0, verifyMs: 0, bad: 0, index: 0 };
+/** live: response bytes in hand (a block or a pack buffer and its chunk copies) until the call returns (memacct.ts). */
+export const rangeStats = { fetches: 0, bytes: 0, ms: 0, verifyMs: 0, bad: 0, index: 0, live: 0 };
+memSource("range", () => rangeStats.live);
 
 export interface RangeOpts {
 	/** Fetches in flight per chunks() call. */
@@ -136,6 +139,10 @@ export function rangeGoldenSource(img: Fetcher, other: GoldenSource | null, opts
 		if (r.status !== 200) throw new Error(`range image ${ix.image} block ${i}: HTTP ${r.status}`);
 		const d = new Uint8Array(await r.arrayBuffer());
 		rangeStats.ms += Date.now() - t; rangeStats.bytes += d.length;
+		rangeStats.live += d.length;
+		try { return await checked(ix, i, d); } finally { rangeStats.live -= d.length; }
+	};
+	const checked = async (ix: RangeIndex, i: number, d: Uint8Array): Promise<Uint8Array> => {
 		if (d.length !== ix.kib * 1024) throw new Error(`range image ${ix.image} block ${i}: ${d.length} bytes, want ${ix.kib * 1024}`);
 		if (opts.verify) {
 			const tv = Date.now(), s = await sha256Hex(d);
@@ -153,14 +160,15 @@ export function rangeGoldenSource(img: Fetcher, other: GoldenSource | null, opts
 			if (!HEX64.test(root)) throw new Error(`pack ${root}: not a sha256`);
 			const t = Date.now(), r = await get(`/img/${root}/${log2}/${i}`);
 			if (r.status !== 200) throw new Error(`pack ${root} block ${i}: HTTP ${r.status}`);
-			const d = new Uint8Array(await r.arrayBuffer()), size = ix.kib * 1024;
+			const d = new Uint8Array(await r.arrayBuffer()), size = ix.kib * 1024, held = d.length + cs.length * size;
 			rangeStats.ms += Date.now() - t; rangeStats.bytes += d.length;
 			if (d.length < cs.length * size) throw new Error(`pack ${root} block ${i}: ${d.length} bytes, want ${cs.length * size}`);
+			rangeStats.live += held;
 			return Promise.all(cs.map(async (c, j) => {
 				const p = pos.get(c), s = d.slice(j * size, (j + 1) * size);
 				if (p === undefined || await sha256Hex(s) !== ix.sums[p]) { rangeStats.bad++; throw new Error(`pack ${root} block ${i}: chunk ${c} refused (not the index's bytes)`); }
 				return s;
-			}));
+			})).finally(() => { rangeStats.live -= held; });
 		},
 		async index(prefix, kib) {
 			if (!prefix.startsWith(RANGE_PREFIX)) return other ? other.index(prefix, kib) : null;

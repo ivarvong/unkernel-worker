@@ -52,6 +52,7 @@
 // (meta `pool` + `blk_pool`, an older version's import) is still reset the old way, plus
 // its chunk rows, which are all writes made since the golden was imported.
 import type { OverlayStore, StoreIndex } from "../unkernel/js/core/block.ts";
+import { memSource } from "./memacct.ts";
 import { starve, yieldGate } from "../unkernel/js/core/wasi.ts";
 
 /** Every storage sync of a disk save (performance.now() before and after, the store's counters after): src/otel.ts. */
@@ -286,6 +287,10 @@ class ChunkLru {
 
 /** Golden chunks of this isolate, keyed `<prefix>k<kib>/<c>`, and the fetches in flight. */
 const goldenCache = new ChunkLru(GOLDEN_CACHE_BYTES);
+memSource("golden", () => goldenCache.bytes);
+/** SqlStores alive in this isolate: their row cache, segment cache and bytes in flight (memBytes) are counted (memacct.ts). */
+const liveStores = new Set<WeakRef<SqlStore>>();
+memSource("stores", () => { let n = 0; for (const r of liveStores) { const s = r.deref(); if (s) n += s.memBytes; else liveStores.delete(r); } return n; });
 const goldenLoading = new Map<string, Promise<Uint8Array>>();
 const goldenIndexes = new Map<string, Promise<ChunkIndex | null>>();
 /** Per isolate: golden fetch counters (the /run/ reply and job hops report them). */
@@ -825,6 +830,7 @@ export class SqlStore implements OverlayStore {
 	/** Chunk or segment buffers held by the save in flight (the dirty gate in index.ts counts them). */
 	inflightBytes = 0;
 	constructor(storage: DurableObjectStorage, seed: () => Map<number, Uint8Array>, { journal = false, layout = DEFAULT_LAYOUT, golden = null, saveBytes, rowCacheBytes, goldenCacheBytes, prefetchMiB, readThrough }: SqlStoreOptions = {}) {
+		liveStores.add(new WeakRef(this));
 		if (readThrough !== undefined) this.#readThrough = readThrough;
 		if (saveBytes !== undefined) this.#saveBytes = saveBytes;
 		if (rowCacheBytes !== undefined) this.#rows.cap = rowCacheBytes;

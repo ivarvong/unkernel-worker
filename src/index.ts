@@ -3,6 +3,7 @@
 // instantiated inside a Durable Object; its hvc0 console is bridged to
 // WebSockets. workerd cannot compile wasm from bytes at run time, so the
 // kernel is a module import (compiled at upload) and the aarch64 JIT is off.
+import { ballastAdd, ballastFree, ballastMiB, memClose, memKernel, memNow, memOpen } from "./memacct.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import kernelModule from "./unkernel.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
@@ -123,6 +124,7 @@ const freedReg = typeof FinalizationRegistry === "function" ? new FinalizationRe
 export function trackFree(vm: KernelInstance): void {
 	kernelsFreed.booted++;
 	freedReg?.register(vm.kernel.memory, kernelsFreed.booted);
+	memKernel(vm.kernel.memory);
 }
 /**
  * The platform resetting this object under a run ("Durable Object reset because its code was updated": it comes
@@ -367,6 +369,14 @@ export class VM extends DurableObject {
 	#pfNext: PhaseKey | null = null;
 	/** Profiles whose prefetch already started early (key -> the profile loaded, or null: none exists). */
 	#pfEarly = new Map<PhaseKey, Promise<Profile | null>>();
+	/** Later commands' profiles to prefetch now too (web exec {pfAlso: [key text]}): at the restore if this exec boots, else at its start. */
+	#pfAlso: PhaseKey[] = [];
+	#pfStartAlso(): void {
+		for (const k of this.#pfAlso) if (!this.#pfEarly.has(k)) this.#pfEarly.set(k, this.#pfStart(k).catch(() => null));
+		this.#pfAlso = [];
+	}
+	/** Debug probe (web exec {ballast}): host-side bytes added in steps while the command runs, freed at its end. */
+	#ballast: { stepMiB: number; everyMs: number; maxMiB: number } | null = null;
 
 	/** Load profile `key` of the lazy data disk's image and start prefetching it (pack, then the chunks not in it). */
 	async #pfStart(key: PhaseKey): Promise<Profile | null> {
@@ -416,6 +426,7 @@ export class VM extends DurableObject {
 		this.#pfRestore = null;
 		this.#pfNext = null;
 		const phase = await this.#pfBegin(await cmdKey(cmd)).catch(() => null);
+		this.#pfStartAlso();
 		return { restore, phase, rs0: { ...rangeStats } };
 	}
 	/** The exec's prefetch summary: both phases, store counters, ImageRange fetches and bytes, rows written. */
@@ -500,6 +511,12 @@ export class VM extends DurableObject {
 	 * hot list. At most 9,000 fetches per call (10,000 subrequests per invocation).
 	 */
 	async rangeWarm(name: string, which: "all" | "hot", par: number): Promise<Record<string, unknown>> {
+		const w = memOpen();
+		let memRange: ReturnType<typeof memClose> | null = null;
+		const r = await this.#rangeWarm(name, which, par).finally(() => { memRange = memClose(w); });
+		return { ...r, memRange, isolate: isolateInfo() };
+	}
+	async #rangeWarm(name: string, which: "all" | "hot", par: number): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		const img = (this.ctx.exports as { ImageRange?: Fetcher } | undefined)?.ImageRange;
 		if (!bucket || !img) return { failed: "no GOLDEN bucket or ImageRange entrypoint" };
@@ -1422,6 +1439,7 @@ export class VM extends DurableObject {
 			this.#pfRestore = this.#pfBegin("restore").catch(() => null);
 			const next = this.#pfNext;
 			if (next && this.#pf.early) this.#pfEarly.set(next, this.#pfStart(next).catch(() => null));
+			this.#pfStartAlso();
 		}
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
@@ -1657,7 +1675,14 @@ export class VM extends DurableObject {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
-		const t0 = Date.now(), r0 = this.#acct.rows;
+		const t0 = Date.now(), r0 = this.#acct.rows, memW = memOpen();
+		let memWarm: ReturnType<typeof memClose> | null = null;
+		const r = await this.#warmCreate(name, from, opts, t0, r0).finally(() => { memWarm = memClose(memW); });
+		return { ...r, memWarm };
+	}
+	async #warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean; dropCaches?: boolean }, t0: number, r0: number): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		this.#snapDropCaches = opts.dropCaches !== false;
 		const stopped = await this.#webStop(`warm image ${name}`).finally(() => { this.#snapDropCaches = true; });
 		if (!stopped) return { failed: "busy: the web kernel is serving a request" };
@@ -1820,6 +1845,10 @@ export class VM extends DurableObject {
 		this.#guestPre = Array.isArray(gp) ? gp.filter((n): n is GuestPre => typeof n === "string" && Object.hasOwn(GUEST_PRE, n)) : [];
 		// {pfKey}: the profile phase key comes from this text instead of the command (a probe that changes the command keeps its profile).
 		const pfKeyText = typeof (body as { pfKey?: unknown }).pfKey === "string" ? (body as { pfKey: string }).pfKey : cmd;
+		const also = (body as { pfAlso?: unknown }).pfAlso;
+		this.#pfAlso = Array.isArray(also) ? await Promise.all(also.filter((x): x is string => typeof x === "string").slice(0, 4).map((x) => x === "restore" ? "restore" as const : cmdKey(x))) : [];
+		const bl = (body as { ballast?: { stepMiB?: unknown; everyMs?: unknown; maxMiB?: unknown } }).ballast;
+		this.#ballast = bl && typeof bl === "object" ? { stepMiB: Math.min(16, Math.max(1, Number(bl.stepMiB) || 4)), everyMs: Math.min(60000, Math.max(1000, Number(bl.everyMs) || 10000)), maxMiB: Math.min(256, Math.max(1, Number(bl.maxMiB) || 64)) } : null;
 		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn, pfKeyText);
 		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows;
 		const vm = await this.#ensureWeb();
@@ -1875,8 +1904,10 @@ export class VM extends DurableObject {
 		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 ? doIn - wAt : -1, doInToTraceMs: Date.now() - doIn });
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
+			let memE: ReturnType<typeof memOpen> | null = null, ballastTimer: ReturnType<typeof setInterval> | null = null;
 			try {
 				const was = !!this.#web, r0 = this.#acct.rows;
+				const memR = was ? null : memOpen();
 				const wait = t.begin("vm.gate", root, { wasRunning: was });
 				this.#trace = { t, parent: wait }; // a boot nests under the wait for the web kernel
 				vm = await this.#ensureWeb();
@@ -1885,7 +1916,20 @@ export class VM extends DurableObject {
 				await this.#tuneGuest(vm);
 				const pfx = await this.#pfExecBegin(pfKeyText);
 				t.point("counters.start", root, this.#counters(vm), "worker-cpu");
-				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() });
+				const memRestore = memR ? memClose(memR) : null;
+				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo(), memRestore });
+				memE = memOpen();
+				const bl = this.#ballast;
+				this.#ballast = null;
+				if (bl) {
+					const step = () => {
+						if (ballastMiB() + bl.stepMiB > bl.maxMiB) return;
+						const mib = ballastAdd(bl.stepMiB);
+						line({ event: "ballast", at: Date.now(), mib, memMiB: Math.round(memNow().total / 104857.6) / 10, isolate: isolateInfo().id });
+					};
+					step();
+					ballastTimer = setInterval(step, bl.everyMs);
+				}
 				const ex = t.begin("guest.exec", root, {}, "worker-cpu");
 				this.#trace = { t, parent: ex }; // gateway requests the command makes nest under it
 				const p = await vm.spawn("/bin/sh", ["-c", `exec 2>&1; ${cmd}`], { pty: false });
@@ -1905,11 +1949,15 @@ export class VM extends DurableObject {
 				t.point("counters.end", root, this.#counters(vm), "worker-cpu");
 				const pf = await this.#pfExecEnd(pfx, r0);
 				t.end(root, {}, "worker-cpu");
-				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read(), pf });
+				const memExec = memE ? memClose(memE) : null;
+				memE = null;
+				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read(), pf, memExec });
 			} catch (e) {
 				t.end(root, { error: String((e as Error)?.message ?? e).slice(0, 200) }, "worker-cpu");
 				line({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) });
 			} finally {
+				if (ballastTimer !== null) { clearInterval(ballastTimer); ballastFree(); }
+				if (memE) memClose(memE);
 				this.#trace = null;
 				this.#traceInject = { hygieneSleepS: 0 };
 				if (vm) { this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); }
