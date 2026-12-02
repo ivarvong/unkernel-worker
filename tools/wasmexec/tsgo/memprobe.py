@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
-# memprobe.py OUT PAD_MB CALLED TARGET_MIB HOLD: a WASI module that measures what a loaded isolate's memory limit counts.
+# memprobe.py OUT PAD_MB CALLED TARGET_MIB HOLD [DATA_MB]: a WASI module that measures what a loaded isolate's memory limit counts.
 # It optionally calls PAD_MB of generated function bodies once (CALLED=1 forces lazy compilation, so the code is
 # resident), grows linear memory in 1 MiB steps (memory.fill touches each step) to TARGET_MIB - 1 MiB (2 pages + whole steps), then holds it for HOLD
 # iterations of ~20 ms of compute plus one 64 KiB stdout write (a host round trip): HOLD=750 is ~20 s on Workers.
+# DATA_MB (default 0) adds a passive data segment of that many MB that is never used (memory.init is never run): module
+# bytes with no compiled code, to separate the cost of the module's bytes from that of its compiled code.
 # Exit 0: held. Exit k>0: memory.grow failed at (k+128) MiB. Killed: the host reports the isolate's memory error.
 #   python3 memprobe.py p.wasm 48 1 246 750 && kwrun p.wasm
 import sys
 out, pad_mb, called = sys.argv[1], float(sys.argv[2]), sys.argv[3] == "1"
-target = int(sys.argv[4]); hold = int(sys.argv[5]); step = 16; maxs = (target * 16 - 2) // 16
+target = int(sys.argv[4]); hold = int(sys.argv[5]); data_mb = float(sys.argv[6]) if len(sys.argv) > 6 else 0; step = 16; maxs = (target * 16 - 2) // 16
 
 def uleb(n):
     b = bytearray()
@@ -68,6 +70,10 @@ mod = b"\x00asm\x01\x00\x00\x00"
 mod += sec(1, vec(types)) + sec(2, vec(imports)) + sec(3, vec(funcs))
 mod += sec(5, vec([b"\x00" + uleb(2)]))
 mod += sec(7, vec([name("memory") + b"\x02" + uleb(0), name("_start") + b"\x00" + uleb(START)]))
+if data_mb: mod += sec(12, uleb(1))  # data count, required before the code section when a data segment exists
 mod += sec(10, uleb(1 + npad) + sbody + pbody * npad)
+if data_mb:
+    blob = bytes(range(256)) * (int(data_mb * 1e6) // 256)
+    mod += sec(11, vec([b"\x01" + uleb(len(blob)) + blob]))
 open(out, "wb").write(mod)
-print(out, len(mod), "bytes", npad, "pad funcs", "called" if called else "uncalled", "target MiB", target, "hold", hold)
+print(out, len(mod), "bytes", npad, "pad funcs", "data MB", data_mb, "called" if called else "uncalled", "target MiB", target, "hold", hold)

@@ -32,7 +32,9 @@ interface Loader { get(id: string, cb: () => Promise<WorkerCode>): { getEntrypoi
 interface Busy { busy: number }
 type Sys = (frame: Uint8Array) => Promise<Uint8Array>;
 interface ProgArgs { argv: string[]; environ: string[]; sys: Sys }
-interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
+/** Memory accounting of one run in the loaded isolate (bytes; `grows` counts changes of the memory's buffer seen at syscalls). */
+interface RunAcct { runsHere: number; memMax: number; grows: number; heldMax: number; wholeMax: number; txBytes: number; rxBytes: number; rxMax: number; gatherBytes: number; gatherMax: number; heap0: unknown; heap1: unknown }
+interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; acct: RunAcct; ms: { total: number; sys: number } }
 /** How WasmHost got the program: `fetched` (the Loader asked for the code, so it read the module from R2) or `cached` (the Loader reused the isolate for this id). */
 type ModuleLoad = { kind: "fetched"; bytes: number; fetchMs: number } | { kind: "cached" };
 interface HostRun extends RunResult { load: ModuleLoad; launchMs: number; hostIsolate: string; busy: number | null }
@@ -222,13 +224,26 @@ function wasi(st) {
 	async function callRaw(op, fields, tail, bg) {
 		if (ra && !bg) await settleRa();
 		const t = performance.now();
-		const r = await sys(req(op, fields, tail));
+		const q = req(op, fields, tail); acct(q.length);
+		const r = await sys(q);
 		st.calls++; if (!bg) st.sysMs += performance.now() - t;
+		st.acct.rxBytes += r.length; if (r.length > st.acct.rxMax) st.acct.rxMax = r.length;
 		const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
 		return { ret: v.getInt32(0, true), data: r.subarray(4) };
 	}
 	// stdout/stderr buffer: ordered (fd, bytes) chunks
 	let out = [], outN = 0;
+	// Memory accounting (st.acct): wasm memory size and how often its buffer changed (a grow), sampled at every
+	// syscall; bytes the shim holds across calls (stdout buffer, whole files, block cache, read-ahead) at their max;
+	// bytes it allocated per run (requests, replies, gathers).
+	let lastBuf = null;
+	function acct(txN) {
+		const a = st.acct, b = mem ? mem.buffer : null;
+		a.txBytes += txN;
+		if (b && b !== lastBuf) { a.grows++; lastBuf = b; if (b.byteLength > a.memMax) a.memMax = b.byteLength; }
+		let held = outN; for (const w of whole.values()) held += w.data.length + 64; for (const d of rc.values()) held += d.length; if (ra && ra.left) held += ra.left.length;
+		if (held > a.heldMax) { a.heldMax = held; a.wholeMax = whole.size; }
+	}
 	async function flushOut() {
 		if (!outN) return 0;
 		const b = new Uint8Array(outN + 8 * out.length), v = new DataView(b.buffer); let o = 0;
@@ -252,6 +267,7 @@ function wasi(st) {
 	const gather = (p, n) => {
 		const a = iovs(p, n), t = a.reduce((s, x) => s + x[1], 0), m = u8(), bad = a.find(([q, l]) => q + l > m.length);
 		if (bad) { st.fault = { p, n, iov: bad, memBytes: m.length, total: t }; return null; }
+		st.acct.gatherBytes += t; if (t > st.acct.gatherMax) st.acct.gatherMax = t;
 		const b = new Uint8Array(t); let o = 0; for (const [q, l] of a) { b.set(m.subarray(q, q + l), o); o += l; } return b;
 	};
 	const scatter = (p, n, data) => { const a = iovs(p, n), m = u8(); let o = 0; for (const [q, l] of a) { const k = Math.min(l, data.length - o); if (k <= 0) break; m.set(data.subarray(o, o + k), q); o += k; } return o; };
@@ -433,25 +449,31 @@ function wasi(st) {
 		inflate(p, n, d, cap) { try { const z = zlib.inflateSync(u8().subarray(p, p + n)); if (z.length > cap) return -1; u8().set(z, d); return z.length; } catch { return -1; } },
 	};
 	const drain = async () => { if (ra && ra.p) { const p = ra.p; ra = null; await p; } };
-	return { imp, host, str, drain, setMem: (m) => { mem = m; }, flushOut, exit: async (code) => { await flushOut(); } };
+	return { imp, host, str, drain, acct, setMem: (m) => { mem = m; }, flushOut, exit: async (code) => { await flushOut(); } };
 }
 
 // The previous run's memory, until it is collected: a loaded isolate is reused for the next run of the same module
 // (same Loader id), and a second large memory next to an uncollected one can pass the isolate's memory limit.
 // A run still in progress makes the isolate busy too: concurrent runs of one module (e.g. split-check.sh shards) each
 // get their own isolate.
-let prevMem = null, running = 0;
-const REUSE_MAX = 32 << 20;
+let prevMem = null, running = 0, runsHere = 0;
+// REUSE_MAX 0: measured 2026-12-02 (m1+s6, n=100): a shard that reused the isolate of the 31.5 MB --showConfig run was
+// killed 44% of the time, against 11% in a fresh isolate (n=959).
+const REUSE_MAX = 0;
+// The isolate's own heap numbers, if the runtime has an API for them (null otherwise).
+function heapNow() { try { const m = globalThis.process && process.memoryUsage && process.memoryUsage(); return m ? { rss: m.rss, heapUsed: m.heapUsed, external: m.external, ab: m.arrayBuffers } : null; } catch (e) { return String(e).slice(0, 80); } }
 export default class extends WorkerEntrypoint {
 	async run(a) {
 		const old = prevMem && prevMem.deref();
 		if (running > 0) return { busy: old ? old.buffer.byteLength : 1 };
-		if (old && old.buffer.byteLength > REUSE_MAX) return { busy: old.buffer.byteLength };
+		if (old && old.buffer.byteLength >= REUSE_MAX) return { busy: old.buffer.byteLength };
+		runsHere++;
 		running++;
 		try { return await this.go(a); } finally { running--; }
 	}
 	async go({ argv, environ, sys }) {
-		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0, fault: null };
+		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0, fault: null,
+			acct: { runsHere, memMax: 0, grows: 0, heldMax: 0, wholeMax: 0, txBytes: 0, rxBytes: 0, rxMax: 0, gatherBytes: 0, gatherMax: 0, heap0: heapNow(), heap1: null } };
 		const w = wasi(st);
 		const imports = {};
 		const trace = environ.includes("KWTRACE=1") ? [] : null;
@@ -476,7 +498,8 @@ export default class extends WorkerEntrypoint {
 		if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 			const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
 		const total = performance.now() - t0;
-		return { code, trap, fault: st.fault, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
+		w.acct(0); st.acct.heap1 = heapNow();
+		return { code, trap, fault: st.fault, acct: st.acct, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
 	}
 }
 `;
