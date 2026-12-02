@@ -1,0 +1,24 @@
+wall 2221 ms; cmd ms: 55,1568 ; wx: [{"p":"tar","total":433,"sys":222,"compute":211,"calls":351,"vs":139},{"p":"tar","total":345,"sys":300,"compute":45,"calls":1136,"vs":143},{"p":"tar","total":370,"sys":323,"compute":47,"calls":1136,"vs":146},{"p":"tar","total":317,"sys":285,"compute":32,"calls":1136,"vs":133}]
+-- target Cloudflare Worker: 2156 ms sampled
+   427.1 ms  19.8%  kw_run @vmlinux.unstripped-02866126:0
+   298.6 ms  13.8%  (idle)
+   230.9 ms  10.7%  (program)
+    85.1 ms   3.9%  (anon)
+    58.8 ms   2.7%  setTimeout
+    56.7 ms   2.6%  exec
+    44.4 ms   2.1%  read
+    36.1 ms   1.7%  clearTimeout @node-internal:internal_timers:118
+    34.4 ms   1.6%  next @dev-entry.js:32709
+    32.5 ms   1.5%  (anon) @dev-entry.js:18082
+    30.4 ms   1.4%  (anon) @dev-entry.js:32769
+    28.9 ms   1.3%  encodeVsockPacket @dev-entry.js:770
+    28.7 ms   1.3%  write
+    26.9 ms   1.2%  now
+    23.7 ms   1.1%  wasm-to-js
+    22.2 ms   1.0%  raw_copy_from_user @vmlinux.unstripped-02866126:0
+    20.4 ms   0.9%  (garbage collector)
+    17.5 ms   0.8%  (anon) @dev-entry.js:1177
+    16.4 ms   0.8%  _copy_to_iter @vmlinux.unstripped-02866126:0
+    15.0 ms   0.7%  compactLog @dev-entry.js:29524
+    13.9 ms   0.6%  __schedule @vmlinux.unstripped-02866126:0
+    13.4 ms   0.6%  #pump @dev-entry.js:1146

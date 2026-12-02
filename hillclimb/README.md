@@ -6,6 +6,80 @@ The brief asked for port 8790. That port was already bound by `sand-host` (uid 9
 
 Branch `hillclimb`, off `unkernel-worker` `@ bd6faac`. Persist and wrangler registry are private to this worktree.
 
+## Hillclimb #2: the tools as host-compiled wasm (2 Dec 2026)
+
+Local miniflare only, on a different box from the passes below (4 vCPU cloud container, Linux 6.18, Node 24.22.3, `cf dev` on **127.0.0.1:8792**, afternoon of 2 Dec 2026 UTC). **Not** production. Kernel pin unchanged (`worker-kernel-0ae94b94`, JIT=0); nothing in the kernel or the interpreter changed. The interpreted baseline was measured again here, in the same session, so every ratio is same-box.
+
+The passes below ended at "the interpreter is near its ceiling, and workerd cannot compile wasm at run time". Both still hold. This pass goes around them: `wasmexec` (#17, `WASM_EXEC=1` + a Worker Loader binding) already runs a WASI program as V8-compiled code with the guest process `kwrun` as its syscall proxy. It had not been pointed at this suite. Here the suite's tools are built for it, installed under their plain names (binfmt_misc + `PATH`), and the shim's round trips are cut where traces showed them.
+
+### Result
+
+5 repeats each, p50 of the command's time in the guest (`results[].ms`); native is 5 repeats of `bash -c` on the box (so it includes a bash start, about 2 ms). The first wasm run after a Worker start (isolate load + compile) is left out of the p50; it was at most 81 ms above it for these modules (`wasm.first` in the JSON). Output of the wasm arm is byte-identical to the interpreted arm and to native on every row that prints something. JSON: [`out/wasm-suite.json`](out/wasm-suite.json).
+
+| workload | interpreted | wasm | native | interp / native | wasm / native | speedup | wasm compute / waiting on guest | round trips |
+|---|---|---|---|---|---|---|---|---|
+| `hello.c` compile + link + run | 1.39 s | **41 ms** | 44 ms (tcc 9 ms) | 31.2x | **0.9x** | 33.8x | 2 / 16 ms | 27 |
+| 12-file C compile + link + run | 12.4 s | **64 ms** | 235 ms (tcc 10 ms) | 52.8x | **0.3x** | 194.3x | 2 / 34 ms | 65 |
+| 4 MiB tree: tar+gzip, untar, sha256 of every file | 5.87 s | **954 ms** | 206 ms | 28.5x | **4.6x** | 6.2x | 221 / 418 ms | 1487 |
+| same, without the sha256 pass | 5.67 s | **706 ms** | 198 ms | 28.6x | **3.6x** | 8x | 214 / 447 ms | 1487 |
+| gawk + sed + gawk on a 2 MB log | 10.6 s | **253 ms** | 109 ms | 97.7x | **2.3x** | 42.1x | 133 / 185 ms | 114 |
+| jq identity 1 KB \| sha256sum | 92 ms | **39 ms** | 6 ms | 14.9x | **6.3x** | 2.4x | 3 / 9 ms | 17 |
+| jq identity 1 KB > /dev/null | 82 ms | **26 ms** | 6 ms | 13.1x | **4.2x** | 3.2x | 4 / 5 ms | 17 |
+| jq filter 1 KB | 82 ms | **24 ms** | 6 ms | 14.2x | **4.1x** | 3.4x | 3 / 6 ms | 17 |
+| jq identity 100 KB \| sha256sum | 542 ms | **56 ms** | 13 ms | 41.1x | **4.2x** | 9.7x | 10 / 23 ms | 17 |
+| jq identity 100 KB > /dev/null | 518 ms | **32 ms** | 12 ms | 43.3x | **2.7x** | 16.2x | 11 / 6 ms | 17 |
+| jq filter 100 KB | 495 ms | **31 ms** | 12 ms | 40.2x | **2.5x** | 16x | 8 / 6 ms | 17 |
+| jq identity 1 MB \| sha256sum | 4.90 s | **209 ms** | 100 ms | 48.9x | **2.1x** | 23.4x | 69 / 115 ms | 29 |
+| jq identity 1 MB > /dev/null | 4.44 s | **114 ms** | 70 ms | 63.2x | **1.6x** | 38.9x | 73 / 21 ms | 29 |
+| jq filter 1 MB | 3.72 s | **97 ms** | 54 ms | 68.9x | **1.8x** | 38.3x | 66 / 14 ms | 22 |
+
+- **Compile rows are a tool swap**: interpreted and native are gcc -O0 (15.2 in the guest, 13.3 on the box); the wasm arm is tcc 0.9.27 (aarch64 musl target), which is also about 20x faster than gcc natively. Against native tcc the wasm arm is 4.6x and 6.4x, all of it exec and round-trip overhead (compute is 2 ms). gcc itself is not ported (below).
+- Every other row is the same tool: gawk 5.3.2 and GNU sed 4.9 on all three arms; jq 1.8.1 as wasm against 1.8.2 interpreted and 1.7 native; bsdtar 3.8.1 as wasm against busybox tar interpreted and GNU tar native.
+- The `| sha256sum` and the `find | xargs sha256sum` stages are interpreted busybox in both guest arms. They are in the commands to prove identity and are most of what is left on those rows (jq 1 MB: 209 ms with the pipe, 114 ms without).
+
+### Where the time goes now (traces and profiles)
+
+Per-run counters from the shim (`results[].wasmExec.runs`: compute, time waiting on the guest, round trips) and V8 CPU profiles of the Worker's isolate (`scripts/hostprof.mjs`; [`out/wasm-hostprof-tar.txt`](out/wasm-hostprof-tar.txt), [`out/wasm-hostprof-exec.txt`](out/wasm-hostprof-exec.txt)):
+
+1. **Compute is at parity.** jq 1 MB: 66-73 ms of wasm compute against 54-70 ms for the whole native command. tar+gzip of 4 MiB: 214-221 ms compute against 198-206 ms native. V8's wasm is 1.0-1.4x native on this suite.
+2. **A round trip to the guest costs about 0.25 ms** (tar: 418-447 ms over 1,487 trips), against microseconds for a native syscall. That is the whole remaining gap on tar (3.6x) and most of it on gawk+sed (2.3x; its 114 trips carry 2 MB each way through two guest pipes). The profile of the tar run says where a trip goes: `kw_run` (kwrun and the kernel's syscall, interpreted) is **19.8%** of the Worker isolate's samples; the rest is host plumbing: timers 4.4% (`setTimeout`/`clearTimeout`), stream `read`/`write` 3.4%, vsock packet encoding 1.3%, `(program)` 10.7% and `(idle)` 13.8% (the RPC to the Loader isolate and the program's own compute, which this profile cannot see). So the cost is mostly crossing isolates and the vsock stream, not guest instructions.
+3. **An exec costs 7-9 ms whatever it runs.** 30 x `jq --version` (wasm) in one shell: 221 ms, 7.4 ms each. 30 x `/bin/true` (interpreted busybox): 273 ms, 9.1 ms each. `kw_run` is 52% of that profile: it is the interpreted fork + exec + exit, not the wasm launch (`digest`, the module's sha256 on the host, is 0.9 ms per exec; the Loader isolate's own time is not in this profile). Native is about 1 ms. This is the floor under the 1 KB jq rows (24-26 ms including the harness's own 5 ms per command) and under anything that spawns many short processes.
+
+### What changed in the shim (src/wasmexec.ts, tools/wasmexec/kwrun.c)
+
+Measured on jq identity 1 MB to a file, same session: **5.31 s interpreted -> 314-335 ms** with the shim as it was (1,024 round trips: wasi-libc's stdio reads 1 KiB at a time; 212 of the ~300 ms were waiting on the guest) **-> 101-128 ms** with 32 round trips.
+
+| change | effect measured |
+|---|---|
+| Regular files opened read-only are read 256 KiB at a time at an offset the shim keeps; other fds 64 KiB at a time | jq 1 MB: 1,024 -> 32 trips, 314-335 -> 101-128 ms |
+| Writes to any fd are buffered in order (was: stdout and stderr only) | part of the same step (not measured apart) |
+| `close`, times, `chmod`, `umask` deferred into one `BATCH` frame before the next request that needs a reply; `fd_fdstat_get` answered from the open | tar create 509 -> 351 trips, extract 1,538 -> 1,136; suite tar row 884 -> 678-706 ms |
+| Real `stat` (mode, uid, gid), `open`/`mkdir` modes, `chmod`, `umask`, `dup`, times, symlinks, hard links, cwd (kwcompat) | correctness, not speed: before it, `tar c` recorded mode 0 and uid 0 for every entry, and `tar x` lost exec bits and mtimes. Now a create + extract round trip of a tree with a 0750 directory, a 0755 file and a symlink matches the source on mode, mtime, size and owner |
+
+Deferred requests change one thing a program can observe: a failed `close`, `chmod` or `utimens` is reported by the next `fd_write`, `fd_close` or `fd_sync`, not by the call itself. kwrun's wire format changed (stat payload, the mode in `OPENAT`/`MKDIRAT`, new ops), so the guest needs the kwrun of this commit.
+
+### What "near-parity" needs from here, ranked
+
+1. **Take the proxy process out of the round trip.** The trip's cost is the vsock stream, the interpreted proxy and two isolate crossings. A module-backed task whose syscalls enter the kernel directly (experiments/wasmproc; the design is experiments/phpwasm/DESIGN.md, `kw_native_syscall`) removes the first two. That is a kernel change in unkernel, not a Worker one; that experiment measured WordPress on php-fpm at 213 ms against 2,372 ms interpreted. Not measured here: how much of the 0.25 ms is left when only the isolate crossings remain. The tar row's compute is already 1.1x native, so that number decides the row.
+2. **gcc proper.** `cc1`, `as` and `ld` as wasm (the driver can stay interpreted: it execs them through binfmt_misc). cc1 was 88.6% of the interpreted compile. It needs GMP/MPFR/MPC and a `--host=wasm32-wasi` GCC build, which nobody ships; clang + lld as one wasm binary is the other route. tcc shows the mechanism works end to end for a compiler (headers and libc read from the guest, an ELF written with the right mode, then executed by the interpreter).
+3. **The exec floor (7-9 ms)** is interpreter time in fork/exec/exit. It bounds make-style builds at roughly 110-140 process starts per second. Nothing in this pass moves it.
+4. **Fewer trips, same semantics**: bsdtar's secure extraction opens every path component of every entry (6 trips per file here); whole-file replies above 256 KiB; a stat cache for one directory walk. Each is worth tens of percent on tar-like rows, none changes the order of magnitude.
+5. **Production**: all of this is local workerd, where the Loader isolate and the Durable Object share one thread. Whether a round trip is cheaper or dearer on the edge, and the 128 MB isolate limit for a cc1-sized module, are not measured.
+
+### Repro
+
+```
+# toolchain: wasi-sdk 29, zig 0.16, host gcc
+WASI_SDK=/path/to/wasi-sdk tools/wasmexec/tools/build.sh /tmp/wasm-out     # about 3 minutes on 4 cores
+# dev server with WASM_EXEC=1 in .dev.vars and the dev-local config (it has the LOADER binding); hillclimb/tokens.env
+node hillclimb/scripts/generate-workloads.mjs && node hillclimb/scripts/setup-guest.mjs   # gcc, jq, gawk, sed interpreted
+hillclimb/scripts/setup-wasm.sh /tmp/wasm-out hc1
+TCC_NATIVE=/path/to/native/tcc REPEATS=5 node hillclimb/scripts/bench-wasm.mjs           # native gawk and jq on PATH
+TOP=22 node hillclimb/scripts/hostprof.mjs 'sudo sh /data/wasm/install.sh >/dev/null' 'export PATH=/data/wasm/bin:$PATH; ...'
+```
+
+On this box the guest's `apk` could not verify TLS through the egress proxy; the repositories were switched to `http://` for the install (apk still checks package signatures).
+
 ## Limits, ranked
 
 What actually moved, and what to try next. Slowdowns are guest command time vs the same command on the box (not including `/run` boot).

@@ -1,0 +1,16 @@
+wall 1089 ms; cmd ms: 52,221,273 ; wx: undefined
+-- target Cloudflare Worker: 1072 ms sampled
+   561.5 ms  52.4%  kw_run @vmlinux.unstripped-02866126:0
+    61.7 ms   5.8%  (program)
+    58.8 ms   5.5%  (idle)
+    26.9 ms   2.5%  next @dev-entry.js:32709
+    25.9 ms   2.4%  digest
+    21.5 ms   2.0%  (garbage collector)
+    20.8 ms   1.9%  exec
+    15.7 ms   1.5%  handle2 @dev-entry.js:32750
+    14.6 ms   1.4%  compactLog @dev-entry.js:29524
+    12.9 ms   1.2%  #loadLog @dev-entry.js:29191
+    12.4 ms   1.2%  ZSTD_decompressBlock_internal @vmlinux.unstripped-02866126:0
+     8.2 ms   0.8%  .La64.tier.Blocks.validate @vmlinux.unstripped-02866126:0
+     8.1 ms   0.8%  next
+     5.7 ms   0.5%  __wasm_init_memory @vmlinux.unstripped-02866126:0
