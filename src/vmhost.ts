@@ -15,6 +15,7 @@ export interface Relay {
 	read(off: number, len: number): Promise<Uint8Array>;
 	write(off: number, data: Uint8Array): Promise<void>;
 	flush(): Promise<void>;
+	/** The DO's clock (ms): this isolate's clock moves only at I/O, and a CPU-bound guest does none. */
 	ping(): Promise<number>;
 }
 
@@ -73,24 +74,20 @@ export default class VmHost extends WorkerEntrypoint {
 		let s = 0;
 		for (let i = 0; i < 1e6; i++) s = fn(s);
 		const localUs = ((performance.now() - t1) * 1000) / 1e6;
-		await relay.ping();
-		const t0 = Date.now();
+		const t0 = await relay.ping();
 		const vm = await createKernelOn(platform, {
 			jit: mods.length > 0, translated: mods, memoryMiB: a.memoryMiB,
 			distro: new BaseDisk(new Bytes(a.base, a.baseId)),
 			disks: [new RelayDisk(a.diskSize, relay, st)],
 			log: () => {},
 		}) as KernelInstance;
-		await relay.ping();
-		const bootMs = Date.now() - t0;
+		const bootMs = (await relay.ping()) - t0;
 		const results: VmResult["results"] = [];
 		for (const cmd of a.cmds) {
-			// This isolate's clock moves only at I/O, and a CPU-bound guest does none: read it right after a round trip.
-			await relay.ping();
-			const t = Date.now();
+			// Timed on the DO's clock (Relay.ping).
+			const t = await relay.ping();
 			const r = await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: 1 << 16 }), a.timeoutMs);
-			await relay.ping();
-			results.push({ cmd, ms: Date.now() - t, code: r ? r.exitCode : null, out: r ? (r.stdout + r.stderr).trim().slice(-1500) : "(timeout)" });
+			results.push({ cmd, ms: (await relay.ping()) - t, code: r ? r.exitCode : null, out: r ? (r.stdout + r.stderr).trim().slice(-1500) : "(timeout)" });
 			if (!r) break;
 		}
 		await within(vm.exec("/bin/sync"), 30000);

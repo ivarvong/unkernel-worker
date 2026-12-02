@@ -67,7 +67,7 @@ export class DiskRelay extends RpcTarget implements Relay {
 	async read(off: number, len: number): Promise<Uint8Array> { const b = new Uint8Array(len); await this.disk.read(off, [b]); return b; }
 	async write(off: number, data: Uint8Array): Promise<void> { await this.disk.write(off, [data]); }
 	async flush(): Promise<void> { await this.disk.flush?.(); }
-	async ping(): Promise<number> { return 1; }
+	async ping(): Promise<number> { return Date.now(); }
 }
 
 interface WorkerCode { compatibilityDate: string; compatibilityFlags: string[]; mainModule: string; modules: Record<string, string | { wasm: ArrayBuffer }>; globalOutbound: null }
