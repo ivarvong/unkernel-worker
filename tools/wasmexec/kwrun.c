@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <sys/syscall.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -30,6 +31,11 @@ enum { OP_HELLO_REF = 20, OP_EXIT = 1, OP_WRITEV = 2, OP_READ = 3, OP_PREAD = 4,
 	OP_GETFL = 15, OP_READLINKAT = 16, OP_FTRUNCATE = 17, OP_FSYNC = 18, OP_BATCH = 19 };
 
 static int sock;
+// KWT=1: guest-clock stamps (CLOCK_BOOTTIME, the clock of /proc/uptime, s) printed to stderr at exit:
+// start, sha (module hash known), conn (vsock connected), hello (sent), first (first host frame), exit (OP_EXIT), frames.
+static int kwt; static double T[6]; static unsigned long frames;
+static double now_s(void) { struct timespec t; clock_gettime(CLOCK_BOOTTIME, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static void kwt_out(void) { if (kwt) dprintf(2, "kwrun-t start=%.4f sha=%.4f conn=%.4f hello=%.4f first=%.4f exit=%.4f frames=%lu\n", T[0], T[1], T[2], T[3], T[4], now_s(), frames); }
 static uint8_t *out; static size_t outcap;
 
 static void die(const char *m) { dprintf(2, "kwrun: %s: %s\n", m, strerror(errno)); _exit(127); }
@@ -60,7 +66,7 @@ static inline int64_t R(int64_t x) { return x < 0 ? -errno : x; } // a function:
 static int64_t one(uint32_t op, uint8_t *b, uint32_t len, size_t *plen, size_t at) {
 	*plen = 0;
 	switch (op) {
-	case OP_EXIT: _exit((int)u32(b));
+	case OP_EXIT: kwt_out(); _exit((int)u32(b));
 	case OP_WRITEV: { // repeated [u32 fd][u32 n][bytes]: every write is complete or the first error is returned
 		for (uint32_t o = 0; o + 8 <= len;) { int fd = u32(b + o); uint32_t n = u32(b + o + 4); const uint8_t *d = b + o + 8;
 			while (n) { ssize_t r = write(fd, d, n); if (r < 0 && errno == EINTR) continue; if (r < 0) return -errno; d += r; n -= r; }
@@ -191,10 +197,13 @@ static void module_sha(const char *path, int fd, const struct stat *s, uint8_t s
 
 int main(int argc, char **argv, char **envp) {
 	if (argc < 2) { dprintf(2, "usage: kwrun prog.wasm [args...]\n"); return 2; }
+	for (char **e = envp; *e; e++) if (!strcmp(*e, "KWT=1")) kwt = 1;
+	if (kwt) T[0] = now_s();
 	int w0 = open(argv[1], O_RDONLY | O_CLOEXEC); if (w0 < 0) die(argv[1]);
 	int wf = fcntl(w0, F_DUPFD_CLOEXEC, 10); close(w0); // the host pulls a module it lacks with OP_PREAD on this fd
 	struct stat ws; if (fstat(wf, &ws) < 0) die("fstat");
 	uint8_t sha[32]; module_sha(argv[1], wf, &ws, sha);
+	if (kwt) T[1] = now_s();
 	size_t slen = 0; int envc = 0;
 	for (int i = 1; i < argc; i++) slen += strlen(argv[i]) + 1;
 	for (char **e = envp; *e; e++, envc++) slen += strlen(*e) + 1;
@@ -210,14 +219,17 @@ int main(int argc, char **argv, char **envp) {
 	sock = fcntl(s, F_DUPFD_CLOEXEC, 10); close(s);
 	struct sockaddr_vm a = { .svm_family = AF_VSOCK, .svm_cid = VMADDR_CID_HOST, .svm_port = PORT };
 	if (connect(sock, (struct sockaddr *)&a, sizeof a) < 0) die("connect host (wasmexec off?)");
+	if (kwt) T[2] = now_s();
 	int r3 = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC), r4 = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (r3 < 0 || r4 < 0) die("open preopens");
 	if (r3 != 3) { dup2(r3, 3); close(r3); } if (r4 != 4) { dup2(r4, 4); close(r4); }
 	fcntl(3, F_SETFD, FD_CLOEXEC); fcntl(4, F_SETFD, FD_CLOEXEC);
 	writen(sock, h, 8 + blen); free(h);
+	if (kwt) T[3] = now_s();
 	uint8_t *req = NULL; size_t reqcap = 0;
 	for (;;) {
 		uint8_t hd[8]; readn(hd, 8);
+		if (kwt) { if (!frames) T[4] = now_s(); frames++; }
 		uint32_t len = u32(hd) - 4, op = u32(hd + 4); // len counts the op word
 		if (len + 1 > reqcap) { reqcap = len + 1 + (1 << 16); req = realloc(req, reqcap); if (!req) die("oom"); }
 		readn(req, len); req[len] = 0; // paths are NUL terminated by the host; the extra byte keeps b[len-1] in bounds

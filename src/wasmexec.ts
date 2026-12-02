@@ -203,7 +203,7 @@ const ftype = (mode) => { switch (mode & 0o170000) { case 0o060000: return 1; ca
 class Exit { constructor(c) { this.code = c; } }
 const enc = new TextEncoder(), dec = new TextDecoder();
 // Reported by every run, so a run shows which shim code executed (the Loader id also names the shim's sha256).
-const SHIM_REV = "r4a";
+const SHIM_REV = "r5a";
 
 function wasi(st) {
 	const { sys } = st;
@@ -320,9 +320,13 @@ function wasi(st) {
 	// Write mirror for files this program creates (env KWWM=<cap MiB>, off by default): a file opened O_CREAT|O_EXCL
 	// for writing is new and private to this run, so every byte of it passed through fd_write/fd_pwrite here; preads
 	// of it (index-pack re-reads the pack it is writing, one pread per object) are served from that copy. Writes still
-	// go to the guest first. The mirror is dropped on close, truncate, read() through the fd, or when it would pass the cap.
+	// go to the guest first. The mirror is dropped on close, truncate, read() through the fd, or when it would pass the cap,
+	// and when any other open (by any path, O_TRUNC included) lands on the same file (dev:ino from the open's stat;
+	// unknown stat drops every mirror): writes through that second fd would not pass through this fd.
 	const WMCAP = (Number((st.environ.find((e) => e.startsWith("KWWM=")) ?? "").slice(5)) || 0) * 1048576;
-	const wm = new Map(); // fd -> { buf, len, pos }
+	const wm = new Map(); // fd -> { buf, len, pos, key: "dev:ino" }
+	const inode = (sb) => { const v = new DataView(sb.buffer, sb.byteOffset, 16); return v.getBigUint64(0, true) + ":" + v.getBigUint64(8, true); };
+	function wmReopen(fd, key) { for (const [f, m] of wm) if (f !== fd && (key === "0:0" || m.key === key)) wm.delete(f); }
 	function wmPut(fd, at, b) {
 		const m = wm.get(fd); if (!m) return;
 		const end = at + b.length;
@@ -425,7 +429,9 @@ function wasi(st) {
 			if (r.data.length > 64 || (r.data.length === 64 && (rw || 1) === 1 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
 				whole.set(r.ret, { stat: r.data.slice(0, 64), data: r.data.slice(64), pos: 0 });
 			else if (RCB && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) rcFiles.add(r.ret);
-			if (WMCAP && (rw & 2) && (of & 5) === 5 && !(ff & 1)) wm.set(r.ret, { buf: new Uint8Array(65536), len: 0, pos: 0 });
+			const key = r.data.length >= 64 ? inode(r.data) : "0:0";
+			if (wm.size) wmReopen(r.ret, key);
+			if (WMCAP && (rw & 2) && (of & 5) === 5 && !(ff & 1) && key !== "0:0") wm.set(r.ret, { buf: new Uint8Array(65536), len: 0, pos: 0, key });
 			if (RA && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) raFiles.add(r.ret);
 			dv().setUint32(fdp, r.ret, true); return 0;
 		}),

@@ -23,7 +23,8 @@ the run gets a new isolate.
 
 Shim env switches: `KWWM=<MiB>` write mirror: preads of a file this program created (O_CREAT|O_EXCL, not O_APPEND) are
 served from the bytes it wrote (index-pack re-reads its output pack once per object: 18,760 of 19,151 round trips on
-tj/commander.js), `KWRA=1` sequential read-ahead (no gain measured in local workerd), `KWTRACE=1` syscall trace.
+tj/commander.js). It is dropped on close, truncate, read() through the fd, past the cap, and when another open of the same
+file (dev:ino, any path) happens in the same run; wmedge/wmedge.c checks these (and rename, unlink, ftruncate) against wmedge/expected.txt (native and node:wasi output). `KWRA=1` sequential read-ahead (no gain measured in local workerd), `KWTRACE=1` syscall trace.
 
 Loader id: `wx-<module sha256>-<sha256 of the shim source, 16 hex>`, so a loaded isolate can only ever run the shim of the
 Worker version that asked for it; every run reports `shimRev`, `shim` and `hostVersion`. A VM Durable Object that stays
