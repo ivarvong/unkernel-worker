@@ -493,7 +493,9 @@ if (process.env.E2E_WASM_IPACK === "1") stages.push(["wasm/index-pack", async ()
 	// `git clone` with index-pack as whole-program wasm (tools/wasmexec/git: git-wrap overlay, kwrun, git.wasm; needs
 	// LOADER + GOLDEN + WASM_EXEC=1). No network: the source repo is made in the guest with fast-import (300 commits,
 	// 900 objects). The wasm clone's .idx must equal stock git's, fsck must pass, and the run must have used the
-	// write mirror (KWWM). E2E_KWRUN / E2E_GIT_WASM: the built kwrun (aarch64) and git.wasm.
+	// write mirror (KWWM), and the loaded isolate's live bytes (module + every run in it, at their most) must stay
+	// within its 64 MiB budget. E2E_KWRUN / E2E_GIT_WASM: the built kwrun (aarch64) and git.wasm. E2E_WASM_KWMEM=<MiB>
+	// sets the run's wasm memory cap (KWMEM; default 32): a cap below what index-pack needs must fail the stage.
 	const kw = process.env.E2E_KWRUN ?? "", gw = process.env.E2E_GIT_WASM ?? "", dir = new URL("./wasmexec/git/", import.meta.url).pathname;
 	if (!existsSync(kw) || !existsSync(gw)) return { skip: "set E2E_KWRUN and E2E_GIT_WASM to the built kwrun and git.wasm" };
 	const vm = `${tag}-wip`;
@@ -507,7 +509,7 @@ if (process.env.E2E_WASM_IPACK === "1") stages.push(["wasm/index-pack", async ()
 	const j = await run(vm, [
 		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && sudo mkdir -p /usr/local/bin /usr/local/lib && sudo install -m755 ~/kwrun /usr/local/bin/kwrun && sudo install -m644 ~/git.wasm /usr/local/lib/git.wasm && { echo $(sha256sum /usr/local/lib/git.wasm | cut -c1-64) $(stat -c %s /usr/local/lib/git.wasm) | sudo tee /usr/local/lib/git.wasm.sha256 >/dev/null; } && sh ~/mk-overlay.sh ~/wx /usr/bin/git $(git --exec-path) ~/git-wrap",
 		`cd ~ && rm -rf src && git init -q src && ${gen} | git -C src fast-import --quiet && git -C src config pack.threads 1 && git -C src count-objects -v | grep in-pack`,
-		clone("stock"), clone("wasm", "GIT_EXEC_PATH=/home/user/wx"),
+		clone("stock"), clone("wasm", `GIT_EXEC_PATH=/home/user/wx${process.env.E2E_WASM_KWMEM ? ` KWMEM=${process.env.E2E_WASM_KWMEM}` : ""}`),
 	], { memoryMiB: 96, timeoutSec: 600 });
 	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup", brief(j));
 	const kv = (r) => Object.fromEntries(String(r.out ?? "").trim().split(/\s+/).map((x) => x.split("=")));
@@ -517,7 +519,9 @@ if (process.env.E2E_WASM_IPACK === "1") stages.push(["wasm/index-pack", async ()
 	must(wasm.rc === "0" && wasm.fsck === "0", "wasm clone rc or fsck", ctx);
 	must(wasm.idx === stock.idx, `wasm .idx ${wasm.idx} != stock ${stock.idx}`, ctx);
 	must(ip && ip.code === 0, "no wasm index-pack run with write-mirror hits (did the overlay fall back?)", ctx);
-	return `idx ${stock.idx.slice(0, 12)} both ways, fsck 0/0; wasm index-pack ${ip.calls} calls, ${ip.wmHits} mirror hits, launch ${ip.launchMs} ms, shim ${ip.shim} (${ip.shimRev})`;
+	const isoMax = ip.fixed + Math.max(ip.live.iso, ip.isoLiveMax);
+	must(isoMax <= 64 * 1048576 && ip.budget === 64 * 1048576, `loaded isolate live ${isoMax} B > 64 MiB budget`, ctx);
+	return `idx ${stock.idx.slice(0, 12)} both ways, fsck 0/0; wasm index-pack ${ip.calls} calls, ${ip.wmHits} mirror hits / ${ip.wmMiss} misses, launch ${ip.launchMs} ms, shim ${ip.shim} (${ip.shimRev}); isolate live max ${isoMax} B (module ${ip.fixed}, mem ${ip.live.mem}, mirror ${ip.live.wm}, whole ${ip.live.whole}, io ${ip.live.io}) <= 64 MiB`;
 }]);
 
 if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {

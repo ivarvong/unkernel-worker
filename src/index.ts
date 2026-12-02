@@ -745,7 +745,7 @@ export class VM extends DurableObject {
 				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats }, wx0 = { ...wasmExecStats };
 				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
 				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, NATIVEFN_PEAKS.has(k) ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
-				if (wasmExecStats.conns !== wx0.conns) entry.wasmExec = { conns: wasmExecStats.conns - wx0.conns, frames: wasmExecStats.frames - wx0.frames, bytesIn: wasmExecStats.bytesIn - wx0.bytesIn, bytesOut: wasmExecStats.bytesOut - wx0.bytesOut, loads: wasmExecStats.loads - wx0.loads, uploads: wasmExecStats.uploads - wx0.uploads, uploadBytes: wasmExecStats.uploadBytes - wx0.uploadBytes, runs: wasmExecStats.runs.slice(-(wasmExecStats.conns - wx0.conns)) };
+				if (wasmExecStats.conns !== wx0.conns) entry.wasmExec = { conns: wasmExecStats.conns - wx0.conns, frames: wasmExecStats.frames - wx0.frames, bytesIn: wasmExecStats.bytesIn - wx0.bytesIn, bytesOut: wasmExecStats.bytesOut - wx0.bytesOut, loads: wasmExecStats.loads - wx0.loads, uploads: wasmExecStats.uploads - wx0.uploads, uploadBytes: wasmExecStats.uploadBytes - wx0.uploadBytes, refusals: wasmExecStats.refusals - wx0.refusals, frameBufMax: wasmExecStats.frameBufMax, runs: wasmExecStats.runs.slice(-(wasmExecStats.conns - wx0.conns)) };
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;
