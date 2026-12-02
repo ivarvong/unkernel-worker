@@ -4,8 +4,12 @@
 // (the module is the received bytes; the id is their sha256, so a second run reuses the compiled isolate), and the
 // module's file/process syscalls go back over the same connection to kwrun, which executes them as real Linux
 // syscalls in the guest. The WASI imports that need the guest are JSPI (WebAssembly.Suspending) imports, so the
-// program stays synchronous. Clocks, random, args and environ are served on the host; stdout/stderr writes are
-// buffered (64 KiB) and sent in one WRITEV; small read-only files arrive whole with their open reply.
+// program stays synchronous. Clocks, random, args and environ are served on the host. A round trip to the guest
+// costs about 0.25 ms, so the shim makes few: writes (any fd), close, times, mode and umask are deferred and sent in
+// one frame before the next request that needs a reply; a regular file opened read-only is read 256 KiB at a time
+// at an offset kept here; other fds are read 64 KiB at a time; small read-only files arrive whole with their open
+// reply; fd_fdstat_get of an fd the program opened is answered from the open. The "kwhost" imports serve what
+// WASI preview1 lacks to tools/wasmexec/kwcompat.c (chmod, umask, the mode of open and mkdir, dup).
 //
 // Off by default: on only when the env has a LOADER binding (Worker Loader) and WASM_EXEC is "1".
 import type { KernelInstance } from "../unkernel/js/core/instance.ts";
@@ -16,7 +20,7 @@ export const WASMEXEC_PORT = 5556;
 const MAX_WASM = 64 << 20;
 
 interface Loader { get(id: string, cb: () => unknown): { getEntrypoint(): { run(a: unknown): Promise<RunResult> } } }
-interface RunResult { code: number; trap: string | null; calls: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
+interface RunResult { code: number; trap: string | null; calls: number; deferred: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
 
 /** Per-isolate counters; index.ts may report the per-command difference. */
 export const wasmExecStats = { conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, loads: 0, loadMs: 0, runs: [] as unknown[] };
@@ -110,11 +114,11 @@ const SHIM = String.raw`import { WorkerEntrypoint } from "cloudflare:workers";
 import mod from "./prog.wasm";
 import zlib from "node:zlib";
 import { createHash } from "node:crypto";
-const OP = { EXIT: 1, WRITEV: 2, READ: 3, PREAD: 4, PWRITE: 5, OPENAT: 6, CLOSE: 7, SEEK: 8, FSTAT: 9, FSTATAT: 10, GETDENTS: 11, MKDIRAT: 12, UNLINKAT: 13, RENAMEAT: 14, GETFL: 15, READLINKAT: 16, FTRUNCATE: 17, FSYNC: 18, BATCH: 19 };
+const OP = { EXIT: 1, WRITEV: 2, READ: 3, PREAD: 4, PWRITE: 5, OPENAT: 6, CLOSE: 7, SEEK: 8, FSTAT: 9, FSTATAT: 10, GETDENTS: 11, MKDIRAT: 12, UNLINKAT: 13, RENAMEAT: 14, GETFL: 15, READLINKAT: 16, FTRUNCATE: 17, FSYNC: 18, BATCH: 19, CHMOD: 20, UTIMENS: 21, DUP: 22, SYMLINKAT: 23, LINKAT: 24, UMASK: 25 };
 // Linux errno -> WASI errno
 const EMAP = { 1: 63, 2: 44, 5: 29, 9: 8, 11: 6, 12: 48, 13: 2, 16: 10, 17: 20, 18: 75, 20: 54, 21: 31, 22: 28, 24: 33, 25: 59, 27: 22, 28: 51, 29: 70, 30: 69, 31: 34, 32: 64, 36: 37, 38: 52, 39: 55, 40: 32, 95: 58, 110: 73 };
 const werr = (r) => EMAP[-r] ?? 29;
-const ftype = (mode) => { switch (mode & 0o170000) { case 0o060000: return 1; case 0o020000: return 2; case 0o040000: return 3; case 0o100000: return 4; case 0o140000: return 6; case 0o120000: return 7; case 0o010000: return 0; default: return 0; } };
+const ftype = (mode) => { switch (mode & 0o170000) { case 0o060000: return 1; case 0o020000: return 2; case 0o040000: return 3; case 0o100000: return 4; case 0o140000: return 6; case 0o120000: return 7; case 0o010000: return 6; default: return 0; } }; // a FIFO is a stream socket: wasi-libc's S_IFIFO is its S_IFSOCK
 class Exit { constructor(c) { this.code = c; } }
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -158,24 +162,69 @@ function wasi(st) {
 		const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
 		return { ret: v.getInt32(0, true), data: r.subarray(4) };
 	}
-	// stdout/stderr buffer: ordered (fd, bytes) chunks
+	// Deferred requests, in order: writes at an fd's offset as [fd, bytes], and the requests whose reply the program
+	// does not wait for (close, times, mode, umask) as { op, body }. They are sent in one frame before any other
+	// request (call), at OUT_MAX bytes, and at exit, so the guest sees every effect in program order.
 	let out = [], outN = 0;
+	const OUT_MAX = 256 << 10;
+	// The first deferred request that failed is reported by the next fd_write, fd_close or fd_sync (any fd).
+	let outErr = 0;
+	const takeErr = () => { const e = outErr; outErr = 0; return e; };
+	const defer = (op, fields, tail) => { const body = req(op, fields, tail).subarray(8); out.push({ op, body }); outN += body.length; st.deferred++; };
 	async function flushOut() {
-		if (!outN) return 0;
-		const b = new Uint8Array(outN + 8 * out.length), v = new DataView(b.buffer); let o = 0;
-		for (const [fd, d] of out) { v.setUint32(o, fd, true); v.setUint32(o + 4, d.length, true); b.set(d, o + 8); o += 8 + d.length; }
-		out = []; outN = 0;
-		const r = await callRaw(OP.WRITEV, [], b);
-		return r.ret;
+		if (!out.length) return 0;
+		const q = out, parts = []; out = []; outN = 0;
+		for (let i = 0; i < q.length;) { // consecutive writes become one WRITEV
+			if (!Array.isArray(q[i])) { parts.push(q[i++]); continue; }
+			let n = 0, j = i; while (j < q.length && Array.isArray(q[j])) n += 8 + q[j++][1].length;
+			const b = new Uint8Array(n), v = new DataView(b.buffer); let o = 0;
+			for (; i < j; i++) { const [fd, d] = q[i]; v.setUint32(o, fd, true); v.setUint32(o + 4, d.length, true); b.set(d, o + 8); o += 8 + d.length; }
+			parts.push({ op: OP.WRITEV, body: b });
+		}
+		let ret = 0;
+		if (parts.length === 1) ret = (await callRaw(parts[0].op, [], parts[0].body)).ret;
+		else { // BATCH: repeated [u32 len][u32 op][body]; the reply is repeated [i32 ret][u32 plen][payload]
+			const b = new Uint8Array(parts.reduce((a, x) => a + 8 + x.body.length, 0)), v = new DataView(b.buffer); let o = 0;
+			for (const x of parts) { v.setUint32(o, x.body.length, true); v.setUint32(o + 4, x.op, true); b.set(x.body, o + 8); o += 8 + x.body.length; }
+			const r = await callRaw(OP.BATCH, [], b), rv = new DataView(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+			for (let p = 0; p + 8 <= r.data.length; p += 8 + rv.getUint32(p + 4, true)) { const x = rv.getInt32(p, true); if (x < 0) { ret = x; break; } }
+		}
+		if (ret < 0 && !outErr) outErr = ret;
+		return ret;
 	}
+	// umask is kept here and sent (deferred) only before a request that creates something; the first call asks the guest.
+	let hostMask = null, guestMask = null;
+	const syncMask = () => { if (hostMask !== null && hostMask !== guestMask) { defer(OP.UMASK, [hostMask]); guestMask = hostMask; } };
+	// fds this program opened: { mode, ff } from the open, so fd_fdstat_get needs no request.
+	const fdinfo = new Map();
+	// Read buffers. rbf: a regular file this program opened read-only. Nobody else holds that fd, so its offset lives
+	// here (pos) and every refill is a PREAD of at least RB bytes: wasi-libc's stdio asks for 1 KiB at a time.
+	// sb: bytes read ahead from any other fd (stdin, a pipe); returned to a seekable fd at exit or before a seek.
+	const RB = 256 << 10, SB = 64 << 10;
+	const rbf = new Map(), sb = new Map();
+	async function rbRead(f, fd, ip, n, nr) {
+		const want = iovLen(ip, n);
+		if (!f.buf || f.pos < f.at || f.pos >= f.at + f.buf.length) {
+			const r = await call(OP.PREAD, [fd, Math.max(Math.min(want, 4 << 20), RB), BigInt(f.pos)]);
+			if (r.ret < 0) return werr(r.ret);
+			f.buf = r.data; f.at = f.pos;
+		}
+		const k = scatter(ip, n, f.buf.subarray(f.pos - f.at)); f.pos += k;
+		dv().setUint32(nr, k, true); return 0;
+	}
+	async function sbSettle(fd) { const l = sb.get(fd); if (!l) return; sb.delete(fd); await callRaw(OP.SEEK, [fd, 1, BigInt(-l.length)]); }
 	// small read-only files the guest sent whole on open: fd -> { data, pos }
 	const whole = new Map();
 	const dirs = new Map(); // fd -> entries [{ino,type,name}]
-	const stat64 = (d, p, s) => { // s = 64-byte stat payload -> WASI filestat at p
-		const sv = new DataView(s.buffer, s.byteOffset, 64);
+	// s = 64-byte stat payload (kwrun.c statout) -> WASI filestat at p. WASI has no permission bits or owner: they
+	// go in the 7 padding bytes after the filetype, as mode (12 bits) | uid (22) | gid (22), which wasi-libc ignores
+	// and tools/wasmexec/kwcompat.c's stat calls read.
+	const stat64 = (d, p, s) => {
+		const sv = new DataView(s.buffer, s.byteOffset, 64), mode = sv.getUint32(16, true);
 		d.setBigUint64(p, sv.getBigUint64(0, true), true); d.setBigUint64(p + 8, sv.getBigUint64(8, true), true);
-		d.setUint8(p + 16, ftype(Number(sv.getBigUint64(16, true)))); for (let i = 17; i < 24; i++) d.setUint8(p + i, 0);
-		d.setBigUint64(p + 24, sv.getBigUint64(24, true), true); d.setBigUint64(p + 32, sv.getBigUint64(32, true), true);
+		const ext = BigInt(mode & 0o7777) | BigInt(Math.min(sv.getUint32(20, true), 0x3fffff)) << 12n | BigInt(Math.min(sv.getUint32(28, true), 0x3fffff)) << 34n;
+		d.setBigUint64(p + 16, BigInt(ftype(mode)) | ext << 8n, true);
+		d.setBigUint64(p + 24, BigInt(sv.getUint32(24, true)), true); d.setBigUint64(p + 32, sv.getBigUint64(32, true), true);
 		d.setBigUint64(p + 40, sv.getBigUint64(40, true), true); d.setBigUint64(p + 48, sv.getBigUint64(48, true), true); d.setBigUint64(p + 56, sv.getBigUint64(56, true), true);
 	};
 	const iovs = (p, n) => { const d = dv(), a = []; for (let i = 0; i < n; i++) a.push([d.getUint32(p + 8 * i, true), d.getUint32(p + 8 * i + 4, true)]); return a; };
@@ -243,11 +292,11 @@ function wasi(st) {
 		fd_prestat_get(fd, p) { const n = preopen[fd]; if (n === undefined) return 8; const d = dv(); d.setUint32(p, 0, true); d.setUint32(p + 4, enc.encode(n).length, true); return 0; },
 		fd_prestat_dir_name(fd, p, n) { const s = preopen[fd]; if (s === undefined) return 8; u8().set(enc.encode(s).subarray(0, n), p); return 0; },
 		fd_write: S(async (fd, ip, n, nw) => {
+			// Every fd: writes are kept in order and sent before any other request (call), at OUT_MAX, and at exit.
+			if (outErr) return werr(takeErr());
 			const b = gather(ip, n);
-			if (fd === 1 || fd === 2) { out.push([fd, b]); outN += b.length; if (outN >= 65536) { const r = await flushOut(); if (r < 0) return werr(r); } dv().setUint32(nw, b.length, true); return 0; }
-			await flushOut();
-			const hb = new Uint8Array(8 + b.length), hv = new DataView(hb.buffer); hv.setUint32(0, fd, true); hv.setUint32(4, b.length, true); hb.set(b, 8);
-			const r = await callRaw(OP.WRITEV, [], hb); if (r.ret < 0) return werr(r.ret);
+			out.push([fd, b]); outN += b.length;
+			if (outN >= OUT_MAX) { const r = await flushOut(); if (r < 0) return werr(takeErr()); }
 			dv().setUint32(nw, b.length, true); return 0;
 		}),
 		fd_pwrite: S(async (fd, ip, n, off, nw) => { const b = gather(ip, n); const r = await call(OP.PWRITE, [fd, 0, off], b); if (r.ret < 0) return werr(r.ret); dv().setUint32(nw, r.ret, true); return 0; }),
@@ -255,9 +304,12 @@ function wasi(st) {
 			const w = whole.get(fd), want = iovLen(ip, n);
 			if (w) { const k = scatter(ip, n, w.data.subarray(w.pos)); w.pos += k; dv().setUint32(nr, k, true); return 0; }
 			if (RA && raFiles.has(fd) && want >= 65536) return readAhead(fd, ip, n, Math.min(want, 4 << 20), nr);
-			const r = await call(OP.READ, [fd, Math.max(Math.min(want, 4 << 20), 0)]);
-			if (r.ret < 0) return werr(r.ret);
-			dv().setUint32(nr, scatter(ip, n, r.data), true); return 0;
+			const f = rbf.get(fd); if (f) return rbRead(f, fd, ip, n, nr);
+			let d = sb.get(fd);
+			if (!d) { const r = await call(OP.READ, [fd, Math.max(Math.min(want, 4 << 20), SB)]); if (r.ret < 0) return werr(r.ret); d = r.data; }
+			const k = scatter(ip, n, d);
+			if (k < d.length) sb.set(fd, d.subarray(k)); else sb.delete(fd);
+			dv().setUint32(nr, k, true); return 0;
 		}),
 		fd_pread: S(async (fd, ip, n, off, nr) => {
 			const w = whole.get(fd);
@@ -270,26 +322,31 @@ function wasi(st) {
 		fd_seek: S(async (fd, off, wh, p) => {
 			const w = whole.get(fd);
 			if (w) { const base = wh === 0 ? 0 : wh === 1 ? w.pos : w.data.length; const np = base + Number(off); if (np < 0) return 28; w.pos = np; dv().setBigUint64(p, BigInt(np), true); return 0; }
+			const f = rbf.get(fd);
+			if (f && wh !== 2) { const np = (wh === 0 ? 0 : f.pos) + Number(off); if (np < 0) return 28; f.pos = np; dv().setBigUint64(p, BigInt(np), true); return 0; }
+			if (sb.has(fd)) { await flushOut(); await sbSettle(fd); }
 			const r = await call(OP.SEEK, [fd, wh, off]); // wasi whence 0 SET 1 CUR 2 END == linux
 			if (r.ret < 0) return werr(r.ret);
+			if (f) f.pos = Number(new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true));
 			dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0;
 		}),
-		fd_tell: S(async (fd, p) => { const w = whole.get(fd); if (w) { dv().setBigUint64(p, BigInt(w.pos), true); return 0; } const r = await call(OP.SEEK, [fd, 1, 0n]); if (r.ret < 0) return werr(r.ret); dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0; }),
-		fd_close: S(async (fd) => { rcDrop(fd); whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); const r = await call(OP.CLOSE, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
+		fd_tell: S(async (fd, p) => { const w = whole.get(fd); if (w) { dv().setBigUint64(p, BigInt(w.pos), true); return 0; } const f = rbf.get(fd); if (f) { dv().setBigUint64(p, BigInt(f.pos), true); return 0; } if (sb.has(fd)) { await flushOut(); await sbSettle(fd); } const r = await call(OP.SEEK, [fd, 1, 0n]); if (r.ret < 0) return werr(r.ret); dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0; }),
+		fd_close(fd) { rcDrop(fd); whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); rbf.delete(fd); sb.delete(fd); fdinfo.delete(fd); defer(OP.CLOSE, [fd]); return outErr ? werr(takeErr()) : 0; },
 		fd_filestat_get: S(async (fd, p) => { const w = whole.get(fd); if (w) { stat64(dv(), p, w.stat); return 0; } const r = await call(OP.FSTAT, [fd]); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
 		fd_fdstat_get: S(async (fd, p) => {
 			const d0 = dv();
 			if (preopen[fd] !== undefined) { d0.setUint8(p, 3); d0.setUint16(p + 2, 0, true); d0.setBigUint64(p + 8, 0xffffffffffffffffn, true); d0.setBigUint64(p + 16, 0xffffffffffffffffn, true); return 0; }
-			const w = whole.get(fd); let mode, fl = 0;
-			if (w) mode = Number(new DataView(w.stat.buffer, w.stat.byteOffset, 64).getBigUint64(16, true));
-			else { const r = await call(OP.GETFL, [fd]); if (r.ret < 0) return werr(r.ret); fl = r.ret; mode = Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)); }
+			const w = whole.get(fd), fi = fdinfo.get(fd); let mode, fl = 0;
+			if (fi) { mode = fi.mode; fl = (fi.ff & 1 ? 0o2000 : 0) | (fi.ff & 4 ? 0o4000 : 0); }
+			else if (w) mode = new DataView(w.stat.buffer, w.stat.byteOffset, 64).getUint32(16, true);
+			else { const r = await call(OP.GETFL, [fd]); if (r.ret < 0) return werr(r.ret); fl = r.ret; mode = new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true); }
 			const d = dv(); d.setUint8(p, ftype(mode)); d.setUint8(p + 1, 0);
 			d.setUint16(p + 2, (fl & 0o2000 ? 1 : 0) | (fl & 0o4000 ? 4 : 0), true);
 			d.setBigUint64(p + 8, 0xffffffffffffffffn, true); d.setBigUint64(p + 16, 0xffffffffffffffffn, true); return 0;
 		}),
 		fd_fdstat_set_flags() { return 0; },
 		fd_filestat_set_size: S(async (fd, n) => { const r = await call(OP.FTRUNCATE, [fd, 0, n]); return r.ret < 0 ? werr(r.ret) : 0; }),
-		fd_sync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
+		fd_sync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); if (outErr) return werr(takeErr()); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_datasync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
 		fd_advise() { return 0; },
 		fd_readdir: S(async (fd, bp, bl, cookie, used) => {
@@ -312,41 +369,65 @@ function wasi(st) {
 		}),
 		path_open: S(async (dirfd, lk, pp, pl, of, rb, ri, ff, fdp) => {
 			const rw = ((rb & 0x2n) || (rb & 0x4000n) ? 1 : 0) | (rb & 0x40n ? 2 : 0); // FD_READ | FD_READDIR -> read; FD_WRITE -> write
-			const r = await call(OP.OPENAT, [dirfd, of, ff, rw || 1, lk], cstr(str(pp, pl)));
+			if (of & 1) syncMask();
+			const r = await call(OP.OPENAT, [dirfd, of, ff, rw || 1, lk, takeMode(0o666)], cstr(str(pp, pl)));
 			if (r.ret < 0) return werr(r.ret);
-			if (r.data.length > 64 || (r.data.length === 64 && (rw || 1) === 1 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
+			if (r.data.length >= 64) fdinfo.set(r.ret, { mode: new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true), ff });
+			if (r.data.length > 64 || (r.data.length === 64 && (rw || 1) === 1 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
 				whole.set(r.ret, { stat: r.data.slice(0, 64), data: r.data.slice(64), pos: 0 });
-			else if (RCB && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) rcFiles.add(r.ret);
-			if (RA && (rw || 1) === 1 && r.data.length === 64 && (Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(16, true)) & 0o170000) === 0o100000) raFiles.add(r.ret);
+			else if (RCB && (rw || 1) === 1 && r.data.length === 64 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000) rcFiles.add(r.ret);
+			if (!RA && !RCB && !whole.has(r.ret) && (rw || 1) === 1 && r.data.length === 64 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000) rbf.set(r.ret, { pos: 0, buf: null, at: 0 });
+			if (RA && (rw || 1) === 1 && r.data.length === 64 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000) raFiles.add(r.ret);
 			dv().setUint32(fdp, r.ret, true); return 0;
 		}),
 		path_filestat_get: S(async (dirfd, lk, pp, pl, p) => { const r = await call(OP.FSTATAT, [dirfd, lk], cstr(str(pp, pl))); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
-		path_create_directory: S(async (dirfd, pp, pl) => { const r = await call(OP.MKDIRAT, [dirfd], cstr(str(pp, pl))); return r.ret < 0 ? werr(r.ret) : 0; }),
+		path_create_directory: S(async (dirfd, pp, pl) => { syncMask(); const r = await call(OP.MKDIRAT, [dirfd, takeMode(0o777)], cstr(str(pp, pl))); return r.ret < 0 ? werr(r.ret) : 0; }),
 		path_unlink_file: S(async (dirfd, pp, pl) => { const r = await call(OP.UNLINKAT, [dirfd, 0], cstr(str(pp, pl))); return r.ret < 0 ? werr(r.ret) : 0; }),
 		path_remove_directory: S(async (dirfd, pp, pl) => { const r = await call(OP.UNLINKAT, [dirfd, 1], cstr(str(pp, pl))); return r.ret < 0 ? werr(r.ret) : 0; }),
 		path_rename: S(async (fd1, p1, l1, fd2, p2, l2) => { const a = enc.encode(str(p1, l1)), b = enc.encode(str(p2, l2)), t = new Uint8Array(a.length + b.length + 2); t.set(a); t.set(b, a.length + 1); const r = await call(OP.RENAMEAT, [fd1, fd2], t); return r.ret < 0 ? werr(r.ret) : 0; }),
+		path_symlink: S(async (tp, tl, dirfd, pp, pl) => { const a = enc.encode(str(tp, tl)), b = enc.encode(str(pp, pl)), t = new Uint8Array(a.length + b.length + 2); t.set(a); t.set(b, a.length + 1); const r = await call(OP.SYMLINKAT, [dirfd], t); return r.ret < 0 ? werr(r.ret) : 0; }),
+		path_link: S(async (fd1, lk, p1, l1, fd2, p2, l2) => { const a = enc.encode(str(p1, l1)), b = enc.encode(str(p2, l2)), t = new Uint8Array(a.length + b.length + 2); t.set(a); t.set(b, a.length + 1); const r = await call(OP.LINKAT, [fd1, fd2, lk], t); return r.ret < 0 ? werr(r.ret) : 0; }),
 		path_readlink: S(async (dirfd, pp, pl, bp, bl, used) => { const r = await call(OP.READLINKAT, [dirfd], cstr(str(pp, pl))); if (r.ret < 0) return werr(r.ret); const k = Math.min(bl, r.data.length); u8().set(r.data.subarray(0, k), bp); dv().setUint32(used, k, true); return 0; }),
-		path_filestat_set_times() { return 0; },
-		fd_filestat_set_times() { return 0; },
+		path_filestat_set_times(dirfd, lk, pp, pl, at, mt, fl) { defer(OP.UTIMENS, [dirfd, lk, fl, 0, at, mt], cstr(str(pp, pl))); return 0; },
+		fd_filestat_set_times(fd, at, mt, fl) { defer(OP.UTIMENS, [fd, 0, fl, 0, at, mt], cstr("")); return 0; },
 		poll_oneoff() { return 52; },
 	};
 	// "kwhost" imports: native host code for hot pure functions (node:crypto SHA-256, node:zlib deflate/inflate);
 	// synchronous, they touch only wasm memory.
+	// WASI's path_open and path_create_directory carry no mode: kwcompat.c's open and mkdir name it first (mode).
+	let nextMode = -1;
+	const takeMode = (d) => { const m = nextMode < 0 ? d : nextMode; nextMode = -1; return m; };
 	const hashes = new Map(); let hid = 0;
 	const host = {
 		sha_new() { hashes.set(++hid, createHash("sha256")); return hid; },
 		sha_update(h, p, n) { hashes.get(h).update(u8().subarray(p, p + n)); },
 		sha_final(h, o) { u8().set(hashes.get(h).digest(), o); hashes.delete(h); },
 		deflate(p, n, d, cap, level) { const z = zlib.deflateSync(u8().subarray(p, p + n), { level }); if (z.length > cap) return -1; u8().set(z, d); return z.length; },
+		// tools/wasmexec/kwcompat.c: the mode calls WASI lacks; they return 0 or a negative Linux errno.
+		chmod(p, n, mode) { defer(OP.CHMOD, [0, mode], cstr(str(p, n))); return 0; },
+		fchmod(fd, mode) { defer(OP.CHMOD, [fd, mode], cstr("")); return 0; },
+		mode(m) { nextMode = m & 0o7777; },
+		umask: S(async (m) => {
+			if (hostMask === null) { const r = await call(OP.UMASK, [m]); hostMask = guestMask = m; return r.ret; }
+			const old = hostMask; hostMask = m; return old;
+		}),
+		// dup(old, -1) and dup2(old, new): the new fd shares the old one's offset, so it shares its host-side state too.
+		dup: S(async (old, nfd) => {
+			if (sb.has(old)) { await flushOut(); await sbSettle(old); }
+			const r = await call(OP.DUP, [old, nfd]); if (r.ret < 0) return r.ret;
+			for (const m of [whole, rbf, dirs, fdinfo]) { m.delete(r.ret); const v = m.get(old); if (v) m.set(r.ret, v); }
+			sb.delete(r.ret); rcDrop(r.ret); raFiles.delete(r.ret);
+			return r.ret;
+		}),
 		inflate(p, n, d, cap) { try { const z = zlib.inflateSync(u8().subarray(p, p + n)); if (z.length > cap) return -1; u8().set(z, d); return z.length; } catch { return -1; } },
 	};
-	const drain = async () => { if (ra && ra.p) { const p = ra.p; ra = null; await p; } };
+	const drain = async () => { if (ra && ra.p) { const p = ra.p; ra = null; await p; } for (const fd of [...sb.keys()]) await sbSettle(fd); };
 	return { imp, host, str, drain, setMem: (m) => { mem = m; }, flushOut, exit: async (code) => { await flushOut(); } };
 }
 
 export default class extends WorkerEntrypoint {
 	async run({ argv, environ, sys }) {
-		const st = { argv, environ, sys, calls: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
+		const st = { argv, environ, sys, calls: 0, deferred: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
 		const w = wasi(st);
 		const imports = {};
 		const trace = environ.includes("KWTRACE=1") ? [] : null;
@@ -370,7 +451,7 @@ export default class extends WorkerEntrypoint {
 		if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 			const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
 		const total = performance.now() - t0;
-		return { code, trap, trace, calls: st.calls, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
+		return { code, trap, trace, calls: st.calls, deferred: st.deferred, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
 	}
 }
 `;
