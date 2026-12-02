@@ -25,7 +25,8 @@ import { WEB_PATH, parseWebAdmin, vmId, type BenchSpec, type VmId } from "./web-
 import { UK, UK_PREFIX } from "./headers.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
 import { r2put, exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
-import { enableSwap, swapMiB } from "./swap.ts";
+import { enableHostSwap, enableSwap, swapMiB } from "./swap.ts";
+import { HostSwap } from "./hostswap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
@@ -715,9 +716,11 @@ export class VM extends DurableObject {
 				const v = llm.ledger.read();
 				return { mode: llm.kind, boot, vm: { ...v, costUsd: llmCostUsd(v), tokenBudget: llm.tokenBudget } };
 			} });
+			const hswap = cfg.swapDev === "host" && swap > 0 ? new HostSwap(this.ctx.storage.sql, swap) : null;
+			if (hswap) Object.defineProperty(out, "hostSwap", { enumerable: true, get: () => hswap.stats });
 			const vm = await createKernelOn(platform, {
 				jit: false, memoryMiB, distro: disk, net,
-				disks: [data],
+				disks: hswap ? [data, hswap] : [data],
 				// LOCAL kprof only: forced telemetry (js/core/telemetry.ts), stored in GOLDEN at kprof/<key>.kwtel.gz.
 				// LOCAL kotel only: live traces (kotel.ts) to OTEL_EXPORTER_OTLP_ENDPOINT, with per-request summaries in the reply.
 				...(tel ? { telemetry: { period: tel.period ?? 100000, ...(tel.otel && kotelOn(this.env) ? { otel: kotelOptions(this.env, `run-${this.ctx.id.toString().slice(0, 8)}`, { onTrace: traceLog.add }) } : {}) } } : {}),
@@ -732,7 +735,7 @@ export class VM extends DurableObject {
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
 			// Swap is on before the first command (swap.ts); a failure to turn it on is reported, not fatal.
-			out.swap = await within(enableSwap(vm, swap), 60000) ?? { mib: swap, ok: false, out: "timed out" };
+			out.swap = await within(hswap ? enableHostSwap(vm, swap) : enableSwap(vm, swap), 60000) ?? { mib: swap, ok: false, out: "timed out" };
 			for (const cmd of cmds) {
 				const t = Date.now(), i0 = icount(vm);
 				const entry: Record<string, unknown> = { cmd, state: "running" };

@@ -589,13 +589,15 @@ export interface DiskConfig {
 	zswap: boolean;
 	zswapPct: number;
 	zswapComp: "lz4" | "lzo" | "deflate" | "zstd" | "lz4hc" | "842";
+	/** Where swap lives: a swapfile on /data ("file"), or a volatile host swap device (hostswap.ts, spike; /run/ only). */
+	swapDev: "file" | "host";
 	/** The data disk's size: the kernel bundle's template (4 GiB); other sizes need another template. */
 	diskGiB: number;
 }
 
 export const DISK_DEFAULTS: DiskConfig = {
 	layout: DEFAULT_LAYOUT, dirtyBytes: 4 << 20, saveBytes: 2 << 20, rowCacheBytes: 4 << 20, goldenCacheBytes: 12 << 20, compactMiB: 64,
-	overlay: true, goldenKiB: 0, prefetchMiB: 0, memoryMiB: 96, swapMiB: 1024, zswap: true, zswapPct: ZSWAP_DEFAULT_PCT, zswapComp: "lz4", diskGiB: 4,
+	overlay: true, goldenKiB: 0, prefetchMiB: 0, memoryMiB: 96, swapMiB: 1024, zswap: true, zswapPct: ZSWAP_DEFAULT_PCT, zswapComp: "lz4", swapDev: "file", diskGiB: 4,
 };
 
 /** A config from defaults, then `base` (the VM Worker's env DISK_CONFIG), then `over` (the request), clamped. */
@@ -618,6 +620,7 @@ export function diskConfig(over?: unknown, base?: Partial<DiskConfig>): DiskConf
 		zswap: typeof o.zswap === "boolean" ? o.zswap : D.zswap,
 		zswapPct: num(o.zswapPct, 1, 50, D.zswapPct),
 		zswapComp: (["lz4", "lzo", "deflate", "zstd", "lz4hc", "842"] as const).includes(o.zswapComp as never) ? o.zswapComp : D.zswapComp,
+		swapDev: o.swapDev === "host" ? "host" : "file",
 		diskGiB: 4,
 	};
 }

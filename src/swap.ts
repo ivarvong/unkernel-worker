@@ -40,6 +40,27 @@ export function swapScript(mib: number): string {
 	].join("\n");
 }
 
+/**
+ * Root shell for the host swap device (hostswap.ts): find the kwblk disk of exactly `mib` MiB, mkswap it and turn
+ * it on with discard; zswap off (the host compresses). The same reclaim knobs as swapScript.
+ */
+export function hostSwapScript(mib: number): string {
+	return [
+		`dev=; for b in /sys/block/wd*; do [ "$(cat $b/size)" = "${mib * 2048}" ] && dev=/dev/\${b##*/}; done; [ -n "$dev" ] || { echo "no ${mib} MiB host swap disk"; exit 1; }`,
+		"grep -q \"^$dev \" /proc/swaps || { mkswap $dev >/dev/null && swapon -d $dev; } || exit 1",
+		"z=/sys/module/zswap/parameters; [ -d $z ] && echo 0 > $z/enabled",
+		...swapScript(mib).split("\n").slice(-2),
+	].join("\n");
+}
+
+/** Run hostSwapScript in a booted kernel, as root. */
+export async function enableHostSwap(vm: Parameters<typeof enableSwap>[0], mib: number): Promise<{ mib: number; ok: boolean; ms: number; out?: string }> {
+	const t = Date.now();
+	const r = await vm.exec("/bin/sh", ["-c", `if command -v sudo >/dev/null; then exec sudo sh -c "$0"; else exec sh -c "$0"; fi`, hostSwapScript(mib)]);
+	const out = (r.stdout + r.stderr).trim();
+	return { mib, ok: r.exitCode === 0, ms: Date.now() - t, ...(out ? { out: out.slice(-300) } : {}) };
+}
+
 /** A shell line that runs swapScript as root (for scripts that run as the guest user). */
 export function swapLine(mib: number): string {
 	return `sudo sh -c ${shq(swapScript(mib))}`;
