@@ -9,6 +9,8 @@ import kernelModule from "./unkernel.wasm";
 // (needs a kernel with the JIT tier, e.g. worker-kernel-b32c4f42). It checks the code bytes at every entry, so other
 // programs run interpreted as before.
 import aotBench from "./aot/bench.K.wasm";
+// The aot-in-vm 694c2e4 build of the same program (AOT="base"): the before of aot-fast's before/after.
+import aotBenchBase from "./aot/bench.base.K.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
 import { encodeSnapshotParts, streamedSnapshot, type KernelSnapshot } from "../unkernel/js/core/snapshot.ts";
 import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redis-bootstrap.ts";
@@ -94,9 +96,10 @@ let isolateRuns = 0;
  * Kernels of this isolate whose guest memory has been garbage-collected (a FinalizationRegistry on
  * each kernel's WebAssembly.Memory): evidence that Kernel.dispose() really lets the memory go.
  */
-/** kwemu tier options: interpreter only, or (AOT="1") the translated program in the JIT slots. */
+/** kwemu tier options: interpreter only, or the translated program in the JIT slots (AOT="1"; AOT="base": the older build). */
 function cpuTier(env: unknown): { jit: boolean; translated?: WebAssembly.Module } {
-	return (env as { AOT?: string }).AOT === "1" ? { jit: true, translated: aotBench } : { jit: false };
+	const aot = (env as { AOT?: string }).AOT;
+	return aot === "1" ? { jit: true, translated: aotBench } : aot === "base" ? { jit: true, translated: aotBenchBase } : { jit: false };
 }
 
 export const kernelsFreed = { n: 0, booted: 0 };

@@ -1,5 +1,5 @@
 # aarch64 static ELF -> wasm (wat) AOT translator spike.  usage: aot.py ELF OUT.wat MODEL(A|B)
-import sys, os, struct, collections, json
+import sys, os, re, struct, collections, json
 import capstone
 from capstone import arm64 as A
 ELF, OUT, MODEL = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -68,6 +68,17 @@ def isg(r): return bool(r) and (r[0] in 'xw' or r in ('sp', 'wsp'))
 class Fn:
     def __init__(s): s.used = set(); s.vused = set()
 
+def asz(i):  # bytes touched by a load/store (16 if unknown: conservative)
+    m = i.mnemonic
+    try:
+        r = canon(md.reg_name(i.operands[1 if m.startswith(('stxr', 'stlxr')) else 0].reg))
+    except Exception: return 16
+    if m == 'ldpsw': return 8
+    if m.endswith('sw'): return 4
+    if m.endswith('b') and m not in ('sub',): return 1
+    if m.endswith('h'): return 2
+    rs = {'x': 8, 'w': 4, 'q': 16, 'd': 8, 's': 4, 'h': 2, 'b': 1}.get(r[0], 16) if r not in ('sp', 'wsp', 'xzr', 'wzr') else (4 if r[0] == 'w' else 8)
+    return 2 * rs if m in ('ldp', 'stp', 'ldnp', 'stnp') else rs
 def tr_func(addr, name, size):
     F = Fn(); end = addr + size
     body_insns = [insns[a] for a in range(addr, end, 4) if a in insns]
@@ -164,7 +175,20 @@ def tr_func(addr, name, size):
         return a, None, None
     cache = ['g']
     def H(a):  # -> i32 host addr
-        if MODEL == 'K': return '(call $ea%s %s (i64.const %d))' % ('w' if CUR[0].mnemonic.startswith(STW) else 'r', a, CUR[0].address)
+        if MODEL == 'K':
+            w = CUR[0].mnemonic.startswith(STW)
+            if os.environ.get('KMEM', 'inline') == 'call': return '(call $ea%s %s (i64.const %d))' % ('w' if w else 'r', a, CUR[0].address)
+            # inline fast path (translator v2's P0 lesson): kwemu's data TLB entry at idx(a) must hold the page of the access's
+            # LAST byte, so one compare rejects both a miss and a page straddle (idx(a) never holds the next page's tag)
+            sz = asz(CUR[0]); off = 18184 if w else 1800
+            if os.environ.get('KMEM') == 'callx': return '(call $eax%s %s (i64.const %d) (i32.const %d))' % ('w' if w else 'r', a, CUR[0].address, sz)
+            last = '(local.get $ta)' if sz == 1 else '(i64.add (local.get $ta) (i64.const %d))' % (sz - 1)
+            fast = ('(block $ok (result i32) (local.set $ta %s) (local.set $te (i32.add (local.get $cpu) (i32.and (i32.wrap_i64 (i64.shr_u (local.get $ta) (i64.const 8))) (i32.const 16368)))) '
+                    '(drop (br_if $ok (i32.wrap_i64 (i64.add (i64.load offset=%d (local.get $te)) (local.get $ta))) (i64.eq (i64.load offset=%d (local.get $te)) (i64.shr_u %s (i64.const 12))))) ') % (a, off + 8, off, last)
+            slow = '(call $eas (local.get $ta) (i64.const %d) (i32.const %d) (i32.const %d))' % (CUR[0].address, sz, int(w))
+            if os.environ.get('NOTRY'):  # a fault comes back as $gflt; this frame exits itself
+                slow = '(local.set $ti2 %s) (if (global.get $gflt) (then (global.set $gflt (i32.const 0)) (local.set $xpc (i64.const %d)) (br $XB))) (local.get $ti2)' % (slow, CUR[0].address)
+            return fast + slow + ')'
         if MODEL != 'C': return '(call $ea %s)' % a
         c = cache[0]; stats['ea_' + c] += 1
         return '(block (result i32) (local.set $ta %s) (if (i64.ne (i64.shr_u (local.get $ta) (i64.const 12)) (local.get $lp%s)) (then (local.set $ld%s (call $eadelta (local.get $ta))) (local.set $lp%s (i64.shr_u (local.get $ta) (i64.const 12))))) (i32.wrap_i64 (i64.add (local.get $ta) (local.get $ld%s))))' % (a, c, c, c, c)
@@ -233,15 +257,35 @@ def tr_func(addr, name, size):
     sync_in = inval + ''.join('(local.set $%s (global.get $g%s))' % (r, r) for r in regs) + ''.join('(local.set $vl%d (global.get $gvl%d))(local.set $vh%d (global.get $gvh%d))' % (v, v, v, v) for v in vregs)
     sync_out = ('(global.set $fuel (local.get $fu))' if os.environ.get('FUEL') else '') + ''.join('(global.set $g%s (local.get $%s))' % (r, r) for r in regs) + ''.join('(global.set $gvl%d (local.get $vl%d))(global.set $gvh%d (local.get $vh%d))' % (v, v, v, v) for v in vregs)
     if MODEL == 'K': sync_in += '(local.set $fk (i32.const 6))(local.set $fr (i64.extend_i32_u (global.get $gnzcv)))'
-    bodytxt = ''.join(out).replace('@SYNCOUT@', sync_out).replace('@SYNCIN@', sync_in)
+    # ABI=2 (translator v2, adapted to exits that resume in kwemu): a call flushes the argument registers, x19-x30, sp and
+    # v0-v15 (the callee may store its callee-saved registers to the guest stack, and an exit resumes from that stack), and
+    # reloads only caller-saved x0-x18 and v0-v7/v16-v31; the callee loads arguments + callee-saved (x19-x30, sp, v0-v15)
+    # at entry 0 and returns only x0-x7 and v0-v7 (a frame entered mid-function by f returns everything). x9-x18 and v16-v31 are dead across a call under AAPCS.
+    GS = lambda r: '(global.set $g%s (local.get $%s))' % (r, r); LS = lambda r: '(local.set $%s (global.get $g%s))' % (r, r)
+    VS = lambda v: '(global.set $gvl%d (local.get $vl%d))(global.set $gvh%d (local.get $vh%d))' % (v, v, v, v)
+    VL = lambda v: '(local.set $vl%d (global.get $gvl%d))(local.set $vh%d (global.get $gvh%d))' % (v, v, v, v)
+    xn = lambda r: 99 if r == 'sp' else int(r[1:])
+    out_a = ''.join(GS(r) for r in regs if not 9 <= xn(r) <= 18) + ''.join(VS(v) for v in vregs if v < 16)
+    in_a = ''.join(LS(r) for r in regs if xn(r) <= 18) + ''.join(VL(v) for v in vregs if not 8 <= v < 16)
+    ret_a = ''.join(GS(r) for r in regs if xn(r) <= 7) + ''.join(VS(v) for v in vregs if v < 8)
+    ent_a = ''.join(LS(r) for r in regs if not 9 <= xn(r) <= 18) + ''.join(VL(v) for v in vregs if v < 16)
+    bodytxt = ''.join(out).replace('@SYNCOUTA@', out_a).replace('@SYNCINA@', in_a).replace('@SYNCRET@', '(if (local.get $entry) (then @SYNCOUT@) (else ' + ret_a + '))' if MODEL == 'K' else ret_a).replace('@SYNCOUT@', sync_out).replace('@SYNCIN@', sync_in)
+    if os.environ.get('ABI') == '2' and MODEL == 'K': sync_in = '(if (local.get $entry) (then ' + sync_in + ') (else ' + ent_a + '))'
+
     locs = ''.join('(local $%s i64)' % r for r in regs) + ''.join('(local $vl%d i64)(local $vh%d i64)' % (v, v) for v in vregs)
     if MODEL == 'K': locs = '(param $entry i32)' + locs
-    head = '(func $f%x ;; %s\n  %s (local $lbl i32)(local $fa i64)(local $fb i64)(local $fr i64)(local $fk i32)(local $t i64)(local $t2 i64)(local $ti i32)(local $ta i64)(local $lps i64)(local $lpg i64)(local $lds i64)(local $ldg i64)(local $fu i32)\n  %s\n' % (addr, name, locs, sync_in)
+    head = '(func $f%x ;; %s\n  %s (local $lbl i32)(local $fa i64)(local $fb i64)(local $fr i64)(local $fk i32)(local $t i64)(local $t2 i64)(local $ti i32)(local $ta i64)(local $lps i64)(local $lpg i64)(local $lds i64)(local $ldg i64)(local $fu i32)(local $te i32)(local $cpu i32)(local $ti2 i32)(local $xpc i64)\n  %s\n' % (addr, name, locs, ("(local.set $cpu (i32.wrap_i64 (global.get $gcpu)))" if MODEL == 'K' else '') + sync_in)
     disp = '(br_table %s (local.get $lbl))' % ' '.join('$E%d' % k for k in range(n))
     opens = ''.join('(block $E%d ' % k for k in range(n - 1, -1, -1))
     if MODEL == 'K':
         head += '(local.set $lbl (local.get $entry)) (global.set $steps (i32.add (global.get $steps) (i32.const 1)))'
-        txt = head + '  (try $T (do (loop $L ' + opens + disp + ') ;; E0\n' + bodytxt + '\n  ' + sync_out + ' (return))) (catch $exit (if (i32.eqz (global.get $synced)) (then ' + sync_out + ' (global.set $gnzcv (call $nzcv (local.get $fk) (local.get $fa) (local.get $fb) (local.get $fr))) (global.set $synced (i32.const 1)))) (rethrow $T))))\n'
+        if os.environ.get('NOTRY'):
+            # no try per frame (a catch that reads locals keeps every local in a stack slot across every call): the exiting
+            # frame writes back its own registers and throws; outer frames flushed theirs before the call
+            bodytxt = re.sub(r'\(call \$exit (\(i64\.const -?\d+\))\) \(unreachable\)', r'(local.set $xpc \1) (br $XB)', bodytxt)
+            txt = head + '  (block $XB (loop $L ' + opens + disp + ') ;; E0\n' + bodytxt + '\n  ' + sync_out + ' (return))) ' + sync_out + ' (global.set $gnzcv (call $nzcv (local.get $fk) (local.get $fa) (local.get $fb) (local.get $fr))) (global.set $synced (i32.const 1)) (global.set $epc (local.get $xpc)) (throw $exit))\n'
+        else:
+          txt = head + '  (try $T (do (loop $L ' + opens + disp + ') ;; E0\n' + bodytxt + '\n  ' + sync_out + ' (return))) (catch $exit (if (i32.eqz (global.get $synced)) (then ' + sync_out + ' (global.set $gnzcv (call $nzcv (local.get $fk) (local.get $fa) (local.get $fb) (local.get $fr))) (global.set $synced (i32.const 1)))) (rethrow $T))))\n'
     else: txt = head + '  (loop $L ' + opens + disp + ') ;; E0\n' + bodytxt + '\n  ' + sync_out + ' (return)))\n'
     # note: the final ')' after body closes E(n-1)... structure: opens n blocks; E0 closed after disp; each subsequent leader closes one.
     return txt
@@ -475,9 +519,11 @@ def emit(i, m, ops, rn, R, W, T, VR, VW, shifted, ea, H, setflags, cond, goto, c
         return '(if %s (then %s))' % (c, goto(ops[2].imm, cur_k))
     if m == 'bl':
         F.used.add('x30')
+        if os.environ.get('ABI') == '2': L, RL = '@SYNCOUTA@', '@SYNCINA@'
         return '(local.set $x30 (i64.const %d)) %s %s %s' % (i.address + 4, L, callto(ops[0].imm), RL)
     if m == 'blr':
         F.used.add('x30')
+        if os.environ.get('ABI') == '2': L, RL = '@SYNCOUTA@', '@SYNCINA@'
         return '(local.set $t %s) (local.set $x30 (i64.const %d)) %s (call $dispatch (local.get $t)) %s' % (R(rn[0]), i.address + 4, L, RL)
     if m == 'br':
         stats['br_reg'] += 1
@@ -486,7 +532,7 @@ def emit(i, m, ops, rn, R, W, T, VR, VW, shifted, ea, H, setflags, cond, goto, c
         if F.ind and not os.environ.get('NOIND'):
             return '(local.set $t %s) (if (i64.lt_u (i64.sub (local.get $t) (i64.const %d)) (i64.const %d)) (then (local.set $lbl (i32.sub (i32.load @PM@ (i32.add (i32.const @IND@) (i32.wrap_i64 (i64.shl (i64.shr_u (i64.sub (local.get $t) (i64.const %d)) (i64.const 2)) (i64.const 2))))) (i32.const 1))) (if (i32.ge_s (local.get $lbl) (i32.const 0)) (then (br $L))))) %s (call $dispatch (local.get $t)) (return)' % (R(rn[0]), F.addr, F.end - F.addr, TBASE, L)
         return '(local.set $t %s) %s (call $dispatch (local.get $t)) (return)' % (R(rn[0]), L)
-    if m == 'ret': return L + ' (return)'
+    if m == 'ret': return ('@SYNCRET@' if os.environ.get('ABI') == '2' else L) + ' (return)'
     if m == 'svc': return '(call $exit (i64.const %d)) (unreachable)' % i.address
     if m == 'mrs':
         if 'tpidr_el0' in i.op_str: return W(rn[0], '(global.get $tpidr)')
@@ -586,13 +632,14 @@ def KMOD():
  (global $nent (export "nent") (mut i32) (i32.const 0)) (global $nexit (export "nexit") (mut i32) (i32.const 0)) (global $nmiss (export "nmiss") (mut i32) (i32.const 0)) (global $nnot (export "nnot") (mut i32) (i32.const 0))
  (global $lastexit (export "lastexit") (mut i64) (i64.const 0))
  (global $nhb (export "nhb") (mut i32) (i32.const 0)) (global $nwalk (export "nwalk") (mut i32) (i32.const 0))
- (global $lastx (export "lastx") (mut i64) (i64.const 0))
+ (global $lastx (export "lastx") (mut i64) (i64.const 0)) (global $nflt (export "nflt") (mut i32) (i32.const 0))
  %s
  (table %d funcref) (elem (i32.const 1) %s)
  (type $vv (func)) (type $vi (func (param i32)))
  %s
  %s
  (func $exit (param $pc i64) (global.set $epc (local.get $pc)) (throw $exit))
+ (func $exitf (param $pc i64) (global.set $nflt (i32.add (global.get $nflt) (i32.const 1))) (global.set $epc (local.get $pc)) (throw $exit))
  (func $lookup (param $pc i64) (result i32)
    (if (i64.ge_u (i64.sub (local.get $pc) (i64.const %d)) (i64.const %d)) (then (return (i32.const 0))))
    (i32.load @PM@ (i32.wrap_i64 (i64.and (i64.sub (local.get $pc) (i64.const %d)) (i64.const -4)))))
@@ -648,21 +695,21 @@ if MODEL == 'K':
     # the Sv48 tables like kwemu's Cpu.translate and fills the entry, or exits (fault, straddle, store to an X page:
     # kwemu decides the code flag there)
     EA = '''(func $walk (param $a i64) (param $pc i64) (param $w i32) (result i64) (local $t i64) (local $e i64) (local $lv i64) (local $need i64) (local $add i64) (local $slot i32)
-  (if (i64.ne (i64.shr_u (local.get $a) (i64.const 48)) (i64.const 0)) (then (call $exit (local.get $pc)) (unreachable)))
+  (if (i64.ne (i64.shr_u (local.get $a) (i64.const 48)) (i64.const 0)) (then (call $exitf (local.get $pc)) (unreachable)))
   (local.set $t (i64.load offset=8 (i32.wrap_i64 (global.get $gcpu)))) (local.set $lv (i64.const 3))
   (block $leaf (loop $l
     (local.set $e (i64.load (i32.wrap_i64 (i64.add (i64.add (i64.load (i32.wrap_i64 (global.get $gcpu))) (local.get $t))
       (i64.shl (i64.and (i64.shr_u (local.get $a) (i64.add (i64.const 12) (i64.mul (i64.const 9) (local.get $lv)))) (i64.const 511)) (i64.const 3))))))
-    (if (i64.eqz (i64.and (local.get $e) (i64.const 1))) (then (call $exit (local.get $pc)) (unreachable)))
+    (if (i64.eqz (i64.and (local.get $e) (i64.const 1))) (then (call $exitf (local.get $pc)) (unreachable)))
     (if (i64.ne (i64.and (local.get $e) (i64.const 14)) (i64.const 0)) (then
-      (if (i64.ne (local.get $lv) (i64.const 0)) (then (call $exit (local.get $pc)) (unreachable))) (br $leaf)))
-    (if (i64.eqz (local.get $lv)) (then (call $exit (local.get $pc)) (unreachable)))
+      (if (i64.ne (local.get $lv) (i64.const 0)) (then (call $exitf (local.get $pc)) (unreachable))) (br $leaf)))
+    (if (i64.eqz (local.get $lv)) (then (call $exitf (local.get $pc)) (unreachable)))
     (local.set $t (i64.shl (i64.and (i64.shr_u (local.get $e) (i64.const 10)) (i64.const 0xfffffffffff)) (i64.const 12)))
     (local.set $lv (i64.sub (local.get $lv) (i64.const 1))) (br $l)))
   (local.set $need (select (i64.const 0xd4) (i64.const 0x52) (local.get $w)))
-  (if (i64.ne (i64.and (local.get $e) (local.get $need)) (local.get $need)) (then (call $exit (local.get $pc)) (unreachable)))
-  (if (i64.eq (i64.and (local.get $e) (i64.const 6)) (i64.const 4)) (then (call $exit (local.get $pc)) (unreachable)))
-  (if (i32.and (local.get $w) (i64.ne (i64.and (local.get $e) (i64.const 8)) (i64.const 0))) (then (call $exit (local.get $pc)) (unreachable)))
+  (if (i64.ne (i64.and (local.get $e) (local.get $need)) (local.get $need)) (then (call $exitf (local.get $pc)) (unreachable)))
+  (if (i64.eq (i64.and (local.get $e) (i64.const 6)) (i64.const 4)) (then (call $exitf (local.get $pc)) (unreachable)))
+  (if (i32.and (local.get $w) (i64.ne (i64.and (local.get $e) (i64.const 8)) (i64.const 0))) (then (call $exitf (local.get $pc)) (unreachable)))
   (local.set $add (i64.sub (i64.add (i64.load (i32.wrap_i64 (global.get $gcpu))) (i64.shl (i64.and (i64.shr_u (local.get $e) (i64.const 10)) (i64.const 0xfffffffffff)) (i64.const 12)))
     (i64.shl (i64.shr_u (local.get $a) (i64.const 12)) (i64.const 12))))
   (local.set $slot (i32.add (select (i32.const 18184) (i32.const 1800) (local.get $w)) (i32.wrap_i64 (i64.add (global.get $gcpu) (i64.and (i64.shr_u (local.get $a) (i64.const 8)) (i64.const 16368))))))
@@ -670,7 +717,20 @@ if MODEL == 'K':
   (global.set $nwalk (i32.add (global.get $nwalk) (i32.const 1)))
   (local.get $add))
 '''
+    EA += '''(global $gflt (mut i32) (i32.const 0))
+'''
+    EA += '''(global $nstr (export "nstr") (mut i32) (i32.const 0))
+(func $eas (param $a i64) (param $pc i64) (param $sz i32) (param $w i32) (result i32)
+  (if (i64.gt_u (i64.add (i64.and (local.get $a) (i64.const 4095)) (i64.extend_i32_u (local.get $sz))) (i64.const 4096)) (then (global.set $nstr (i32.add (global.get $nstr) (i32.const 1))) (call $exit (local.get $pc)) (unreachable)))
+  (i32.wrap_i64 (i64.add (call $walk (local.get $a) (local.get $pc) (local.get $w)) (local.get $a))))
+'''
     for nm, off, w in (('r', 1800, 0), ('w', 18184, 1)):
+        EA += '''(func $eax%s (param $a i64) (param $pc i64) (param $sz i32) (result i32) (local $e i32)
+  (local.set $e (i32.wrap_i64 (i64.add (global.get $gcpu) (i64.and (i64.shr_u (local.get $a) (i64.const 8)) (i64.const 16368)))))
+  (if (i64.eq (i64.load offset=%d (local.get $e)) (i64.shr_u (i64.add (local.get $a) (i64.extend_i32_u (i32.sub (local.get $sz) (i32.const 1)))) (i64.const 12))) (then (return (i32.wrap_i64 (i64.add (i64.load offset=%d (local.get $e)) (local.get $a))))))
+  (call $eas (local.get $a) (local.get $pc) (local.get $sz) (i32.const %d)))
+''' % (nm, off, off + 8, w)
+
         EA += '''(func $ea%s (param $a i64) (param $pc i64) (result i32) (local $e i32)
   (if (i64.gt_u (i64.and (local.get $a) (i64.const 4095)) (i64.const 4064)) (then (call $exit (local.get $pc)) (unreachable)))
   (local.set $e (i32.wrap_i64 (i64.add (global.get $gcpu) (i64.and (i64.shr_u (local.get $a) (i64.const 8)) (i64.const 16368)))))
@@ -700,6 +760,9 @@ elif MODEL_EA != 'K':
   (local.set $e (i32.add (i32.const 0x200000) (i32.shl (i32.and (i32.wrap_i64 (i64.shr_u (local.get $a) (i64.const 12))) (i32.const 4095)) (i32.const 4))))
   (if (i64.ne (i64.load (local.get $e)) (i64.shr_u (local.get $a) (i64.const 12))) (then (call $tlbmiss (local.get $a) (local.get $e))))
   (i64.load offset=8 (local.get $e)))'''
+if MODEL == 'K' and os.environ.get('NOTRY'):
+    EA = EA.replace('(call $exitf (local.get $pc)) (unreachable)', '(global.set $nflt (i32.add (global.get $nflt) (i32.const 1))) (global.set $gflt (i32.const 1)) (return (i64.const 0))')
+    EA = EA.replace('(call $exit (local.get $pc)) (unreachable)', '(global.set $gflt (i32.const 1)) (return (i32.const 0))')
 RT = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rt.wat')).read()
 if MODEL == 'K': mod = KMOD()
 else: mod = '''(module
