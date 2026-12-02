@@ -222,6 +222,21 @@ function hopPct(xs: number[], p: number): number | null {
 	return Math.round((s[lo]! * (1 - f) + s[hi]! * f) * 1000) / 1000;
 }
 
+/**
+ * Allowlisted root scripts a web exec may run before its command ({guestPre}), for memory-pressure experiments.
+ * zswap0: zswap off (swap-outs go straight to the swap device). drop: write back and drop the page cache.
+ * sw10 / sw100: vm.swappiness. warm: read every swapped page of the pi processes back in (a touch pass over
+ * /proc/<pid>/mem of their mapped anonymous ranges; FIX C at exec time).
+ */
+const GUEST_PRE = {
+	zswap0: "z=/sys/module/zswap/parameters/enabled; [ -e $z ] && echo 0 > $z",
+	drop: "sync; echo 3 > /proc/sys/vm/drop_caches",
+	sw10: "echo 10 > /proc/sys/vm/swappiness",
+	sw100: "echo 100 > /proc/sys/vm/swappiness",
+	warm: "for p in $(pidof pi); do grep -E '^[0-9a-f]+-[0-9a-f]+ rw' /proc/$p/maps | while read r rest; do s=$((0x${r%-*})); e=$((0x${r#*-})); dd if=/proc/$p/mem bs=4096 skip=$((s/4096)) count=$(((e-s)/4096)) of=/dev/null 2>/dev/null; done; done",
+} as const;
+type GuestPre = keyof typeof GUEST_PRE;
+
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
@@ -379,11 +394,15 @@ export class VM extends DurableObject {
 
 	/** vm.page-cluster to set before the next exec's command (web exec {pageCluster}); null: leave it. */
 	#pageCluster: number | null = null;
+	/** Root scripts to run before the next exec's command (web exec {guestPre: [...]}, GUEST_PRE names only). */
+	#guestPre: GuestPre[] = [];
 	async #tuneGuest(vm: KernelInstance): Promise<void> {
-		const pc = this.#pageCluster;
-		if (pc === null) return;
+		const pc = this.#pageCluster, pre = this.#guestPre;
 		this.#pageCluster = null;
-		await vm.exec("/bin/sh", ["-c", `if command -v sudo >/dev/null; then exec sudo sh -c "$0"; else exec sh -c "$0"; fi`, `echo ${pc} > /proc/sys/vm/page-cluster`]).catch(() => null);
+		this.#guestPre = [];
+		const lines = [...(pc === null ? [] : [`echo ${pc} > /proc/sys/vm/page-cluster`]), ...pre.map((n) => GUEST_PRE[n])];
+		if (!lines.length) return;
+		await vm.exec("/bin/sh", ["-c", `if command -v sudo >/dev/null; then exec sudo sh -c "$0"; else exec sh -c "$0"; fi`, lines.join("\n")]).catch(() => null);
 	}
 
 	/** Around one web exec (both exec paths): end the restore phase (if this exec booted), begin the command's. */
@@ -1790,12 +1809,16 @@ export class VM extends DurableObject {
 		// Swap readahead experiment: {pageCluster: 0..6} sets the guest's vm.page-cluster (as root) before the command.
 		const pc = Number((body as { pageCluster?: unknown }).pageCluster);
 		this.#pageCluster = Number.isInteger(pc) && pc >= 0 && pc <= 6 ? pc : null;
-		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
+		const gp = (body as { guestPre?: unknown }).guestPre;
+		this.#guestPre = Array.isArray(gp) ? gp.filter((n): n is GuestPre => typeof n === "string" && Object.hasOwn(GUEST_PRE, n)) : [];
+		// {pfKey}: the profile phase key comes from this text instead of the command (a probe that changes the command keeps its profile).
+		const pfKeyText = typeof (body as { pfKey?: unknown }).pfKey === "string" ? (body as { pfKey: string }).pfKey : cmd;
+		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn, pfKeyText);
 		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows;
 		const vm = await this.#ensureWeb();
 		const readyMs = Date.now() - t0;
 		await this.#tuneGuest(vm);
-		const pfx = await this.#pfExecBegin(cmd);
+		const pfx = await this.#pfExecBegin(pfKeyText);
 		this.#webInflight++;
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -1830,7 +1853,7 @@ export class VM extends DurableObject {
 	 * written as it happens, so the caller's arrival times time the CPU-bound phases. One request at a time per VM
 	 * (a second traced request waits on the gate, and the wait is its own span).
 	 */
-	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown, doIn: number): Promise<Response> {
+	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown, doIn: number, pfKeyText: string): Promise<Response> {
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 		const w = writable.getWriter();
@@ -1853,7 +1876,7 @@ export class VM extends DurableObject {
 				t.end(wait, { path: String(was ? "running" : this.#webBootInfo.path) }, "worker-cpu");
 				this.#webInflight++;
 				await this.#tuneGuest(vm);
-				const pfx = await this.#pfExecBegin(cmd);
+				const pfx = await this.#pfExecBegin(pfKeyText);
 				t.point("counters.start", root, this.#counters(vm), "worker-cpu");
 				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() });
 				const ex = t.begin("guest.exec", root, {}, "worker-cpu");
