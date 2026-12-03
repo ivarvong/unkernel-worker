@@ -519,9 +519,11 @@ if (process.env.E2E_WASM_IPACK === "1") stages.push(["wasm/index-pack", async ()
 	must(wasm.rc === "0" && wasm.fsck === "0", "wasm clone rc or fsck", ctx);
 	must(wasm.idx === stock.idx, `wasm .idx ${wasm.idx} != stock ${stock.idx}`, ctx);
 	must(ip && ip.code === 0, "no wasm index-pack run with write-mirror hits (did the overlay fall back?)", ctx);
-	const isoMax = ip.fixed + Math.max(ip.live.iso, ip.isoLiveMax);
-	must(isoMax <= 64 * 1048576 && ip.budget === 64 * 1048576, `loaded isolate live ${isoMax} B > 64 MiB budget`, ctx);
-	return `idx ${stock.idx.slice(0, 12)} both ways, fsck 0/0; wasm index-pack ${ip.calls} calls, ${ip.wmHits} mirror hits / ${ip.wmMiss} misses, launch ${ip.launchMs} ms, shim ${ip.shim} (${ip.shimRev}); isolate live max ${isoMax} B (module ${ip.fixed}, mem ${ip.live.mem}, mirror ${ip.live.wm}, whole ${ip.live.whole}, io ${ip.live.io}) <= 64 MiB`;
+	// The loaded isolate admits a run only if module + committed + the run's need fits the budget (wasmexec.ts SHIM),
+	// and the run's wasm memory never grows past its cap: both must hold for the run that happened.
+	const isoMax = ip.fixed + ip.adm.committed + ip.adm.need;
+	must(ip.budget === 64 * 1048576 && isoMax <= ip.budget && ip.memBytes <= ip.adm.capBytes, `loaded isolate reserved ${isoMax} B (budget ${ip.budget}), memory ${ip.memBytes} B (cap ${ip.adm.capBytes})`, ctx);
+	return `idx ${stock.idx.slice(0, 12)} both ways, fsck 0/0; wasm index-pack ${ip.calls} calls, ${ip.wmHits} mirror hits / ${ip.wmMiss} misses, launch ${ip.launchMs} ms, shim ${ip.shim} (${ip.shimRev}); isolate reserved ${isoMax} B (module ${ip.fixed}, committed ${ip.adm.committed}, need ${ip.adm.need}) <= 64 MiB; memory ${ip.memBytes} B <= cap ${ip.adm.capBytes}`;
 }]);
 
 if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
