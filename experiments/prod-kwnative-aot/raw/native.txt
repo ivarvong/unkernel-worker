@@ -1,0 +1,9 @@
+native jq_ms=58.4 sha=fee920453aa9 tar_cx_ms=585.8
+native jq_ms=71.0 sha=fee920453aa9 tar_cx_ms=751.7
+native jq_ms=70.2 sha=fee920453aa9 tar_cx_ms=756.0
+native syscost us/call=0.042
+native syscost us/call=0.144
+native syscost us/call=0.154
+native tar_x_s=0.173 tar_c_s=0.541
+native tar_x_s=0.237 tar_c_s=0.523
+native tar_x_s=0.219 tar_c_s=0.556
