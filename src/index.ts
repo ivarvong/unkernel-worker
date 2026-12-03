@@ -2837,6 +2837,14 @@ function kprofPeriod(env: unknown): number | undefined {
  * the default stale-if-error). caches.default does not collapse; this is Workers Caching, not
  * the Cache API, and not fetch(..., { cf: { cacheTtl: 0 } }) (that is subrequest/zone cache).
  */
+/** A /run body's inputB64: null when absent, the bytes when valid base64 of 1..UPLOAD_MAX bytes, else "bad". */
+function runInput(b64: unknown): Uint8Array | null | "bad" {
+	if (b64 === undefined) return null;
+	if (typeof b64 !== "string" || !b64.length || b64.length > Math.ceil(UPLOAD_MAX / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) return "bad";
+	const bin = atob(b64), out = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+	return out;
+}
 /** Largest memoised job result (base64 in x-memo-put): 16 KiB. */
 const MEMO_MAX = 16 << 10;
 /** Job-result memo (GET /memo/<key>): Workers Caching is enabled on this entrypoint only, so a stored result is
@@ -3162,19 +3170,27 @@ const main = {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
+			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks; inputB64?: unknown; busy?: unknown };
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
+			// inputB64: the first command's stdin (at most UPLOAD_MAX bytes), so a run can carry a file (a CI shard's knode)
+			// in its own boot instead of a separate PUT /file boot, which another kernel in the same isolate can refuse.
+			const input = runInput(job.inputB64);
+			if (input === "bad") return new Response(`inputB64: base64 of 1..${UPLOAD_MAX} B\n`, { status: 400 });
+			// busy: "fail" answers isolateBusy at once (the caller re-routes to another VM); "wait" (default) retries for 180 s.
+			if (job.busy !== undefined && job.busy !== "fail" && job.busy !== "wait") return new Response("busy: fail|wait\n", { status: 400 });
+			const busyFail = job.busy === "fail";
 			const call = async (): Promise<Record<string, unknown>> => {
 				let replays = 0;
 				const t0call = Date.now();
 				for (let attempt = 0; ; attempt++) {
 					const t = Date.now();
 					const stub = vmOf(ns, run[1]);
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
+					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(input === null ? {} : { input }), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
 						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
 						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
 						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
+						if (r.isolateBusy && busyFail) return { ...r, recycles: attempt, replays };
 						if (r.isolateBusy && Date.now() - t0call < 180_000) { await new Promise((res) => setTimeout(res, 3000)); continue; }
 						return { ...r, recycles: attempt, replays }; }
 					catch (e) {

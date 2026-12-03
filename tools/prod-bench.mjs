@@ -76,17 +76,24 @@ function ci(label, env) {
 	const j = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
 	const jobs = j?.jobs ?? [];
 	const full = j ? JSON.stringify(j.shards) : "";
-	const marks = ["exceeded its memory", "exceeded its CPU", "was reset", "Worker exceeded memory limit", "Durable Object reset"].reduce((a, m) => a + full.split(m).length - 1, 0);
+	const count = (ms) => ms.reduce((a, m) => a + full.split(m).length - 1, 0);
+	// VM DO resets vs Loader isolate resets ("Worker exceeded memory limit" is the knode Loader isolate, r4-r7).
+	const vmResets = count(["exceeded its memory", "exceeded its CPU", "was reset", "Durable Object reset"]), loaderResets = count(["Worker exceeded memory limit"]);
+	const marks = vmResets + loaderResets;
 	const recycles = (j?.shards ?? []).reduce((a, s) => a + (s.recycles ?? 0) + (s.replays ?? 0), 0);
 	const kn = (j?.shards ?? []).flatMap((s) => s.r?.knode ?? []);
 	return {
 		label, rc: p.status, wallS: +(((j?.wallTotal ?? (Date.now() - t0) / 1000)).toFixed(1)), runWallS: j ? +j.wall.toFixed(1) : null,
 		jobs: jobs.length, pass: jobs.filter((x) => x.rc === 0).length, fail: jobs.filter((x) => x.rc !== 0).map((x) => `${x.name} rc=${x.rc}`),
-		memoHits: j?.memoHits ?? 0, resets: marks + recycles, resetMarks: marks, recycles,
+		memoHits: j?.memoHits ?? 0, memoMiss: j?.memoMiss ?? null, memoFills: j?.memoFills ?? null, resets: marks + recycles, resetMarks: marks, vmResets, loaderResets, recycles,
+		reroutes: (j?.shards ?? []).reduce((a, s) => a + (s.reroutes?.length ?? 0), 0), peakVMs: peakOf(j?.shards ?? []),
 		knodeViewMaxB: Math.max(0, ...kn.map((k) => k.fsBytes ?? 0)), knodeAttemptsMax: Math.max(0, ...kn.map((k) => k.attempts ?? 0)),
 		ck: { marked: kn.reduce((a, k) => a + (k.ck?.marked ?? 0), 0), packHits: kn.reduce((a, k) => a + (k.ck?.packHits ?? 0), 0), packMisses: kn.reduce((a, k) => a + (k.ck?.packMisses ?? 0), 0), errors: [...new Set(kn.map((k) => k.ck?.error).filter(Boolean))] },
 	};
 }
+
+/** Most shards (VMs) running at once, from each shard's start/end (s since the run began). */
+const peakOf = (shards) => { let cur = 0, peak = 0; for (const [, d] of shards.flatMap((x) => [[x.start, 1], [x.end, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1])) { cur += d; peak = Math.max(peak, cur); } return peak; };
 
 /** The negative control passes only if the broken test fails, the run exits 1, and every other failure also failed in
  * an earlier CI suite of this run (so a run where everything fails does not count as a passing control). */
@@ -115,7 +122,9 @@ const SUITE_FNS = {
 		return { suite: "git", rc: r.summary.rc, prodS: +(((r.reply?.results?.at(-1)?.ms ?? r.summary.wallMs)) / 1000).toFixed(2), resets: r.summary.resets, out: out.slice(-200), summary: r.summary, nativeS: n.status === 0 ? nativeS : null, native: "git clone --depth 1 on this Mac" };
 	},
 	async "ci-cold"() { const c = ci(`pb-cold-${stamp}`, { MEMO_SALT: SALT, KNODE_CHECKOUT: CK, FB: "0" }); return { suite: "ci-cold", ...c, prodS: c.wallS, nativeS: 154, native: "GHA mpl CI 154 s" }; },
-	async "ci-warm"() { const c = ci(`pb-warm-${stamp}`, { MEMO_SALT: SALT, KNODE_CHECKOUT: CK, FB: "0" }); return { suite: "ci-warm", ...c, prodS: c.wallS, nativeS: 154, native: "GHA mpl CI 154 s" }; },
+	// ci-warm: the same salt as ci-cold with a 1-file edit (a comment appended to one test): that test's job and the
+	// checks that read every entry script must miss, every other job must hit.
+	async "ci-warm"() { const c = ci(`pb-warm-${stamp}`, { MEMO_SALT: SALT, KNODE_CHECKOUT: CK, FB: "0", EDIT_FILE: "test/grid.test.ts", EDIT_APPEND: "\n// prod-bench warm edit\n" }); return { suite: "ci-warm", ...c, prodS: c.wallS, nativeS: 154, native: "GHA mpl CI 154 s" }; },
 	async "ci-rerun"() { const c = ci(`pb-rerun-${stamp}`, { MEMO: "0", KNODE_CHECKOUT: CK, FB: "0" }); return { suite: "ci-rerun", ...c, prodS: c.wallS, nativeS: 154, native: "GHA mpl CI 154 s" }; },
 	async "ci-neg"() {
 		// One oracle test gets a throw appended: its job must fail (rc=1) and the run must exit 1.
@@ -134,8 +143,8 @@ for (const s of SUITES) {
 	log(`suite ${s}: rc=${r.rc} prod ${r.prodS}s resets ${r.resets}${r.fail ? ` fail ${JSON.stringify(r.fail)}` : ""}`);
 	writeFileSync(join(OUT, "results.json"), JSON.stringify({ url: URL0, info, sha: SHA, checkout: CK, results }, null, 1));
 }
-const md = ["| suite | rc | PROD s | NATIVE s | native is | resets | jobs pass/total | memo hits | knode view max | ck files marked / pack hits / misses |", "|---|---|---|---|---|---|---|---|---|---|",
-	...results.map((r) => `| ${r.suite} | ${r.rc} | ${r.prodS} | ${r.nativeS ?? "—"} | ${r.native} | ${r.resets} | ${r.jobs !== undefined ? `${r.pass}/${r.jobs}` : "—"} | ${r.memoHits ?? "—"} | ${r.knodeViewMaxB !== undefined ? (r.knodeViewMaxB / 1e6).toFixed(1) + " MB" : "—"} | ${r.ck ? `${r.ck.marked} / ${r.ck.packHits} / ${r.ck.packMisses}` : "—"} |`)];
+const md = ["| suite | rc | PROD s | NATIVE s | native is | resets (VM/Loader/recycles) | reroutes | peak VMs | jobs pass/total | memo hits/runs | knode view max | ck files marked / pack hits / misses |", "|---|---|---|---|---|---|---|---|---|---|---|---|",
+	...results.map((r) => `| ${r.suite} | ${r.rc} | ${r.prodS} | ${r.nativeS ?? "—"} | ${r.native} | ${r.resets}${r.vmResets !== undefined ? ` (${r.vmResets}/${r.loaderResets}/${r.recycles})` : ""} | ${r.reroutes ?? "—"} | ${r.peakVMs ?? "—"} | ${r.jobs !== undefined ? `${r.pass}/${r.jobs}` : "—"} | ${r.memoHits ?? "—"}${r.memoMiss !== undefined && r.memoMiss !== null ? `/${r.memoMiss}` : ""} | ${r.knodeViewMaxB !== undefined ? (r.knodeViewMaxB / 1e6).toFixed(1) + " MB" : "—"} | ${r.ck ? `${r.ck.marked} / ${r.ck.packHits} / ${r.ck.packMisses}` : "—"} |`)];
 writeFileSync(join(OUT, "results.md"), `# prod-bench ${URL0} (${info.version}, ${new Date().toISOString()})\n\n${md.join("\n")}\n`);
 console.log(md.join("\n"));
 const allZero = results.every((r) => r.resets === 0), neg = results.find((r) => r.suite === "ci-neg");

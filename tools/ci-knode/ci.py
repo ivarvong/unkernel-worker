@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ci.py <label> [sha] : run mpl CI on unkernel-mpl /run/ VMs (64 MiB) with knode; writes <label>.json
-import json, subprocess, sys, threading, time, re, os
+import json, subprocess, sys, threading, time, re, os, collections
 W=os.environ.get("CI_WORK") or os.path.dirname(os.path.abspath(__file__)); lab=sys.argv[1]; SHA=sys.argv[2] if len(sys.argv)>2 else "8befb5cddc461d9d3a29b4b8270efe2d559f9d00"
 UK=os.environ.get("UK") or W+"/uk.sh"
 PATCH=os.environ.get("PATCH","")  # extra shell run after checkout (negative test / edit)
@@ -26,7 +26,8 @@ MPL=os.path.expanduser("~/code/personal/mpl")
 EDIT_FILE=os.environ.get("EDIT_FILE",""); EDIT_APPEND=os.environ.get("EDIT_APPEND","")
 if EDIT_FILE: PATCH=f"printf '%s' '{base64.b64encode(EDIT_APPEND.encode()).decode()}' | base64 -d >> {EDIT_FILE};"+PATCH
 # setup after EDIT_FILE has extended PATCH (it was built before, so the edit never reached the guest)
-setup=("mkdir -p ~/.local/bin; sudo cp ~/.local/bin/knode /usr/local/bin/knode; sudo chmod +x /usr/local/bin/knode; rm -rf ~/mpl; mkdir -p ~/mpl && cd ~/mpl && "
+# knode arrives as setup's stdin (/run inputB64): one boot per shard, no PUT /file boot (r7: 1-3 PUTs per run refused isolateBusy -> rc=127)
+setup=("mkdir -p ~/.local/bin && cat > ~/.local/bin/knode.part && chmod 755 ~/.local/bin/knode.part && mv ~/.local/bin/knode.part ~/.local/bin/knode && sudo cp ~/.local/bin/knode /usr/local/bin/knode || exit 97; rm -rf ~/mpl; mkdir -p ~/mpl && cd ~/mpl && "
  f"wget -qO- https://codeload.github.com/ivarvong/mpl/tar.gz/{SHA} | tar xz --strip-components=1 && sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out 2>/dev/null; mkdir -p fixtures/out; {SED}; {PATCH} echo setup-ok")
 tree={}
 for ln in subprocess.run(["git","-C",MPL,"ls-tree","-r",SHA],capture_output=True,text=True).stdout.splitlines():
@@ -47,13 +48,17 @@ MEMO=os.environ.get("MEMO","1")=="1"; SALT=os.environ.get("MEMO_SALT","v1")
 def mkey(name,cmd): return hashlib.sha256(f"{SALT}\0{name}\0{cmd}\0{digest(own_of(name))}".encode()).hexdigest()
 def memo_get(k):
     out=subprocess.run([UK,"GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","HDRS":"1"}).stdout
-    hit="x-memo: HIT" in out
-    body=out.split("\r\n\r\n",1)[-1] if "\r\n\r\n" in out else out
-    try: return hit,json.loads(body) if hit else None
-    except Exception: return False,None
+    # text=True turns curl's \r\n into \n: split headers from body on a blank line (splitting on \r\n\r\n never
+    # matched, so every HIT failed to parse and counted as a miss: 0 memo hits in prod r5-r7).
+    head,_,body=out.partition("\n\n")
+    hit="x-memo: HIT" in head
+    if not hit: return False,None
+    try: return True,json.loads(body)
+    except ValueError: memo_bad.append(k); return False,None
 def memo_put(k,val):
-    subprocess.run([UK,"GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","MEMO_PUT":base64.b64encode(json.dumps(val).encode()).decode()})
-memo_hits={}; tm0=time.time()
+    o=subprocess.run([UK,"GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","HDRS":"1","MEMO_PUT":base64.b64encode(json.dumps(val).encode()).decode()})
+    fill_st[k]=o.stdout.split("\n",1)[0].strip() or ("ERR "+o.stderr[:80])
+memo_bad=[]; fill_st={}; memo_hits={}; tm0=time.time()
 if MEMO:
     keys={}
     for i,sh in enumerate(shards):
@@ -65,18 +70,30 @@ if MEMO:
     for t in th: t.join()
     memo_hits={n:v for n,(h,v) in lk.items() if h and v}
     shards=[[j for j in sh if j[0] not in memo_hits] for sh in shards]; shards=[sh for sh in shards if sh]
-print(f"memo: {len(memo_hits)} hits, lookup {time.time()-tm0:.1f}s, {sum(len(s) for s in shards)} jobs to run on {len(shards)} VMs", flush=True)
+if MEMO: json.dump({"salt":SALT,"keys":keys,"hit":sorted(memo_hits)},open(f"{W}/{lab}.memokeys.json","w"),indent=1)
+if os.environ.get("MEMO_DRY")=="fill":  # probe: fill every key with a marker result, no VMs
+    th=[threading.Thread(target=memo_put,args=(k,{"rc":0,"ms":0,"tail":"memo-dry-fill"})) for k in keys.values()]
+    for t in th: t.start()
+    for t in th: t.join()
+    import collections; print("memo dry fill", collections.Counter(fill_st.values())); sys.exit(0)
+if os.environ.get("MEMO_DRY")=="1": print(f"memo dry: {len(memo_hits)}/{len(keys)} hits, {len(memo_bad)} unparsable"); sys.exit(0)
+print(f"memo: {len(memo_hits)} hits ({len(memo_bad)} HIT bodies unparsable), lookup {time.time()-tm0:.1f}s, {sum(len(s) for s in shards)} jobs to run on {len(shards)} VMs", flush=True)
 res=[None]*len(shards); t0=time.time()
 print('shards',len(shards),flush=True)
+KB64=base64.b64encode(open(K,"rb").read()).decode()
+REROUTES=int(os.environ.get("REROUTES","8"))  # isolateBusy: re-route the shard to a fresh VM name at most this often, then wait (180 s)
 def run(i):
-    vm=f"{lab}-{i}"; a=time.time()
-    up=subprocess.run([UK,"PUT",f"/run/{vm}/file?path=/home/user/.local/bin/knode&memoryMiB=64",K],capture_output=True,text=True,env={**os.environ,"TO":"120"}).stdout
-    body={"cmds":[setup]+[c for _,c in shards[i]],"memoryMiB":64,"timeoutSec":600}
-    f=f"{W}/tmp/{lab}-{i}.json"; json.dump(body,open(f,"w"))
-    out=subprocess.run([UK,"POST",f"/run/{vm}",f],capture_output=True,text=True,env={**os.environ,"TO":"700"}).stdout
-    try: j=json.loads(out)
-    except Exception: j={"raw":out[:3000]}
-    res[i]={"vm":vm,"put":up[:200],"start":a-t0,"end":time.time()-t0,"r":j}
+    a=time.time(); rr=[]
+    for n in range(REROUTES+1):
+        vm=f"{lab}-{i}"+(f"-r{n}" if n else "")
+        body={"cmds":[setup]+[c for _,c in shards[i]],"memoryMiB":64,"timeoutSec":600,"inputB64":KB64,"busy":"fail" if n<REROUTES else "wait"}
+        f=f"{W}/tmp/{lab}-{i}.json"; json.dump(body,open(f,"w"))
+        out=subprocess.run([UK,"POST",f"/run/{vm}",f],capture_output=True,text=True,env={**os.environ,"TO":"700"}).stdout
+        try: j=json.loads(out)
+        except Exception: j={"raw":out[:3000]}
+        if not j.get("isolateBusy"): break
+        rr.append({"vm":vm,"isolate":j.get("isolate")})
+    res[i]={"vm":vm,"put":"none (inputB64)","reroutes":rr,"start":a-t0,"end":time.time()-t0,"r":j}
     json.dump(res[i],open(f"{W}/tmp/{vm}.res.json","w"))
 ths=[threading.Thread(target=run,args=(i,)) for i in range(len(shards))]
 for t in ths: t.start()
@@ -101,10 +118,13 @@ if MEMO:
     th=[threading.Thread(target=memo_put,args=(keys[x["name"]],{"rc":0,"ms":x["ms"],"tail":x["tail"][-300:]})) for x in fills]
     for t in th: t.start()
     for t in th: t.join()
+    import collections; print("memo fills", collections.Counter(fill_st.values()), flush=True)
 wall_total=time.time()-tm0
-json.dump({"label":lab,"wallTotal":wall_total,"memoHits":len(memo_hits),"sha":SHA,"wall":wall,"shards":res,"jobs":jobs},open(f"{W}/{lab}.json","w"),indent=1)
+json.dump({"label":lab,"wallTotal":wall_total,"memoHits":len(memo_hits),"memoMiss":sum(len(x) for x in shards),"memoFills":dict(collections.Counter(fill_st.values())) if MEMO else {},"sha":SHA,"wall":wall,"shards":res,"jobs":jobs},open(f"{W}/{lab}.json","w"),indent=1)
 ok=sum(1 for x in jobs if x["rc"]==0); bad=[x for x in jobs if x["rc"]!=0]
-print("fsMax MB", round(max(s["fsMax"] for s in res)/1e6,1), "bufPeak MB", round(max(s["bufPeak"] for s in res)/1e6,1), "putFails", sum(1 for s in res if '"code":0' not in s["put"].replace(" ","")))
+ev=sorted([(s["start"],1) for s in res]+[(s["end"],-1) for s in res]); cur=peak=0
+for _,d in ev: cur+=d; peak=max(peak,cur)
+print("fsMax MB", round(max(s["fsMax"] for s in res)/1e6,1), "bufPeak MB", round(max(s["bufPeak"] for s in res)/1e6,1), "reroutes", sum(len(s["reroutes"]) for s in res), "recycles", sum((s["recycles"] or 0) for s in res), "peakVMs", peak, "setupFails", sum(1 for s in res if "setup-ok" not in (s["setupOut"] or "")))
 print(f"{lab}: TOTAL {wall_total:.1f}s (memo lookup+run+fill) run-wall {wall:.1f}s memoHits {len(memo_hits)} shards {len(shards)} jobs {len(jobs)} pass {ok} fail {len(bad)} shardsWithResetOrRecycle {resets}")
 print("wasmMiB", sorted(set(str(s['wasmMiB']) for s in res)), "errors", [s["error"] for s in res if s["error"]][:5])
 print("setup ms max", max((s["setupMs"] or 0) for s in res), "shard end max", max(s["end"] for s in res))
