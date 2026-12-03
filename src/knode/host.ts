@@ -450,7 +450,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 		}
 	} else { await ch.legacy([[8, 2], "knode M1: a REPL or stdin script is not supported; pass a file, -e or -p\n"]); await ch.legacy([[9, 9]]); return; }
 	const lkey = cwd + "\0" + gargv.slice(1).join("\0");
-	{ const tf = Date.now(); const hint = learned.get(lkey); if (hint) { await batch(hint.filter((m) => m.op === "readdir")); await batch(hint.filter((m) => m.op !== "readdir" && !decide(m.op, m.path))); stat.learned = hint.length; } await prefetchGraph(); stat.prefetchMs = Date.now() - tf; }
+	{ const tf = Date.now(); const hint = learned.get(lkey); if (hint) { await batch(hint.filter((m) => m.op === "readdir")); await batch(hint.filter((m) => m.op !== "readdir" && !decide(m.op, m.path)), true); stat.learned = hint.length; } await prefetchGraph(); stat.prefetchMs = Date.now() - tf; }
 	// ESM (an .mjs/.mts entry, or .js/.ts under "type": "module"): the graph is built and linked on the host.
 	const esm = makeEsm({ fsv, batch, statKind: statK, statKey: (p) => statKey(fsv.stat[p]), readText: async (p) => { await unmark(p); if (fsv.read[p] === undefined) await resolveMisses([{ op: "read", path: p }]); const v = fsv.read[p]; return v instanceof Uint8Array ? dec.decode(v) : null; } });
 	const isEsm = evalSrc === undefined && (await esm.format(entryPath)) === "esm";

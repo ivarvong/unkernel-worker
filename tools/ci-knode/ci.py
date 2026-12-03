@@ -19,13 +19,15 @@ for i in range(G): shards.append([job("test:"+t[5:-3],"knode "+t) for t in kn[i:
 for i in range(NSL): shards.append([job(f"compare[{i*per}:{min(FIX,(i+1)*per)}]",f"S={i*per} E={min(FIX,(i+1)*per)} knode test/scratch/compare_slice.ts")])
 shards.append([job("check:strict","knode scripts/check_strict.ts")])
 for t,c in (FALLBACK.items() if os.environ.get("FB","1")=="1" else []): shards.append([("apk","sudo sed -i 's#^https://#http://#' /etc/apk/repositories; sudo apk add -q nodejs >/dev/null 2>&1; node -v"),job("test:"+t[5:-3]+"(guest-node)",c)])
-setup=("mkdir -p ~/.local/bin; sudo cp ~/.local/bin/knode /usr/local/bin/knode; sudo chmod +x /usr/local/bin/knode; rm -rf ~/mpl; mkdir -p ~/mpl && cd ~/mpl && "
- f"wget -qO- https://codeload.github.com/ivarvong/mpl/tar.gz/{SHA} | tar xz --strip-components=1 && sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out 2>/dev/null; mkdir -p fixtures/out; {SED}; {PATCH} echo setup-ok")
+
 # --- Workers Cache memo (GET /memo/<key>, JobMemo entrypoint): key = sha256(cmd, input digest) ---
 import hashlib, base64
 MPL=os.path.expanduser("~/code/personal/mpl")
 EDIT_FILE=os.environ.get("EDIT_FILE",""); EDIT_APPEND=os.environ.get("EDIT_APPEND","")
 if EDIT_FILE: PATCH=f"printf '%s' '{base64.b64encode(EDIT_APPEND.encode()).decode()}' | base64 -d >> {EDIT_FILE};"+PATCH
+# setup after EDIT_FILE has extended PATCH (it was built before, so the edit never reached the guest)
+setup=("mkdir -p ~/.local/bin; sudo cp ~/.local/bin/knode /usr/local/bin/knode; sudo chmod +x /usr/local/bin/knode; rm -rf ~/mpl; mkdir -p ~/mpl && cd ~/mpl && "
+ f"wget -qO- https://codeload.github.com/ivarvong/mpl/tar.gz/{SHA} | tar xz --strip-components=1 && sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out 2>/dev/null; mkdir -p fixtures/out; {SED}; {PATCH} echo setup-ok")
 tree={}
 for ln in subprocess.run(["git","-C",MPL,"ls-tree","-r",SHA],capture_output=True,text=True).stdout.splitlines():
     meta,p=ln.split("\t",1); tree[p]=meta.split()[2]
