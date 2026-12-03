@@ -491,7 +491,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			en.forEach((n, k) => { modules[`e${k}.js`] = { js: `export default async function (exports, __r, __knode_imp, __knode_meta, module, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, require) {${esm.code.get(n)}\n};` }; main += `import e${k} from "./e${k}.js";\n`; });
 			main += `export default makeEntry({ ${paths.map((p, n) => `${JSON.stringify(p)}: m${n}`).join(", ")} }, { ${en.map((n, k) => `${JSON.stringify(n)}: e${k}`).join(", ")} }, ${isEsm ? JSON.stringify(esm.nameOf(entryPath)) : "null"});\n`;
 			modules["main.js"] = main;
-			worker = loader.get(`knode-${digest}`, () => ({ compatibilityDate: "2026-11-23", compatibilityFlags: ["nodejs_compat"], mainModule: "main.js", modules, globalOutbound: null, ...(ckb ? { env: { CK: ckb } } : {}) }));
+			worker = loader.get(`knode-${digest}`, () => ({ compatibilityDate: "2026-11-23", compatibilityFlags: ["nodejs_compat"], mainModule: "main.js", modules, globalOutbound: null, ...(ckb ? { env: { CK: ckBinding(ckb) } } : {}) }));
 			lastKey = key + esmKey(); stat.loadIds++;
 		}
 		const t = Date.now();
@@ -545,6 +545,10 @@ export function knodeOn(env: unknown): Loader | null {
 	const e = env as { LOADER?: Loader; KNODE?: string } | undefined;
 	return e?.LOADER && e.KNODE === "1" ? e.LOADER : null;
 }
+
+/** A loopback stub (ctx.exports.X) cannot be cloned into a Loader env (DataCloneError: LoopbackServiceStub, prod
+ * 2026-12-03); calling it with props gives the serializable service stub. */
+function ckBinding(ckb: Ck): Ck { return typeof ckb === "function" ? (ckb as unknown as (o: { props: Record<string, never> }) => Ck)({ props: {} }) : ckb; }
 
 /** The CheckoutCache entrypoint (ctx.exports.CheckoutCache) when deployed, else null. */
 export function checkoutOf(ctx: unknown): Ck | null {

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # ci.py <label> [sha] : run mpl CI on unkernel-mpl /run/ VMs (64 MiB) with knode; writes <label>.json
 import json, subprocess, sys, threading, time, re, os
-W=os.path.dirname(os.path.abspath(__file__)); lab=sys.argv[1]; SHA=sys.argv[2] if len(sys.argv)>2 else "8befb5cddc461d9d3a29b4b8270efe2d559f9d00"
+W=os.environ.get("CI_WORK") or os.path.dirname(os.path.abspath(__file__)); lab=sys.argv[1]; SHA=sys.argv[2] if len(sys.argv)>2 else "8befb5cddc461d9d3a29b4b8270efe2d559f9d00"
+UK=os.environ.get("UK") or W+"/uk.sh"
 PATCH=os.environ.get("PATCH","")  # extra shell run after checkout (negative test / edit)
-K=os.path.expanduser("~/.pi/agent/worktrees.noindex/unkernel-ci-rework/tools/knode/knode")
-oracle=re.findall(r"node (?:--expose-gc --test )?(test/[\w.-]+\.ts)", json.load(open(W+"/pkg.json"))["scripts"]["test:oracle"])
+K=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","knode","knode")
+oracle=re.findall(r"node (?:--expose-gc --test )?(test/[\w.-]+\.ts)", json.load(open(os.environ.get("PKG_JSON") or W+"/pkg.json"))["scripts"]["test:oracle"])
 tests=[t for t in oracle if t!="test/compare.ts"]
 FALLBACK={"test/png-mem.test.ts":"node --expose-gc --test test/png-mem.test.ts"} if os.environ.get("FB","0")!="x" else {}
 NSL=int(os.environ.get("NSL","24")); FIX=477; per=-(-FIX//NSL)
 SED="""mkdir -p test/scratch && sed -e "s#'\\\\.\\\\./#'../../#g" -e "s#from '\\\\./#from '../#" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env["S"] ?? 0), Number(process.env["E"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts"""
-def job(name,cmd): return (name, f"cd ~/mpl && {cmd} > ~/o 2>&1; rc=$?; echo \"JOB {name} RC=$rc\"; tail -c 700 ~/o")
+CKV=os.environ.get("KNODE_CHECKOUT","")  # <tree>@/home/user/mpl: knode reads the checkout from CheckoutCache (tools/prod-bench.mjs)
+CKX=f"export KNODE_CHECKOUT={CKV}; " if CKV else ""
+def job(name,cmd): return (name, f"cd ~/mpl && {CKX}{cmd} > ~/o 2>&1; rc=$?; echo \"JOB {name} RC=$rc\"; tail -c 700 ~/o")
 shards=[]; kn=[t for t in tests if t not in FALLBACK]
 G=int(os.environ.get("NT","8"))
 for i in range(G): shards.append([job("test:"+t[5:-3],"knode "+t) for t in kn[i::G]])
@@ -41,13 +44,13 @@ def own_of(name):
 MEMO=os.environ.get("MEMO","1")=="1"; SALT=os.environ.get("MEMO_SALT","v1")
 def mkey(name,cmd): return hashlib.sha256(f"{SALT}\0{name}\0{cmd}\0{digest(own_of(name))}".encode()).hexdigest()
 def memo_get(k):
-    out=subprocess.run([W+"/uk.sh","GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","HDRS":"1"}).stdout
+    out=subprocess.run([UK,"GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","HDRS":"1"}).stdout
     hit="x-memo: HIT" in out
     body=out.split("\r\n\r\n",1)[-1] if "\r\n\r\n" in out else out
     try: return hit,json.loads(body) if hit else None
     except Exception: return False,None
 def memo_put(k,val):
-    subprocess.run([W+"/uk.sh","GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","MEMO_PUT":base64.b64encode(json.dumps(val).encode()).decode()})
+    subprocess.run([UK,"GET",f"/memo/{k}"],capture_output=True,text=True,env={**os.environ,"TO":"30","MEMO_PUT":base64.b64encode(json.dumps(val).encode()).decode()})
 memo_hits={}; tm0=time.time()
 if MEMO:
     keys={}
@@ -65,10 +68,10 @@ res=[None]*len(shards); t0=time.time()
 print('shards',len(shards),flush=True)
 def run(i):
     vm=f"{lab}-{i}"; a=time.time()
-    up=subprocess.run([W+"/uk.sh","PUT",f"/run/{vm}/file?path=/home/user/.local/bin/knode&memoryMiB=64",K],capture_output=True,text=True,env={**os.environ,"TO":"120"}).stdout
+    up=subprocess.run([UK,"PUT",f"/run/{vm}/file?path=/home/user/.local/bin/knode&memoryMiB=64",K],capture_output=True,text=True,env={**os.environ,"TO":"120"}).stdout
     body={"cmds":[setup]+[c for _,c in shards[i]],"memoryMiB":64,"timeoutSec":600}
     f=f"{W}/tmp/{lab}-{i}.json"; json.dump(body,open(f,"w"))
-    out=subprocess.run([W+"/uk.sh","POST",f"/run/{vm}",f],capture_output=True,text=True,env={**os.environ,"TO":"700"}).stdout
+    out=subprocess.run([UK,"POST",f"/run/{vm}",f],capture_output=True,text=True,env={**os.environ,"TO":"700"}).stdout
     try: j=json.loads(out)
     except Exception: j={"raw":out[:3000]}
     res[i]={"vm":vm,"put":up[:200],"start":a-t0,"end":time.time()-t0,"r":j}
@@ -99,7 +102,7 @@ if MEMO:
 wall_total=time.time()-tm0
 json.dump({"label":lab,"wallTotal":wall_total,"memoHits":len(memo_hits),"sha":SHA,"wall":wall,"shards":res,"jobs":jobs},open(f"{W}/{lab}.json","w"),indent=1)
 ok=sum(1 for x in jobs if x["rc"]==0); bad=[x for x in jobs if x["rc"]!=0]
-print("fsMax MB", round(max(s["fsMax"] for s in res)/1e6,1), "bufPeak MB", round(max(s["bufPeak"] for s in res)/1e6,1), "putFails", sum(1 for s in res if '"code": 0' not in s["put"]))
+print("fsMax MB", round(max(s["fsMax"] for s in res)/1e6,1), "bufPeak MB", round(max(s["bufPeak"] for s in res)/1e6,1), "putFails", sum(1 for s in res if '"code":0' not in s["put"].replace(" ","")))
 print(f"{lab}: TOTAL {wall_total:.1f}s (memo lookup+run+fill) run-wall {wall:.1f}s memoHits {len(memo_hits)} shards {len(shards)} jobs {len(jobs)} pass {ok} fail {len(bad)} shardsWithResetOrRecycle {resets}")
 print("wasmMiB", sorted(set(str(s['wasmMiB']) for s in res)), "errors", [s["error"] for s in res if s["error"]][:5])
 print("setup ms max", max((s["setupMs"] or 0) for s in res), "shard end max", max(s["end"] for s in res))
