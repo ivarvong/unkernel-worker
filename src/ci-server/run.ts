@@ -172,13 +172,17 @@ export class CIRunBase extends DurableObject<Env> {
 		}
 		const out = typeof body.outTail === "string" ? body.outTail : "";
 		const hops = Array.isArray(body.hopLog) ? body.hopLog.length : 0;
-		row.recycles = hops; row.setupOk = out.includes("setup-ok"); row.error = err ?? (typeof body.error === "string" ? body.error : body.state === "done" ? null : `job ${String(body.state)}`);
+		row.recycles = hops; row.setupOk = /(^|\n)setup-ok\n/.test(out); row.error = err ?? (typeof body.error === "string" ? body.error : body.state === "done" ? null : `job ${String(body.state)}`);
 		row.vmResets = (JSON.stringify(body).match(/exceeded its CPU|exceeded its memory|was reset/g) ?? []).length;
 		for (const st of steps) {
-			const at = out.indexOf(`UKTASK ${st.tag} RC=`);
-			const next = at < 0 ? -1 : out.indexOf("UKTASK ", at + 7);
+			// The job's output starts with the script's own text, which contains every "UKTASK <tag> RC=$rc" and "echo
+			// setup-ok": match only real result lines (digits, at a line start), the last one for the tag.
+			const marker = `\nUKTASK ${st.tag} RC=`;
+			let at = -1;
+			for (let k = out.lastIndexOf(marker); k >= 0; k = out.lastIndexOf(marker, k - 1)) if (/^\d/.test(out.slice(k + marker.length))) { at = k + 1; break; }
+			const next = at < 0 ? -1 : out.indexOf("\nUKTASK ", at);
 			const seg = at < 0 ? "" : out.slice(at, next < 0 ? undefined : next);
-			const m = /RC=(\d+)/.exec(seg);
+			const m = /^UKTASK \S+ RC=(\d+)/.exec(seg);
 			await st.done(!row.setupOk ? 96 : m ? Number(m[1]) : null, null, row.setupOk ? seg : `setup failed (rc 96): ${row.error ?? ""} ${out.slice(-1500)}`, vm);
 		}
 		row.endMs = Date.now();
@@ -368,7 +372,10 @@ export class CIRunBase extends DurableObject<Env> {
 				await this.#event("task", { id: t.id, state: t.state, rc, ms, vm, tail: out.slice(-400) });
 			};
 			if (s.placement === "guest") {
-				steps.push({ tag: "node", cmd: `sudo sed -i 's#^https://#http://#' /etc/apk/repositories; sudo apk add -q nodejs npm > ~/o 2>&1; rc=$?; node -v; npm -v; echo "UKTASK node RC=$rc"; tail -c 2000 ~/o`, done: async () => {} });
+				// npm in the guest: fewer parallel sockets and retries (prod cold2: npm ci got ECONNREFUSED from the registry).
+				steps.push({ tag: "npmrc", cmd: `export npm_config_maxsockets=4 npm_config_fetch_retries=5 npm_config_fetch_retry_mintimeout=2000 npm_config_audit=false npm_config_fund=false; echo "UKTASK npmrc RC=0"`, done: async () => {} });
+				// The guest image's `node` installs a node build on first use (unofficial-builds, musl arm64); apk has no npm.
+				steps.push({ tag: "node", cmd: `{ node -v && npm -v; } > ~/o 2>&1; rc=$?; echo "UKTASK node RC=$rc"; tail -c 2000 ~/o`, done: async () => {} });
 				for (const ins of r.installs.filter((x) => x.job === s.job)) {
 					const tag = `install:${ins.cwd}`;
 					steps.push({ tag, cmd: wrap(tag, ins.cwd, {}, ins.cmd), done: async (rc, ms, out, vm) => { Object.assign(ins, { rc, ms, vm, state: rc === 0 ? "passed" : "failed" }); await this.ctx.storage.put(`log:${s.job}/${tag}`, out); await this.#event("install", { job: s.job, cwd: ins.cwd, rc, ms }); } });

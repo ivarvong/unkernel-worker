@@ -195,7 +195,7 @@ export function plan(repo: RepoView, workflow: string | null, only: readonly str
 					if (uses !== null) {
 						const a = uses.split("@")[0];
 						if (a === "actions/checkout") { steps.push({ name: sname, status: "checkout", reason: null, tasks: [] }); return; }
-						if (a === "actions/setup-node") { { const v = str(rec(s.with)["node-version"]); nodeVersion = v === null ? null : subst(v, matrix); } steps.push({ name: sname, status: "setup-node", reason: `node-version ${nodeVersion ?? "default"} -> the image's node (knode: host V8; guest: apk nodejs)`, tasks: [] }); return; }
+						if (a === "actions/setup-node") { { const v = str(rec(s.with)["node-version"]); nodeVersion = v === null ? null : subst(v, matrix); } steps.push({ name: sname, status: "setup-node", reason: `node-version ${nodeVersion ?? "default"} -> the image's node (knode: host V8; guest: the image's node)`, tasks: [] }); return; }
 						return bad(`uses: ${uses} (only actions/checkout and actions/setup-node)`);
 					}
 					if (run === null) return bad("neither run: nor uses:");
