@@ -35,15 +35,17 @@ test("depPacks + Overlay: metadata from the manifest, bytes from the pack ranges
 		"node_modules/big/data.bin": big,
 		"node_modules/empty/x.js": new Uint8Array(0),
 	};
+	const huge = new Uint8Array(9 << 20);
 	const objs = new Map<string, Uint8Array>();
 	objs.set(`deps/${KEY}.tar`, await tarOf(async (w) => {
 		for (const d of ["node_modules", "node_modules/.bin", "node_modules/eslint", "node_modules/eslint/bin", "node_modules/eslint/lib", "node_modules/big", "node_modules/empty"]) await w.dir(d);
 		for (const [p, b] of Object.entries(files)) await w.file(p, p.endsWith("eslint.js") ? 0o755 : 0o644, b.length, [b]);
 		await w.symlink("node_modules/.bin/eslint", "../eslint/bin/eslint.js");
+		await w.file("node_modules/big/native", 0o755, huge.length, [huge]);
 	}));
 	const r = await depPacks(bucket(objs), KEY);
 	assert.equal(r.ok, true, JSON.stringify(r));
-	assert.ok(r.ok && r.packs >= 2 && r.files === 5, JSON.stringify(r));
+	assert.ok(r.ok && r.packs >= 2 && r.files === 6 && r.big === 1, JSON.stringify(r));
 	const again = await depPacks(bucket(objs), KEY);
 	assert.equal(again.ok && again.hit, true);
 	const man = JSON.parse(new TextDecoder().decode(objs.get(`checkout/${KEY}/manifest`)!)) as DepManifest;
@@ -67,6 +69,8 @@ test("depPacks + Overlay: metadata from the manifest, bytes from the pack ranges
 	assert.equal(o.stat("/home/user/w/node_modules/nope/index.js"), "ENOENT");
 	assert.equal(o.stat("/home/user/w/node_modules/eslint/package.json/x"), "ENOTDIR");
 	assert.equal(o.file("/home/user/w/node_modules/eslint"), "EISDIR");
+	assert.equal(o.file("/home/user/w/node_modules/big/native"), "EFBIG");
+	assert.equal((o.stat("/home/user/w/node_modules/big/native") as number[])[1], 9 << 20);
 });
 
 test("overlayProblem and parseDeps fail closed", () => {

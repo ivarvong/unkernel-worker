@@ -1,12 +1,17 @@
 // node --test test/knode-esm.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cjsDynImport, makeEsm } from "../src/knode/esm.ts";
+import { cjsDynImport, makeEsm, stringExports } from "../src/knode/esm.ts";
 
 test("cjsDynImport: a CommonJS dynamic import() goes through knode (eslint's config loader)", () => {
 	const src = 'const x = require("x");\nasync function f(u) { await jiti.import(u); /* import(c) */ return import(u.href + "?mtime=1"); }';
 	assert.equal(cjsDynImport(src), 'const x = require("x");\nasync function f(u) { await jiti.import(u); /* import(c) */ return __knode_cimp(u.href + "?mtime=1"); }');
 	assert.equal(cjsDynImport("module.exports = 1;"), "module.exports = 1;");
+});
+
+test('stringExports: an ES2022 string export name is a computed member (sucrase emits exports."x")', () => {
+	assert.equal(stringExports('exports.default = index; exports."module.exports" = index;'), 'exports.default = index; exports["module.exports"] = index;');
+	assert.equal(stringExports("exports.a = 1;"), "exports.a = 1;");
 });
 
 test('link: import("file:///…/x.js?mtime=123") resolves to the file (query and hash dropped)', async () => {

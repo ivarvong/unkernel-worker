@@ -5,7 +5,8 @@
 // are a CheckoutCache marker (the Loader isolate reads the pack) or one range read (host-side module sources).
 // Only a tree whose symlinks all stay inside its node_modules is served this way (depPacks checks; so does this).
 
-/** path (relative to the install dir, "node_modules/...") -> [pack, offset, length, mode]. */
+/** path (relative to the install dir, "node_modules/...") -> [pack, offset, length, mode]; pack "" is a file too large
+ * to pack (it stats; a read is EFBIG). */
 export type DepManifest = { tree: string; mtime: number; files: Record<string, [string, number, number, number?]>; links?: Record<string, string>; dirs?: readonly string[] };
 export type DirEntry = [type: "f" | "d" | "l", name: string];
 type Node = { k: "f"; e: [string, number, number, number?]; ino: number } | { k: "l"; target: string; ino: number } | { k: "d"; kids: DirEntry[]; ino: number };
@@ -90,5 +91,5 @@ export class Overlay {
 	readdir(p: string): DirEntry[] | string { const r = this.#walk(p, true); if (!r.startsWith("node_modules")) return r; const x = this.#n.get(r)!; return x.k === "d" ? x.kids : "ENOTDIR"; }
 	realpath(p: string): string { const r = this.#walk(p, true); return r.startsWith("node_modules") ? this.#abs(r) : r; }
 	/** A file's pack entry, or an errno name. */
-	file(p: string): [string, number, number] | string { const r = this.#walk(p, true); if (!r.startsWith("node_modules")) return r; const x = this.#n.get(r)!; return x.k === "f" ? [x.e[0], x.e[1], x.e[2]] : x.k === "d" ? "EISDIR" : "EIO"; }
+	file(p: string): [string, number, number] | string { const r = this.#walk(p, true); if (!r.startsWith("node_modules")) return r; const x = this.#n.get(r)!; return x.k === "f" ? (x.e[0] === "" ? "EFBIG" : [x.e[0], x.e[1], x.e[2]]) : x.k === "d" ? "EISDIR" : "EIO"; }
 }

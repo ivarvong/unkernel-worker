@@ -168,7 +168,7 @@ export function makeEsm(ctx: EsmCtx) {
 			// ESM -> an async factory: imports become awaited loads, so module bodies run inside the run (not at
 			// isolate scope, where workerd forbids streams and timers) and can run again on the next attempt.
 			js = transform(body0, { transforms: isTs ? ["typescript", "imports"] : ["imports"], disableESTransforms: true, keepUnusedImports: true, preserveDynamicImport: true, filePath: p }).code;
-			js = fixMultiExport(js);
+			js = stringExports(fixMultiExport(js));
 			js = js.replace(/\brequire\((['"])([^'"\n]+)\1\)/g, (_m, _q, sp) => `(await __r(${JSON.stringify(sp)}))`).replace(/\bimport\.meta\b/g, "__knode_meta").replace(/\bimport\s*\(/g, "__knode_imp(");
 			strip.set(p, { key, out: js });
 		}
@@ -178,6 +178,12 @@ export function makeEsm(ctx: EsmCtx) {
 	return { stripCjs, unresolved, load, link, code, dyn, cjsNeeded, kinds, format, nameOf };
 }
 // Post-fix for sucrase's `export const a = 1, b = 2` (it emits `const a = 1; exports.a = a, b = 2;`).
+/** `export { x as "module.exports" }` (an ES2022 string export name; @stylistic/eslint-plugin has it) comes out of sucrase as
+ * `exports."module.exports" = x`, a SyntaxError in the dynamic worker: make it `exports["module.exports"] = x`. */
+export function stringExports(js: string): string {
+	return js.replace(/\bexports\.("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/g, "exports[$1]");
+}
+
 export function fixMultiExport(js: string): string {
 	const re = /\b(const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g;
 	let out = "", at = 0;
