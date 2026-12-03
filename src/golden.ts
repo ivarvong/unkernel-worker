@@ -31,6 +31,7 @@ export async function r2put(bucket: R2Bucket, key: string, body: string | Uint8A
 }
 
 import { BLOCK, CHUNK_KIBS, DiskHasher, chunkKey, diskBlocks, startPool, stopPool, type ChunkIndex, type GoldenSource } from "./store.ts";
+import { imageKey, imageRoot, indexKey, rangePointerKey, sha256Hex, type RangeIndex } from "./range.ts";
 
 /**
  * What a pooled disk is pooled on: the golden's name and the export it came from (its chunk
@@ -267,4 +268,61 @@ export async function importGolden(storage: DurableObjectStorage, bucket: R2Buck
 	startPool(storage, goldenVersion(m), m.gen);
 	await storage.sync();
 	return { ...m, importMs: Date.now() - t0, fetchMs };
+}
+
+/** Image object bytes per multipart part (R2: every part but the last the same size, at least 5 MiB). */
+const RANGE_PART = 8 << 20;
+
+/** Each non-empty `kib` chunk of golden `name` in ascending order (from its c<i> objects), full size. */
+async function eachChunk(bucket: R2Bucket, m: GoldenManifest, kib: number, f: (c: number, d: Uint8Array) => Promise<void>): Promise<void> {
+	const bpc = (kib * 1024) / BLOCK;
+	let cur = -1, buf = new Uint8Array(kib * 1024), any = false;
+	const flush = async () => { if (cur >= 0 && any) await f(cur, buf); buf = new Uint8Array(kib * 1024); any = false; };
+	await eachLegacyBlock(bucket, m, async (n, d) => {
+		const c = Math.floor(n / bpc);
+		if (c !== cur) { await flush(); cur = c; }
+		if (!isZeroRange(d, 0, BLOCK)) { buf.set(d.subarray(0, BLOCK), (n - c * bpc) * BLOCK); any = true; }
+	});
+	await flush();
+}
+
+/**
+ * The range image of golden `name` at `kib` (range.ts): made once from the c<i> objects (two passes: sums and
+ * content address first, then the upload, so the object's key is its content address), then found by its pointer.
+ */
+export async function rangeGolden(bucket: R2Bucket, name: string, kib: number): Promise<{ index: string; image: string; chunks: number; size: number; made: boolean; ms: number }> {
+	const t0 = Date.now();
+	if (!(CHUNK_KIBS as readonly number[]).includes(kib)) throw new Error(`chunk size ${kib}: not one of ${CHUNK_KIBS.join(", ")}`);
+	const m = await goldenManifest(bucket, name);
+	if (!m) throw new Error(`no golden ${name}`);
+	const ptr = rangePointerKey(goldenPrefix(m), kib);
+	const have = await bucket.get(ptr);
+	if (have) {
+		const p = await have.json<{ index: string; image: string; chunks: number; size: number }>();
+		return { ...p, made: false, ms: Date.now() - t0 };
+	}
+	const chunks: number[] = [], sums: string[] = [], hash = new DiskHasher();
+	await eachLegacyBlock(bucket, m, (n, d) => hash.add(n, d));
+	await eachChunk(bucket, m, kib, async (c, d) => { chunks.push(c); sums.push(await sha256Hex(d)); });
+	const image = await imageRoot(kib, sums), size = chunks.length * kib * 1024;
+	if (!await bucket.head(imageKey(image))) {
+		const up = await bucket.createMultipartUpload(imageKey(image), { httpMetadata: { contentType: "application/octet-stream" } });
+		const parts: R2UploadedPart[] = [];
+		let part = new Uint8Array(RANGE_PART), off = 0, i = 0;
+		const put = async (b: Uint8Array) => { parts.push(await up.uploadPart(parts.length + 1, b)); };
+		await eachChunk(bucket, m, kib, async (c, d) => {
+			if (c !== chunks[i]) throw new Error(`golden ${name}: chunk ${c} at position ${i}, first pass had ${chunks[i]}`);
+			if (await sha256Hex(d) !== sums[i]) throw new Error(`golden ${name}: chunk ${c} changed between passes`);
+			i++;
+			part.set(d, off); off += d.length;
+			if (off === RANGE_PART) { await put(part); part = new Uint8Array(RANGE_PART); off = 0; }
+		});
+		if (off) await put(part.slice(0, off));
+		await up.complete(parts);
+	}
+	const ix: RangeIndex = { format: 1, kib, image, size, chunks, sums, sha256: await hash.hex(), blocks: hash.blocks, at: new Date().toISOString() };
+	const bytes = new TextEncoder().encode(JSON.stringify(ix)), index = await sha256Hex(bytes);
+	await bucket.put(indexKey(index), bytes, { httpMetadata: { contentType: "application/json" } });
+	await bucket.put(ptr, JSON.stringify({ index, image, chunks: chunks.length, size }));
+	return { index, image, chunks: chunks.length, size, made: true, ms: Date.now() - t0 };
 }
