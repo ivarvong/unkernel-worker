@@ -8,6 +8,8 @@
     "@types/node": "^24.19.4",
     "cf": "^1.0.0-rc.6",
     "oxlint": "^1.96.0",
+    "es-module-lexer": "^1.7.0",
+    "sucrase": "^3.35.0",
     "typescript": "^5.9.3",
     "wrangler": "^4.169.0"
   },

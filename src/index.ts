@@ -31,6 +31,7 @@ import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
+import { knodeOn, serveKnode, type KnodeStat } from "./knode/host.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -395,7 +396,7 @@ export class VM extends DurableObject {
 		llm: () => this.#llm(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); const kl = knodeOn(this.env); if (kl) serveKnode(vm, kl, (m) => console.log(m)); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -731,6 +732,9 @@ export class VM extends DurableObject {
 			trackFree(vm);
 			out.nativeFn = serveNativeFn(vm, this.env);
 			out.wasmExec = serveWasmExec(vm, this.env);
+			// knode (src/knode/host.ts): guest `knode` runs its JS on the host V8 in a Worker Loader isolate. Off unless KNODE=1.
+			const kl = knodeOn(this.env);
+			if (kl) { const ks: KnodeStat[] = []; out.knode = ks; serveKnode(vm, kl, (m) => { if (logs.length < 40) logs.push(m.slice(0, 400)); }, (s) => { if (ks.length < 50) ks.push(s); }); }
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -2479,6 +2483,19 @@ function kprofPeriod(env: unknown): number | undefined {
  * the default stale-if-error). caches.default does not collapse; this is Workers Caching, not
  * the Cache API, and not fetch(..., { cf: { cacheTtl: 0 } }) (that is subrequest/zone cache).
  */
+/** Largest memoised job result (base64 in x-memo-put): 16 KiB. */
+const MEMO_MAX = 16 << 10;
+/** Job-result memo (GET /memo/<key>): Workers Caching is enabled on this entrypoint only, so a stored result is
+ * served without running it. Runs only on a miss: a fill (x-memo-put) is echoed as cacheable, a lookup is 404 no-store. */
+export class JobMemo extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const put = req.headers.get("x-memo-put");
+		if (put === null) return new Response("miss\n", { status: 404, headers: { "cache-control": "no-store" } });
+		if (put.length > MEMO_MAX || !/^[A-Za-z0-9+/=]*$/.test(put)) return new Response("x-memo-put: base64, at most 16 KiB\n", { status: 400, headers: { "cache-control": "no-store" } });
+		return new Response(atob(put), { headers: { "content-type": "application/json", "cache-control": "public, max-age=2592000, immutable", "x-memo-filled": String(Date.now()) } });
+	}
+}
+
 export class PublicFastApi extends WorkerEntrypoint<Env> {
 	async fetch(req: Request): Promise<Response> {
 		const url = new URL(req.url);
@@ -2719,9 +2736,28 @@ export default {
 			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
 			const cmd = `mkdir -p '${dir}' && cat > '${path}.part' && chmod 755 '${path}.part' && mv '${path}.part' '${path}' && sha256sum '${path}'`;
 			const stub = vmOf(ns, up[1]);
-			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
+			// ?memoryMiB= boots the upload's guest at the size the VM's runs use (a CI shard of 64 MiB guests), default MEMORY_MIB.
+			const upMiB = Number(url.searchParams.get("memoryMiB") ?? MEMORY_MIB);
+			if (!Number.isInteger(upMiB) || upMiB < 32 || upMiB > 256) return new Response("memoryMiB: 32..256\n", { status: 400 });
+			const r = await stub.selftest([cmd], upMiB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+		}
+		// GET /memo/<key>: a content-addressed job result (tools/ci-knode), stored by Workers Caching in front of the JobMemo
+		// entrypoint, never the Cache API. Behind RUN_TOKEN. A lookup is a GET with no x-memo-put: a HIT is served by the
+		// cache (JobMemo does not run); a miss reaches JobMemo, which answers 404 no-store. A fill is the same GET with
+		// x-memo-put (base64 of the result, at most MEMO_MAX): JobMemo echoes it with max-age 30 days, and the cache stores it.
+		const memo = /^\/memo\/([0-9a-f]{64})$/.exec(url.pathname);
+		if (memo) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "GET") return new Response("GET only\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const put = req.headers.get("x-memo-put");
+			const api = (ctx as unknown as { exports: { JobMemo: { fetch(r: Request): Promise<Response> } } }).exports.JobMemo;
+			const r = await api.fetch(new Request(`${url.origin}/memo/${memo[1]}`, { headers: put === null ? {} : { "x-memo-put": put } }));
+			const h = new Headers(r.headers);
+			h.set("x-memo", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
+			return new Response(r.body, { status: r.status, headers: h });
 		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
