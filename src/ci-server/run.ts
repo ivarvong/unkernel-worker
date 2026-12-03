@@ -193,7 +193,7 @@ export class CIRunBase extends DurableObject<Env> {
 	async #get(): Promise<Run | null> { return (await this.ctx.storage.get<Run>("run")) ?? null; }
 	async #put(r: Run): Promise<void> { await this.ctx.storage.put("run", r); }
 	#evChain: Promise<unknown> = Promise.resolve();
-	/** Append an event. Serialized: concurrent shards read and bump the same counter (prod run 1 lost 48 of 49 shard events). */
+	/** Append an event. Serialized: concurrent shards read and bump the same counter (prod run 1: 1 shard event for 48 VMs). */
 	#event(type: string, data: Record<string, unknown>): Promise<void> {
 		const t = Date.now();
 		const p = this.#evChain.then(async () => {
