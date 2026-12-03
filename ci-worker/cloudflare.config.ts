@@ -10,7 +10,7 @@ import { bindings, exports, triggers, type CloudflareConfig } from "cf/config";
 
 export default {
 	worker: {
-		name: "unkernel-ci",
+		name: "unkernel-mpl-ci",
 		compatibilityDate: "2026-11-23",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "../src/ci-entry.ts",
@@ -23,9 +23,9 @@ export default {
 		// The platform cron: poll the watched branches (git smart HTTP, not the metered REST API), advance runs.
 		triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
 		env: {
-			VM: bindings.durableObject({ worker: "unkernel", exportName: "VM" }),
+			VM: bindings.durableObject({ worker: "unkernel-mpl", exportName: "VM" }),
 			// Platform logs and artifacts go under logs/ in the golden bucket; golden builds and GC read golden/.
-			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
+			GOLDEN: bindings.r2({ name: "unkernel-mpl-golden" }),
 			// Platform VM ids <VM_PREFIX>-<pool>-<k> and pools <POOL_PREFIX><repo>: apart from the hand-run ci-p-* pools.
 			VM_PREFIX: bindings.text("ci"),
 			POOL_PREFIX: bindings.text("pl"),
@@ -35,7 +35,7 @@ export default {
 			// records heads but starts nothing until POST /ci/repos/<owner>/<name> {autorun: true}.
 			WATCH: bindings.text(JSON.stringify([])),
 			// Repos without a .unkernel-ci.json that use one of src/platform/config.ts's EXAMPLES, e.g. { "<owner>/mpl": "mpl" }.
-			BUILTIN_CONFIGS: bindings.text(JSON.stringify({})),
+			BUILTIN_CONFIGS: bindings.text(JSON.stringify({ "ivarvong/mpl": "mpl" })),
 			// GC stays a dry run: GC_EXECUTE is deliberately not set (deleting needs GC_EXECUTE=1).
 		},
 	},

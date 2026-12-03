@@ -1,44 +1,38 @@
 // SPDX-License-Identifier: MIT
-// Production config for the Redis-as-a-service PoC ONLY.
-// Worker name, DO namespaces, and R2 bucket are all new and distinct from
-// unkernel / unkernel-ci / unkernel-golden / ply / feathers3-fleet / ephem / nd / lantern.
-import { bindings, exports, triggers, type CloudflareConfig } from "cf/config";
+// unkernel on Cloudflare Workers: the kernel runs in a Durable Object, the terminal is a WebSocket.
+//
+// Set your names here: the Worker name (`unkernel`), the R2 bucket (GOLDEN) and the CI Worker's name (`unkernel-ci`,
+// ci-worker/cloudflare.config.ts). The account is the one `npx cf auth login` uses. Secrets: README.md, Tokens.
+import { bindings, exports, type CloudflareConfig } from "cf/config";
 
 export default {
 	worker: {
-		name: "unkernel-redis-poc",
+		name: "unkernel-mpl",
 		compatibilityDate: "2026-11-23",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "./src/index.ts",
-		assets: {
-			// So GET /?code= is handled by the Worker (sets the session cookie) instead of static index.html.
-			runWorkerFirst: ["/", "/index.html"],
-		},
+		assets: {},
 		observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
 		limits: { cpuMs: 300000 },
-		// Workers Caching (request collapsing for PublicFastApi). Off on the default entrypoint
-		// so Redis, admin and uncacheable routes always run. See docs/fastapi/README.md.
-		cache: { enabled: true },
 		exports: {
-			default: exports.worker({ cache: { enabled: false } }),
-			PublicFastApi: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
 		},
-		// Public inbound TCP (Spectrum + Worker origin) is attempted separately.
-		// This trigger declares the Worker connect() handler; it does not bind 127.0.0.1.
-		triggers: [
-			triggers.connect({ protocol: "tcp", port: 6379 }),
-		],
 		env: {
-			ASSETS: bindings.assets(),
-			GOLDEN: bindings.r2({ name: "unkernel-redis-poc-golden" }),
+			// CI golden disks (src/golden.ts), created with `cf r2 buckets create --name unkernel-golden`.
+			GOLDEN: bindings.r2({ name: "unkernel-mpl-golden" }),
+			// /ci/ is forwarded to the CI orchestrator Worker (ci-worker/cloudflare.config.ts).
+			CI_WORKER: bindings.worker({ worker: "unkernel-mpl-ci" }),
+			// A job-API job tells its CI run when it ends (job.ts notify -> CI.jobDone), so the CI need not poll it.
+			// unkernel-ci's CI class: deploy unkernel-ci first.
+			CI_DO: bindings.durableObject({ worker: "unkernel-mpl-ci", exportName: "CI" }),
+			// job.ts tells a hop that died across a deploy apart from one that died of its own (env.VERSION.id).
 			VERSION: bindings.versionMetadata(),
-			// Per-IP limits for the public FastAPI routes (PUBLIC_HTTP in src/index.ts).
-			PUBLIC_RL: bindings.rateLimit({ namespace: "7349", simple: { limit: 60, period: 10 } }),
-			PUBLIC_POST_RL: bindings.rateLimit({ namespace: "7350", simple: { limit: 10, period: 10 } }),
-			REDIS_VM: bindings.text("redis96"),
-			REDIS_PORTS: bindings.text("6379:redis96"),
-			REDIS_MAXMEMORY: bindings.text("64mb"),
+			// knode (src/knode/host.ts): guest `knode` runs Node.js JS on the host V8 in a Worker Loader isolate.
+			LOADER: bindings.workerLoader(),
+			KNODE: bindings.text("1"),
+			// Guest egress (net.ts egressPolicy): EGRESS is deliberately not set, which is the strict allowlist
+			// (npm, github, codeload, objects.githubusercontent, dl-cdn; ports 80/443; gateway GET/HEAD only).
+			// "open" is for trusted operator Workers only, never this one.
 		},
 	},
 } satisfies CloudflareConfig;
