@@ -139,7 +139,9 @@ if (SUITES.some((s) => s.startsWith("ci-"))) { const u = await uploadCheckout();
 const results = [];
 for (const s of SUITES) {
 	const fn = SUITE_FNS[s]; if (!fn) { log(`unknown suite ${s}`); continue; }
-	log(`suite ${s} start`); const r = await fn(); results.push(r);
+	// The Worker version before and after each suite: a suite that spans a rollout ran on mixed code (b1, 2026-12-03).
+	const v0 = (await (await api("GET", "/bench/info")).json()).version;
+	log(`suite ${s} start (version ${v0})`); const r = await fn(); r.versions = [v0, (await (await api("GET", "/bench/info")).json()).version]; results.push(r);
 	log(`suite ${s}: rc=${r.rc} prod ${r.prodS}s resets ${r.resets}${r.fail ? ` fail ${JSON.stringify(r.fail)}` : ""}`);
 	writeFileSync(join(OUT, "results.json"), JSON.stringify({ url: URL0, info, sha: SHA, checkout: CK, results }, null, 1));
 }

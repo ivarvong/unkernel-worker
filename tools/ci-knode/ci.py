@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ci.py <label> [sha] : run mpl CI on unkernel-mpl /run/ VMs (64 MiB) with knode; writes <label>.json
-import json, subprocess, sys, threading, time, re, os, collections
+import json, subprocess, sys, threading, time, re, os, collections, hashlib, base64
 W=os.environ.get("CI_WORK") or os.path.dirname(os.path.abspath(__file__)); lab=sys.argv[1]; SHA=sys.argv[2] if len(sys.argv)>2 else "8befb5cddc461d9d3a29b4b8270efe2d559f9d00"
 UK=os.environ.get("UK") or W+"/uk.sh"
 PATCH=os.environ.get("PATCH","")  # extra shell run after checkout (negative test / edit)
@@ -27,7 +27,10 @@ EDIT_FILE=os.environ.get("EDIT_FILE",""); EDIT_APPEND=os.environ.get("EDIT_APPEN
 if EDIT_FILE: PATCH=f"printf '%s' '{base64.b64encode(EDIT_APPEND.encode()).decode()}' | base64 -d >> {EDIT_FILE};"+PATCH
 # setup after EDIT_FILE has extended PATCH (it was built before, so the edit never reached the guest)
 # knode arrives as setup's stdin (/run inputB64): one boot per shard, no PUT /file boot (r7: 1-3 PUTs per run refused isolateBusy -> rc=127)
-setup=("mkdir -p ~/.local/bin && cat > ~/.local/bin/knode.part && chmod 755 ~/.local/bin/knode.part && mv ~/.local/bin/knode.part ~/.local/bin/knode && sudo cp ~/.local/bin/knode /usr/local/bin/knode || exit 97; rm -rf ~/mpl; mkdir -p ~/mpl && cd ~/mpl && "
+# Fail closed: the bytes must be knode's (sha256). A Worker version without inputB64 gives empty stdin, and an empty
+# executable runs as an empty shell script with rc=0 (prod b1 shard 22: compare[280:300] "passed" in 0 ms).
+KSHA=hashlib.sha256(open(K,"rb").read()).hexdigest()
+setup=(f"mkdir -p ~/.local/bin && cat > ~/.local/bin/knode.part && echo '{KSHA}  /home/user/.local/bin/knode.part' | sha256sum -c -s || {{ echo knode-sha-mismatch; exit 97; }}; chmod 755 ~/.local/bin/knode.part && mv ~/.local/bin/knode.part ~/.local/bin/knode && sudo cp ~/.local/bin/knode /usr/local/bin/knode || exit 97; rm -rf ~/mpl; mkdir -p ~/mpl && cd ~/mpl && "
  f"wget -qO- https://codeload.github.com/ivarvong/mpl/tar.gz/{SHA} | tar xz --strip-components=1 && sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out 2>/dev/null; mkdir -p fixtures/out; {SED}; {PATCH} echo setup-ok")
 tree={}
 for ln in subprocess.run(["git","-C",MPL,"ls-tree","-r",SHA],capture_output=True,text=True).stdout.splitlines():
@@ -110,7 +113,11 @@ for i,s in enumerate(res):
     for k,(name,_) in enumerate(shards[i]):
         r=rs[k+1] if len(rs)>k+1 else None
         m=re.search(r"RC=(\d+)",r["out"]) if r else None
-        jobs.append({"name":name,"shard":i,"ms":r["ms"] if r else None,"rc":int(m.group(1)) if m else None,"tail":(r["out"][-400:] if r else json.dumps(j)[:400])})
+        # A job passes only on a shard whose setup printed setup-ok (knode's sha256 matched): else rc 96 (b1: an empty
+        # knode made 17 jobs "pass" in 0 ms).
+        setup_ok=bool(rs) and "setup-ok" in (rs[0].get("out") or "")
+        rc=(int(m.group(1)) if m else None) if setup_ok else 96
+        jobs.append({"name":name,"shard":i,"ms":r["ms"] if r else None,"rc":rc,"tail":(r["out"][-400:] if r else json.dumps(j)[:400])})
     s["setupMs"]=rs[0]["ms"] if rs else None; s["setupOut"]=rs[0]["out"][-300:] if rs else None; s["wasmMiB"]=j.get("isolate",{}).get("wasmMiB"); s["error"]=j.get("error")
 for n,v in memo_hits.items(): jobs.append({**v,"name":n,"shard":-1,"memo":"HIT"})
 if MEMO:
