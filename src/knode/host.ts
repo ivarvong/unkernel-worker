@@ -356,14 +356,18 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			const n = (dirMisses.get(d) ?? 0) + 1; dirMisses.set(d, n);
 			if (n !== 2) continue;
 			const l = fsv.readdir[d]; if (!Array.isArray(l)) continue;
+			// Candidates in name order from the missed file, stat'ed first: a listing of more than 400 entries is never
+			// stat'ed above, and a file of unknown size must not bypass the budget (it did: 43 MB of fixtures/ref, 2026-12-03).
+			const cand = fromName(l, baseOf(m.path)).filter(([t2, nm]) => t2 === "f" && fsv.read[(d === "/" ? "" : d) + "/" + nm] === undefined).slice(0, ESC_FILES).map(([, nm]) => (d === "/" ? "" : d) + "/" + nm);
+			await batch(cand.filter((q) => fsv.stat[q] === undefined).map((q) => ({ op: "stat", path: q })));
 			let b2 = Math.min(ESC_BUDGET, VIEW_MAX - viewBytes());
-			for (const [t2, nm] of fromName(l, baseOf(m.path))) { const q = (d === "/" ? "" : d) + "/" + nm; const st2 = fsv.stat[q]; if (t2 !== "f" || fsv.read[q] !== undefined) continue; if (Array.isArray(st2) && (b2 -= st2[1] as number) < 0) break; esc.push({ op: "read", path: q }); if (esc.length > 4000) break; }
+			for (const q of cand) { const st2 = fsv.stat[q]; if (!Array.isArray(st2)) continue; if ((b2 -= st2[1] as number) < 0) break; esc.push({ op: "read", path: q }); }
 			stat.escalated = [...(stat.escalated ?? []), d];
 		}
 		await batch(esc);
 	}
 	const dirMisses = new Map<string, number>();
-	const ESC_BUDGET = 16 << 20;
+	const ESC_BUDGET = 16 << 20, ESC_FILES = 256;
 	// Require-graph prefetch: string-literal require() calls in a fetched module, resolved here as node would.
 	const BUILTIN = new Set("fs fs/promises path path/posix util buffer events os assert url string_decoder crypto stream timers process module child_process net http https worker_threads tty perf_hooks inspector zlib readline vm v8 querystring dns".split(" "));
 	async function statK(p: string) { if (fsv.stat[p] === undefined) { await resolveMisses([{ op: "stat", path: p }]); } const v = fsv.stat[p]; return Array.isArray(v) ? ((v[0] as number) & 0o170000) : 0; }
