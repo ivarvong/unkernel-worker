@@ -8,7 +8,8 @@ K=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","knode","knode")
 oracle=re.findall(r"node (?:--expose-gc --test )?(test/[\w.-]+\.ts)", json.load(open(os.environ.get("PKG_JSON") or W+"/pkg.json"))["scripts"]["test:oracle"])
 tests=[t for t in oracle if t!="test/compare.ts"]
 FALLBACK={"test/png-mem.test.ts":"node --expose-gc --test test/png-mem.test.ts"} if os.environ.get("FB","0")!="x" else {}
-NSL=int(os.environ.get("NSL","24")); FIX=477; per=-(-FIX//NSL)
+# 48 slices of <=10 fixtures: compare[220:240] (20 fixtures) hit the Loader CPU limit in prod f1
+NSL=int(os.environ.get("NSL","48")); FIX=477; per=-(-FIX//NSL)
 SED="""mkdir -p test/scratch && sed -e "s#'\\\\.\\\\./#'../../#g" -e "s#from '\\\\./#from '../#" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env["S"] ?? 0), Number(process.env["E"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts"""
 CKV=os.environ.get("KNODE_CHECKOUT","")  # <tree>@/home/user/mpl: knode reads the checkout from CheckoutCache (tools/prod-bench.mjs)
 CKX=f"export KNODE_CHECKOUT={CKV}; " if CKV else ""
