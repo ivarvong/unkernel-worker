@@ -1,0 +1,56 @@
+commit 48165797132fd6da339e0f859756cda5bcda5612
+Author: Claude <noreply@anthropic.com>
+Date:   Wed Dec 2 17:14:06 2026 +0000
+
+    core: bound looker's memo (a 366-day crossing held ~105 MB of heap)
+    
+    looker memoized every instant it evaluated, in three unbounded Maps. Fine for
+    /v1/day (a few hundred instants), but since #4 allowed 366-day crossing windows
+    a year's request kept ~10^5 grid instants plus every root-finding step live to
+    the end: ~105 MB of heap (Node 22, --trace-gc), against a 128 MB Workers
+    isolate, and every full GC re-marked all of it.
+    
+    Cap: clear the maps at 8192 entries. The sweeps move forward in time, so no
+    entry is needed again (block reads identical: 775,478 for the year); the
+    values are pure, so a miss would only recompute. Output byte-identical (all
+    crossing golden hashes and the year = 13 windows equality test unchanged).
+    
+    Measured 2026-12-02, Moon upper limb, 40.7 -74, 366 days, n=3 each:
+    - Node 22 x64: 564-645 ms -> 445-495 ms; mark-compact 54-76 -> 12-18 ms.
+    - unkernel guest (aarch64 interpreter, 112 MiB, local cf dev): 60.6 s ->
+      47.1-50.6 s; live heap ~100 MB -> 10-22 MB; full-GC pauses up to 4.9 s ->
+      at most 0.3 s; kprof samples 80,132 -> 63,452, V8 worker-thread samples
+      -43%.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01AoUnT4Mb1goo6pNJjTaMYK
+
+diff --git a/packages/core/src/day.ts b/packages/core/src/day.ts
+index bf9de28..06e504b 100644
+--- a/packages/core/src/day.ts
++++ b/packages/core/src/day.ts
+@@ -216,6 +216,12 @@ export interface DayInput {
+ }
+ 
+ /** One memoised look per (body, instant): the topocentric place and distance; the Sun and the Moon share each instant's epoch. */
++/** The memo is bounded: a /v1/day needs a few hundred instants (all kept), but a 366-day crossing evaluates ~10^5 grid
++ *  instants plus every root-finding step, and an unbounded memo held them all: ~105 MB live heap at the end of a year
++ *  (2026-12-02, Node 22: 600 → 470 ms with the cap; in a 112 MiB unkernel guest, 60.6 → 47.1 s and full-GC pauses from
++ *  up to 4.9 s to ≤ 0.3 s), against a 128 MB Workers isolate. The sweeps move forward in time, so dropping old entries
++ *  costs no recomputation (same block reads); the values are pure, so a miss only recomputes. */
++export const LOOKER_MEMO_MAX = 8192
+ export const looker = (src: BlockSource, geo: Geodetic, dut1: number) => {
+   const memo = {
+     sun: new Map<number, { tp: Topocentric; dist: number }>(),
+@@ -226,6 +232,11 @@ export const looker = (src: BlockSource, geo: Geodetic, dut1: number) => {
+   return (body: BodyName, ms: number) => {
+     let l = memo[body].get(ms)
+     if (!l) {
++      if (epochs.size >= LOOKER_MEMO_MAX) {
++        epochs.clear()
++        memo.sun.clear()
++        memo.moon.clear()
++      }
+       const t = instant(ms, dut1)
+       let ep = epochs.get(ms)
+       if (!ep) {
