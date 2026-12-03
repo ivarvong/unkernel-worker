@@ -55,6 +55,8 @@ const MEMO_PAR = 24;
 const GUEST_MAX_MS = 11 * 60_000, GUEST_OUT_MAX = 262144;
 const SSE_MAX_MS = 14 * 60_000;
 const ROOT = "/home/user/w";
+/** A knode failure that real node would not have: workerd forbids code generation from strings in a dynamic worker. */
+const KNODE_TO_GUEST = /Code generation from strings disallowed/;
 /** R2 multipart part size for a materialized tree (R2: >= 5 MiB, equal parts but the last). */
 const DEP_PART = 8 << 20;
 /** An install the host materializes: npm ci/install with an npm lockfile in the step's own directory. */
@@ -457,12 +459,17 @@ export class CIRunBase extends DurableObject<Env> {
 			await res?.body?.cancel();
 			if (res?.ok) r.memo.fills++; else r.memo.fillErrors++;
 		};
-		await pool(shards.map((s, i) => ({ s, i })), shards.length, async ({ s, i }) => {
+		type Shard = { placement: Placement; job: string | null; tasks: TaskRow[] };
+		const runShard = async ({ s, i }: { s: Shard; i: number | string }): Promise<void> => {
+			// knode tasks that hit a host-V8 limit knode cannot lift (no eval / new Function in the dynamic worker: ajv in
+			// eslint) run again, at once, in a guest shard of their job (real node), next to the run's other shards.
+			const toGuest: TaskRow[] = [];
 			type Step = { tag: string; cmd: string; done: (rc: number | null, ms: number | null, out: string, vm: string) => Promise<void> };
 			const steps: Step[] = [];
 			const taskDone = (t: TaskRow) => async (rc: number | null, ms: number | null, out: string, vm: string) => {
-				Object.assign(t, { rc, ms, vm, state: rc === 0 ? "passed" : "failed", reason: rc === null ? "no RC line (the VM stopped before this task)" : null });
+				Object.assign(t, { rc, ms, vm, state: rc === 0 ? "passed" : "failed", reason: rc === null ? "no RC line (the VM stopped before this task)" : t.reason });
 				await this.ctx.storage.put(`log:${t.id}`, out);
+				if (s.placement === "knode" && rc !== 0 && KNODE_TO_GUEST.test(out)) { toGuest.push(t); await this.#event("task", { id: t.id, state: "rerun-guest", rc, ms, vm, tail: out.slice(-400) }); return; }
 				// Memo fill at once (passes only; a failure always runs again; rc comes only from a setup-ok VM), so a warm
 				// run does not wait for this run's slowest shard.
 				if (t.state === "passed") await fill(t);
@@ -519,7 +526,10 @@ export class CIRunBase extends DurableObject<Env> {
 			}
 			row.endMs = Date.now();
 			await this.#put(r);
-		});
+			const jobs = [...new Set(toGuest.map((t) => t.job))];
+			await Promise.all(jobs.map((j, k) => { const ts = toGuest.filter((t) => t.job === j); for (const t of ts) Object.assign(t, { placement: "guest", reason: "knode: code generation from strings is disallowed; ran in the guest" }); return runShard({ s: { placement: "guest", job: j, tasks: ts }, i: `${i}g${k}` }); }));
+		};
+		await pool(shards.map((s, i) => ({ s, i })), shards.length, runShard);
 
 		// Job and run states: unsupported if any step is; else failed if an install or task failed; else passed.
 		r.jobs = r.jobs.map((j) => {
