@@ -3,7 +3,7 @@
 // instantiated inside a Durable Object; its hvc0 console is bridged to
 // WebSockets. workerd cannot compile wasm from bytes at run time, so the
 // kernel is a module import (compiled at upload) and the aarch64 JIT is off.
-import { ballastAdd, ballastFree, ballastMiB, memClose, memKernel, memNow, memOpen } from "./memacct.ts";
+import { memClose, memKernel, memOpen } from "./memacct.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import kernelModule from "./unkernel.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
@@ -376,8 +376,6 @@ export class VM extends DurableObject {
 		for (const k of this.#pfAlso) if (!this.#pfEarly.has(k)) this.#pfEarly.set(k, this.#pfStart(k).catch(() => null));
 		this.#pfAlso = [];
 	}
-	/** Debug probe (web exec {ballast}): host-side bytes added in steps while the command runs, freed at its end. */
-	#ballast: { stepMiB: number; everyMs: number; maxMiB: number } | null = null;
 
 	/** Load profile `key` of the lazy data disk's image and start prefetching it (pack, then the chunks not in it). */
 	async #pfStart(key: PhaseKey): Promise<Profile | null> {
@@ -1827,7 +1825,8 @@ export class VM extends DurableObject {
 		}
 		// Crash probe (durability tests): {crash: "abort"} resets this Durable Object at once with ctx.abort(): no stop,
 		// no snapshot, no sync; in-memory dirty blocks and the guest's RAM are gone. The reply says what was pending.
-		if ((body as { crash?: unknown }).crash === "abort") {
+		// A test hook: only under E2E_HOOKS=1.
+		if ((this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && (body as { crash?: unknown }).crash === "abort") {
 			const st = this.#diskStore, pending = { web: !!this.#web, unsyncedBytes: st ? st.unsyncedBytes : -1, dirtyBlocks: this.#webData ? this.#webData.dirty.size : -1 };
 			console.log(`[web] crash probe: ctx.abort ${JSON.stringify(pending)}`);
 			this.ctx.abort(`crash probe ${JSON.stringify(pending)}`);
@@ -1850,8 +1849,6 @@ export class VM extends DurableObject {
 		const pfKeyText = typeof (body as { pfKey?: unknown }).pfKey === "string" ? (body as { pfKey: string }).pfKey : cmd;
 		const also = (body as { pfAlso?: unknown }).pfAlso;
 		this.#pfAlso = Array.isArray(also) ? await Promise.all(also.filter((x): x is string => typeof x === "string").slice(0, 4).map((x) => x === "restore" ? "restore" as const : cmdKey(x))) : [];
-		const bl = (body as { ballast?: { stepMiB?: unknown; everyMs?: unknown; maxMiB?: unknown } }).ballast;
-		this.#ballast = bl && typeof bl === "object" ? { stepMiB: Math.min(16, Math.max(1, Number(bl.stepMiB) || 4)), everyMs: Math.min(60000, Math.max(1000, Number(bl.everyMs) || 10000)), maxMiB: Math.min(256, Math.max(1, Number(bl.maxMiB) || 64)) } : null;
 		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn, pfKeyText);
 		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows;
 		const vm = await this.#ensureWeb();
@@ -1907,7 +1904,7 @@ export class VM extends DurableObject {
 		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 ? doIn - wAt : -1, doInToTraceMs: Date.now() - doIn });
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
-			let memE: ReturnType<typeof memOpen> | null = null, ballastTimer: ReturnType<typeof setInterval> | null = null;
+			let memE: ReturnType<typeof memOpen> | null = null;
 			try {
 				const was = !!this.#web, r0 = this.#acct.rows;
 				const memR = was ? null : memOpen();
@@ -1922,17 +1919,6 @@ export class VM extends DurableObject {
 				const memRestore = memR ? memClose(memR) : null;
 				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo(), memRestore });
 				memE = memOpen();
-				const bl = this.#ballast;
-				this.#ballast = null;
-				if (bl) {
-					const step = () => {
-						if (ballastMiB() + bl.stepMiB > bl.maxMiB) return;
-						const mib = ballastAdd(bl.stepMiB);
-						line({ event: "ballast", at: Date.now(), mib, memMiB: Math.round(memNow().total / 104857.6) / 10, isolate: isolateInfo().id });
-					};
-					step();
-					ballastTimer = setInterval(step, bl.everyMs);
-				}
 				const ex = t.begin("guest.exec", root, {}, "worker-cpu");
 				this.#trace = { t, parent: ex }; // gateway requests the command makes nest under it
 				const p = await vm.spawn("/bin/sh", ["-c", `exec 2>&1; ${cmd}`], { pty: false });
@@ -1959,7 +1945,6 @@ export class VM extends DurableObject {
 				t.end(root, { error: String((e as Error)?.message ?? e).slice(0, 200) }, "worker-cpu");
 				line({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) });
 			} finally {
-				if (ballastTimer !== null) { clearInterval(ballastTimer); ballastFree(); }
 				if (memE) memClose(memE);
 				this.#trace = null;
 				this.#traceInject = { hygieneSleepS: 0 };

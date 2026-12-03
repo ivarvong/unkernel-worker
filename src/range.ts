@@ -183,7 +183,7 @@ export function rangeGoldenSource(img: Fetcher, other: GoldenSource | null, opts
 				return other.chunks(prefix, kib, cs);
 			}
 			const { ix, pos } = await load(prefix);
-			const out: Uint8Array[] = new Array(cs.length);
+			const out: Uint8Array[] = cs.map(() => new Uint8Array(0)); // every slot is filled below, in place
 			let next = 0;
 			const worker = async (): Promise<void> => {
 				for (let i = next++; i < cs.length; i = next++) {
