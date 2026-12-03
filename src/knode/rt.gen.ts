@@ -600,7 +600,8 @@ async function ckFill(env, inp) {
 		const b = new Uint8Array(await r.arrayBuffer());
 		if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.hits++; else st.misses++;
 		st.packs++; st.bytes += b.length;
-		while (ckBytes + b.length > CK_KEEP && ckPacks.size) { const [k0, v0] = ckPacks.entries().next().value; ckPacks.delete(k0); ckBytes -= v0.length; }
+		// Evict only packs this run does not use (evicting a wanted one broke 10 compare slices, prod 2026-12-03).
+		for (const [k0, v0] of ckPacks) { if (ckBytes + b.length <= CK_KEEP) break; if (want.has(k0.slice(inp.ck.tree.length + 1)) && k0.startsWith(inp.ck.tree + "/")) continue; ckPacks.delete(k0); ckBytes -= v0.length; }
 		ckPacks.set(inp.ck.tree + "/" + k, b); ckBytes += b.length;
 	}));
 	for (const t of tabs) for (const [p, v] of Object.entries(t)) {

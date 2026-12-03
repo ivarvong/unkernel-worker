@@ -4,7 +4,6 @@
 //
 //   node tools/prod-bench.mjs --url https://unkernel-mpl.<acct>.workers.dev --suites warm,git,ci-cold,ci-warm,ci-neg \
 //     --out <dir> --env-file <file with RUN_TOKEN=> --uk <uk.sh> [--mpl ~/code/personal/mpl] [--sha <mpl commit>]
-//   (was: [--env-file <file with RUN_TOKEN=>] [--mpl ~/code/personal/mpl] [--sha <mpl commit>]
 //
 // Suites: warm (a 64 MiB VM boots and answers twice), git (git clone in a 64 MiB guest), ci-cold / ci-warm / ci-neg
 // (mpl CI with knode and the CheckoutCache view: a fresh memo salt, the same salt again, and the same salt with one
@@ -89,6 +88,14 @@ function ci(label, env) {
 	};
 }
 
+/** The negative control passes only if the broken test fails, the run exits 1, and every other failure also failed in
+ * an earlier CI suite of this run (so a run where everything fails does not count as a passing control). */
+const negOk = (c) => {
+	const base = results.filter((r) => r.suite?.startsWith("ci-") && r.suite !== "ci-neg");
+	const known = new Set(base.flatMap((r) => r.fail.map((f) => f.split(" ")[0])));
+	const others = c.fail.filter((f) => !f.startsWith("test:pie.test "));
+	return c.rc === 1 && c.fail.some((f) => f.startsWith("test:pie.test ")) && base.length > 0 && c.pass > 0 && others.every((f) => known.has(f.split(" ")[0]));
+};
 const SALT = `pb-${stamp}`;
 let CK = "";
 const SUITE_FNS = {
@@ -113,7 +120,7 @@ const SUITE_FNS = {
 	async "ci-neg"() {
 		// One oracle test gets a throw appended: its job must fail (rc=1) and the run must exit 1.
 		const c = ci(`pb-neg-${stamp}`, { MEMO_SALT: SALT, KNODE_CHECKOUT: CK, FB: "0", EDIT_FILE: "test/pie.test.ts", EDIT_APPEND: "\nthrow new Error('prod-bench negative control');\n" });
-		return { suite: "ci-neg", ...c, prodS: c.wallS, nativeS: null, native: "must exit 1", negOk: c.rc === 1 && c.fail.some((f) => f.startsWith("test:pie.test ")) };
+		return { suite: "ci-neg", ...c, prodS: c.wallS, nativeS: null, native: "must exit 1", negOk: negOk(c) };
 	},
 };
 
