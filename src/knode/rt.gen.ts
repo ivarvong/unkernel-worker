@@ -538,7 +538,7 @@ function execute(mods, inp, esmMods = {}) {
 		const imp = (sp) => esmImport(sp, p);
 		await f.call(undefined, module.exports, r, imp, meta, module, proc, con, Buffer, timers.setTimeout, timers.clearTimeout, timers.setInterval, timers.clearInterval, timers.setImmediate, timers.clearImmediate, globalThis, makeRequire(path.dirname(p)));
 		// Later importers get a plain-data copy: sucrase's re-export getters share one closure, so every access
-		// through them is a megamorphic keyed load (10x on mpl's render loops). Live rebinding of an exported
+		// through them is a megamorphic keyed load (10x on a plotting library's render loops). Live rebinding of an exported
 		// \`let\` after evaluation is not seen through the copy (importers inside a cycle keep the original).
 		const ex = module.exports;
 		if (ex && typeof ex === "object") {
@@ -559,7 +559,7 @@ function execute(mods, inp, esmMods = {}) {
 		return nsOf(await esmRequire(s0, ref));
 	};
 	const metaResolve = (sp, ref) => { const n = inp.dyn?.[ref + "\\0" + sp]; if (n && !n.startsWith("node:") && !n.startsWith("__")) return "file:///" + n; if (n?.startsWith("node:")) return n; return "file://" + path.resolve(path.dirname(ref), sp); };
-	const knode = { builtin: (b) => builtins[b], requireAbs: (p) => load(p), esmImport, metaResolve, isMain: (p) => p === inp.entry.path };
+	const knode = { builtin: (b) => builtins[b], requireAbs: (p) => load(p), esmImport, cjsImport: (ref) => (spec) => esmImport(spec, ref), metaResolve, isMain: (p) => p === inp.entry.path };
 	return { proc, con, out, effects, misses, timers, knode, evalEsm, counts, flush, epoch: () => epoch, cut: () => cut, netUsed: () => netUsed, setFatal: (e) => { fatal ??= e; }, fatal: () => fatal, pending: () => pending, wait: () => (pending === 0 ? Promise.resolve() : new Promise((r) => (wake = r))), runMain() {
 		const file = inp.entry.path;
 		mainModule = { id: ".", filename: file, path: path.dirname(file), exports: {}, loaded: false, children: [], paths: [] };

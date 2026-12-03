@@ -2907,7 +2907,7 @@ export class JobMemo extends WorkerEntrypoint<Env> {
 
 /** Largest CheckoutCache object (one pack or the manifest): 8 MiB, so the Loader isolate holds a few at a time. */
 const CHECKOUT_MAX = 8 << 20;
-const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40})\/(manifest|p[0-9]{1,5})$/;
+const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40}|[0-9a-f]{64})\/(manifest|p[0-9]{1,5})$/;
 /** Read-only checkout view (GET /checkout/<tree>/<key>): immutable packs of a git tree's files, stored in R2 (GOLDEN,
  * checkout/<tree>/<key>) and served through Workers Caching, which is enabled on this entrypoint only. A hit never runs
  * this code; a miss reads R2 and answers immutable for 30 days. knode's Loader isolate fetches packs here itself
@@ -3196,7 +3196,7 @@ const main = {
 			if (url.pathname === "/bench/info") return Response.json(benchInfo(env as unknown as Record<string, unknown>, ctx, MEMORY_MIB));
 			if (url.pathname === "/bench/run") return req.method === "POST" ? benchRun(req, (r) => main.fetch(r, env, ctx), ctx) : new Response("POST only\n", { status: 405 });
 			const ck = CHECKOUT_KEY.exec(url.pathname);
-			if (!ck) return new Response("/checkout/<tree 40 hex>/<manifest|pN>\n", { status: 404 });
+			if (!ck) return new Response("/checkout/<tree 40|64 hex>/<manifest|pN>\n", { status: 404 });
 			// PUT stores a pack in R2 once (immutable: an existing key is never overwritten); GET goes through Workers Caching.
 			if (req.method === "PUT") {
 				if (!env.GOLDEN) return new Response("no GOLDEN bucket\n", { status: 500 });

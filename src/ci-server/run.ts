@@ -11,6 +11,7 @@ import { summarize } from "../bench-api.ts";
 import knodeB64 from "../knode/knode-bin.gen.ts";
 import { cacheKey, materialize, type InstallScript, type Report } from "./materialize.ts";
 import { binOnKnode, binsOf, GUEST_PLATFORM, type Bin } from "./bins.ts";
+import { CACHE_VERSION } from "./cache-version.ts";
 
 export type RunRequest = { repo: string; owner: string; name: string; sha: string; workflow: string | null; jobs: readonly string[] | null; salt: string; config: unknown; maxVMs: number; patch: readonly Patch[] };
 /** An append to one repo file after checkout (a test edit or an injected failure), applied in every VM. */
@@ -63,18 +64,21 @@ const scriptCmds = (ss: readonly InstallScript[]): string[] => ss.flatMap((x) =>
 type CkManifest = { files: Record<string, [string, number, number]> };
 /** The last 2 commits' manifests (a run reads one per task entry). */
 const ckManifests = new Map<string, Promise<CkManifest>>();
-async function checkoutFile(r2: R2Bucket, sha: string, path: string): Promise<Uint8Array> {
-	let mp = ckManifests.get(sha);
+/** The CheckoutCache id of a commit's packs (checkout/<id>/): versioned by CACHE_VERSION (64 hex; a bare 40-hex id is a
+ * tree uploaded by tools/prod-bench.mjs). */
+const ckIdOf = (sha: string): Promise<string> => sha256(`${CACHE_VERSION}\0checkout\0${sha}`);
+async function checkoutFile(r2: R2Bucket, id: string, path: string): Promise<Uint8Array> {
+	let mp = ckManifests.get(id);
 	if (!mp) {
-		mp = r2.get(`checkout/${sha}/manifest`).then((m) => { if (!m) throw new Error(`checkout/${sha}/manifest missing`); return m.json<CkManifest>(); });
-		mp.catch(() => ckManifests.delete(sha));
+		mp = r2.get(`checkout/${id}/manifest`).then((m) => { if (!m) throw new Error(`checkout/${id}/manifest missing`); return m.json<CkManifest>(); });
+		mp.catch(() => ckManifests.delete(id));
 		if (ckManifests.size >= 2) ckManifests.delete(ckManifests.keys().next().value!);
-		ckManifests.set(sha, mp);
+		ckManifests.set(id, mp);
 	}
 	const e = (await mp).files[path];
 	if (!e) throw new Error(`${path}: not in the checkout packs (over 4 MiB?)`);
-	const o = await r2.get(`checkout/${sha}/${e[0]}`, { range: { offset: e[1], length: e[2] } });
-	if (!o) throw new Error(`checkout/${sha}/${e[0]} missing`);
+	const o = await r2.get(`checkout/${id}/${e[0]}`, { range: { offset: e[1], length: e[2] } });
+	if (!o) throw new Error(`checkout/${id}/${e[0]} missing`);
 	return new Uint8Array(await o.arrayBuffer());
 }
 
@@ -83,7 +87,7 @@ async function checkoutFile(r2: R2Bucket, sha: string, path: string): Promise<Ui
  * (DEP_PART parts, so this isolate holds one part plus the materializer's 16 MiB budget); any error aborts the upload, so
  * a partial tree is never stored under the key. */
 async function depsFor(r2: R2Bucket, lock: Uint8Array): Promise<DepRow> {
-	const depKey = await sha256(await cacheKey(lock, GUEST_PLATFORM));
+	const depKey = await sha256(`${CACHE_VERSION}\0deps\0${await cacheKey(lock, GUEST_PLATFORM)}`);
 	const t0 = Date.now(), key = `deps/${depKey}.tar`;
 	const meta = await r2.get(`deps/${depKey}.json`);
 	if (meta && await r2.head(key)) { const m = await meta.json<Report & { ms: number }>(); return { depKey, hit: true, ms: Date.now() - t0, bytes: m.bytesOut, files: m.files, tarballs: m.tarballs, peakBufferedBytes: m.peakBufferedBytes, scripts: m.installScripts, error: null }; }
@@ -155,8 +159,8 @@ const keepText = (p: string): boolean => /^\.github\/workflows\/[^/]+\.ya?ml$/.t
 
 /** Ingest a commit: stream codeload's tarball, index every regular file (sha256), keep the texts discovery reads, and
  * store CheckoutCache packs (<= 4 MiB, path order) + manifest under checkout/<sha>/ (the commit pins the tree). */
-async function ingest(r2: R2Bucket, req: RunRequest): Promise<{ index: Index; packed: boolean }> {
-	const ik = `ci/index/${req.sha}.json`;
+async function ingest(r2: R2Bucket, req: RunRequest, ckId: string): Promise<{ index: Index; packed: boolean }> {
+	const ik = `ci/index/${ckId}.json`;
 	const have = await r2.get(ik);
 	if (have) return { index: await have.json<Index>(), packed: false };
 	const res = await fetch(`https://codeload.github.com/${req.owner}/${req.name}/tar.gz/${req.sha}`);
@@ -165,7 +169,7 @@ async function ingest(r2: R2Bucket, req: RunRequest): Promise<{ index: Index; pa
 	const index: Index = { sha: req.sha, mtime: 0, files: {}, texts: {}, bytes: 0 };
 	const man: Record<string, [string, number, number]> = {};
 	let pack: Uint8Array[] = [], packN = 0, packs = 0, longName: string | null = null, paxPath: string | null = null, nfiles = 0;
-	const flush = async () => { if (!packN) return; const a = new Uint8Array(packN); let o = 0; for (const p of pack) { a.set(p, o); o += p.length; } await r2.put(`checkout/${req.sha}/p${packs}`, a); packs++; pack = []; packN = 0; };
+	const flush = async () => { if (!packN) return; const a = new Uint8Array(packN); let o = 0; for (const p of pack) { a.set(p, o); o += p.length; } await r2.put(`checkout/${ckId}/p${packs}`, a); packs++; pack = []; packN = 0; };
 	for (;;) {
 		const h = await rd.read(512);
 		if (!h || h.every((x) => x === 0)) break;
@@ -189,7 +193,7 @@ async function ingest(r2: R2Bucket, req: RunRequest): Promise<{ index: Index; pa
 		man[path] = [`p${packs}`, packN, size]; pack.push(data.slice()); packN += size;
 	}
 	await flush();
-	await r2.put(`checkout/${req.sha}/manifest`, JSON.stringify({ tree: req.sha, mtime: index.mtime, files: man }));
+	await r2.put(`checkout/${ckId}/manifest`, JSON.stringify({ tree: ckId, mtime: index.mtime, files: man }));
 	await r2.put(ik, JSON.stringify(index));
 	return { index, packed: true };
 }
@@ -338,7 +342,8 @@ export class CIRunBase extends DurableObject<Env> {
 		const memo = ex.JobMemo, runVm = this.runVm;
 		r.startedAt ??= Date.now(); r.state = "ingesting"; await this.#put(r);
 		const ti = Date.now();
-		const { index, packed } = await ingest(env.GOLDEN, r.req);
+		const ckId = await ckIdOf(r.req.sha);
+		const { index, packed } = await ingest(env.GOLDEN, r.req, ckId);
 		r.ingest = { ms: Date.now() - ti, files: Object.keys(index.files).length, packed, bytes: index.bytes };
 		await this.#event("ingested", r.ingest);
 		// Config: the request's, else the repo's .unkernel/ci.json, else none.
@@ -360,7 +365,7 @@ export class CIRunBase extends DurableObject<Env> {
 		for (const ins of r.installs) {
 			if (ins.state !== "pending" || ins.lockfile === null || !hostInstall(ins)) continue;
 			const lf = ins.lockfile;
-			if (!depMemo.has(lf)) depMemo.set(lf, checkoutFile(env.GOLDEN, r.req.sha, lf).then((b) => { binMemo.set(lf, binsOf(new TextDecoder().decode(b))); return depsFor(env.GOLDEN!, b); }, (e) => ({ depKey: "", hit: false, ms: 0, bytes: 0, files: 0, tarballs: 0, peakBufferedBytes: 0, scripts: [], error: String((e as Error).message ?? e) })));
+			if (!depMemo.has(lf)) depMemo.set(lf, checkoutFile(env.GOLDEN, ckId, lf).then((b) => { binMemo.set(lf, binsOf(new TextDecoder().decode(b))); return depsFor(env.GOLDEN!, b); }, (e) => ({ depKey: "", hit: false, ms: 0, bytes: 0, files: 0, tarballs: 0, peakBufferedBytes: 0, scripts: [], error: String((e as Error).message ?? e) })));
 			ins.deps = await depMemo.get(lf)!;
 			await this.#event("deps", { job: ins.job, cwd: ins.cwd, ...ins.deps, scripts: ins.deps.scripts.map((x) => x.path) });
 		}
@@ -377,7 +382,7 @@ export class CIRunBase extends DurableObject<Env> {
 			const k = t.placement === "guest" && ins ? binOnKnode(t.cmd, binMemo.get(ins.lockfile!) ?? new Map()) : null;
 			if (k !== null) { cmdOf.set(t.id, k); placeOf.set(t.id, "knode"); continue; }
 			if (t.placement !== "knode" || t.entry === null || !(t.entry in index.files)) { placeOf.set(t.id, t.placement); continue; }
-			const src = await checkoutFile(env.GOLDEN, r.req.sha, t.entry).then((b) => new TextDecoder().decode(b), () => "");
+			const src = await checkoutFile(env.GOLDEN, ckId, t.entry).then((b) => new TextDecoder().decode(b), () => "");
 			placeOf.set(t.id, NODE_TEST.test(src) ? "guest" : "knode");
 		}
 		r.tasks = [];
@@ -385,7 +390,7 @@ export class CIRunBase extends DurableObject<Env> {
 			const t: Task = { ...t0, placement: placeOf.get(t0.id) ?? t0.placement, cmd: cmdOf.get(t0.id) ?? t0.cmd };
 			byId.set(t.id, t);
 			const deps = r.installs.filter((i) => i.job === t.job).map((i) => `${i.cmd}@${i.cwd}:${i.lockSha256}:${i.deps?.depKey ?? "guest"}`).join(",");
-			const key = await sha256(JSON.stringify(["ci-server/v1", r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, await inputDigest(index, t.entry, entries)]));
+			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, await inputDigest(index, t.entry, entries)]));
 			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state: unsup.has(t.job) ? "not-run" : "pending", rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : null, key });
 		}
 		r.jobs = p.jobs.map((j) => ({ ...j, state: "running" as const }));
@@ -437,7 +442,7 @@ export class CIRunBase extends DurableObject<Env> {
 			const ev = Object.entries(envs).map(([k, v]) => `${k}=${q(v)}`).join(" ");
 			return `cd ${q(dir)} && export CI=true PATH=${q(`${dir}/node_modules/.bin:${ROOT}/node_modules/.bin`)}:$PATH ${ev}; { ${cmd}\n} > ~/o 2>&1; rc=$?; echo "UKTASK ${tag} RC=$rc"; tail -c ${LOG_TAIL} ~/o`;
 		};
-		const ckEnv = `KNODE_CHECKOUT=${r.req.sha}@${ROOT}`;
+		const ckEnv = `KNODE_CHECKOUT=${ckId}@${ROOT}`;
 		const knodeCmd = (t: Task) => t.cmd.replace(/^((?:[A-Za-z_][A-Za-z0-9_]*=[^\s'"]*\s+)*)node\s/, `$1${ckEnv} knode `);
 		const rcOf = (out: string, tag: string): number | null => { const m = new RegExp(`UKTASK ${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} RC=(\\d+)`).exec(out); return m ? Number(m[1]) : null; };
 

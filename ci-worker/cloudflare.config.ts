@@ -34,7 +34,7 @@ export default {
 			// Watched repos, e.g. [{ repo: "<owner>/<name>", branch: "main", autorun: false }]. With autorun off the cron
 			// records heads but starts nothing until POST /ci/repos/<owner>/<name> {autorun: true}.
 			WATCH: bindings.text(JSON.stringify([])),
-			// Repos without a .unkernel-ci.json that use one of src/platform/config.ts's EXAMPLES, e.g. { "<owner>/mpl": "mpl" }.
+			// Repos without a .unkernel-ci.json: { "<owner>/<name>": <config> } (examples: docs/examples/*.unkernel-ci.json).
 			BUILTIN_CONFIGS: bindings.text(JSON.stringify({})),
 			// GC stays a dry run: GC_EXECUTE is deliberately not set (deleting needs GC_EXECUTE=1).
 		},

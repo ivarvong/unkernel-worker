@@ -36,6 +36,18 @@ export const SHIMS: Record<string, string[]> = {
 };
 const NATIVE = new Set("path path/posix util buffer events assert assert/strict url string_decoder crypto stream stream/promises stream/web zlib querystring perf_hooks diagnostics_channel async_hooks dns punycode".split(" "));
 
+/** A CommonJS source's dynamic `import(x)` becomes `__knode.cjsImport(__filename)(x)`: workerd's own import() knows only
+ * the dynamic worker's modules, so eslint's `import("file:///…/eslint.config.js?mtime=…")` (lib/config/config-loader.js)
+ * failed with "Module not found". The lexer finds real dynamic imports only (not `x.import(`, comments or strings). A
+ * source the lexer cannot parse is left as it is. */
+export function cjsDynImport(src: string): string {
+	let imps: readonly { d: number; ss: number }[];
+	try { imps = parse(src)[0]; } catch { return src; }
+	let out = src;
+	for (const im of [...imps].filter((x) => x.d > -1).sort((a, b) => b.ss - a.ss)) out = out.slice(0, im.ss) + "__knode.cjsImport(__filename)" + out.slice(im.d);
+	return out;
+}
+
 export function makeEsm(ctx: EsmCtx) {
 	const code = new Map<string, string>(); // module name -> source
 	const kinds = new Map<string, "esm" | "cjs" | "json">();
@@ -64,7 +76,7 @@ export function makeEsm(ctx: EsmCtx) {
 		try { const code0 = /\.(ts|mts|cts)$/.test(p) ? transform(src, { transforms: ["typescript"], disableESTransforms: true, keepUnusedImports: true, filePath: p }).code : src; const r = parse(code0) as unknown as [unknown[], unknown[], boolean, boolean]; return r[3] ? "esm" : "cjs"; } catch { return "cjs"; }
 	}
 	/** A CommonJS .ts source, type-stripped. */
-	const stripCjs = (p: string, src: string) => (/\.(ts|cts)$/.test(p) ? transform(src, { transforms: ["typescript"], disableESTransforms: true, keepUnusedImports: true, filePath: p }).code : src);
+	const stripCjs = (p: string, src: string) => cjsDynImport(/\.(ts|cts)$/.test(p) ? transform(src, { transforms: ["typescript"], disableESTransforms: true, keepUnusedImports: true, filePath: p }).code : src);
 	const pick = (t: unknown, conds: string[]): string | null => {
 		if (typeof t === "string") return t;
 		if (Array.isArray(t)) { for (const x of t) { const r = pick(x, conds); if (r) return r; } return null; }

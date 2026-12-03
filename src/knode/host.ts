@@ -270,9 +270,9 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	const spawned: Record<string, unknown> = {}; // sync spawn i -> result
 	const layers: Record<string, Record<string, unknown>>[] = []; // fs view after sync spawn k (epoch k + 1)
 	const stat: KnodeStat = { argv: gargv, attempts: 0, runMs: [], fetches: 0, fetchMs: 0, loadIds: 0, totalMs: 0, code: 0, bytesIn: 0 };
-	// KNODE_CHECKOUT=<tree hex>@<root>: the checkout at <root> is the tree's (tools/prod-bench.mjs uploads its packs).
+	// KNODE_CHECKOUT=<tree id: 40 or 64 hex>@<root>: the checkout at <root> is the tree's (tools/prod-bench.mjs uploads its packs).
 	let man: Manifest | null = null, ckRoot = "";
-	const ckm = /^([0-9a-f]{40})@(\/[^\0]*)$/.exec(env.KNODE_CHECKOUT ?? "");
+	const ckm = /^([0-9a-f]{40}|[0-9a-f]{64})@(\/[^\0]*)$/.exec(env.KNODE_CHECKOUT ?? "");
 	if (ckm && ckb) { try { man = await manifestOf(ckb, ckm[1]); ckRoot = ckm[2].replace(/\/+$/, ""); stat.ck = { tree: ckm[1], root: ckRoot, files: Object.keys(man.files).length, marked: 0, packs: 0, packBytes: 0, packHits: 0, packMisses: 0, ms: 0 }; } catch (e) { stat.ck = { tree: ckm[1], root: ckm[2], files: 0, marked: 0, packs: 0, packBytes: 0, packHits: 0, packMisses: 0, ms: 0, error: String(e).slice(0, 200) }; } }
 	/** The manifest entry for a path whose guest stat says it is the checkout's file, else null. */
 	const ckOf = (p: string, sv: unknown) => {
@@ -339,7 +339,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	}
 	const SIB_MAX = 512 << 10, SIB_BUDGET = 4 << 20;
 	const viewBytes = () => { let n = 0; for (const v of Object.values(fsv.read)) if (v instanceof Uint8Array) n += v.length; return n; };
-	/** A directory's entries in name order, starting at `from` (programs walk sorted lists: fixtures, slices). */
+	/** A directory's entries in name order, starting at `from` (programs walk sorted lists: test data, slices). */
 	const fromName = (l: [string, string][], from: string) => { const s2 = [...l].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)); const i0 = s2.findIndex(([, n]) => n >= from); return i0 < 0 ? s2 : [...s2.slice(i0), ...s2.slice(0, i0)]; };
 	/** One round of misses: list the parent directories, decide what the listings decide, then fetch the rest plus
 	 * likely next reads (every entry's stat; for a read, the siblings with the same extension, within a budget). */
@@ -384,7 +384,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			if (n !== 2) continue;
 			const l = fsv.readdir[d]; if (!Array.isArray(l)) continue;
 			// Candidates in name order from the missed file, stat'ed first: a listing of more than 400 entries is never
-			// stat'ed above, and a file of unknown size must not bypass the budget (it did: 43 MB of fixtures/ref, 2026-12-03).
+			// stat'ed above, and a file of unknown size must not bypass the budget (it did: 43 MB of reference images, 2026-12-03).
 			const cand = fromName(l, baseOf(m.path)).filter(([t2, nm]) => t2 === "f" && fsv.read[(d === "/" ? "" : d) + "/" + nm] === undefined).slice(0, man && ckOk ? CK_ESC_FILES : ESC_FILES).map(([, nm]) => (d === "/" ? "" : d) + "/" + nm);
 			await batch(cand.filter((q) => fsv.stat[q] === undefined).map((q) => ({ op: "stat", path: q })));
 			let b2 = Math.min(ESC_BUDGET, VIEW_MAX - viewBytes());
