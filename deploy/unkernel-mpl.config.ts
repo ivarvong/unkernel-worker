@@ -15,11 +15,13 @@ export default {
 		assets: {},
 		observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
 		limits: { cpuMs: 300000 },
-		// Workers Caching only on JobMemo (job-result memo, GET /memo/<key>); the default entrypoint never caches.
+		// Workers Caching only on JobMemo (GET /memo/<key>) and CheckoutCache (GET /checkout/<tree>/<key>); default never caches.
 		cache: { enabled: true },
 		exports: {
 			default: exports.worker({ cache: { enabled: false } }),
 			JobMemo: exports.worker({ cache: { enabled: true } }),
+			// Read-only checkout view (GET /checkout/<tree>/<key>, R2 behind Workers Caching): knode's Loader isolate reads it.
+			CheckoutCache: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {

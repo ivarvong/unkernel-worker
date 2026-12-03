@@ -580,12 +580,46 @@ function report(rt, e) {
 	return 1;
 }
 
+/** CheckoutCache view (src/index.ts CheckoutCache): a read the host marked { ck: [pack, off, len] } is an immutable file of
+ * the checkout \`inp.ck.tree\`; its bytes come from the pack this isolate fetches from Workers Cache (env.CK), never through
+ * the VM DO. Packs stay in this isolate (module scope) for later attempts and sessions, bounded by CK_KEEP. */
+const ckPacks = new Map();
+let ckBytes = 0;
+const CK_KEEP = 48 << 20;
+async function ckFill(env, inp) {
+	const tabs = [inp.fs?.read, ...(inp.layers ?? []).map((l) => l?.read)].filter(Boolean);
+	const want = new Set();
+	for (const t of tabs) for (const v of Object.values(t)) if (v && typeof v === "object" && Array.isArray(v.ck)) want.add(v.ck[0]);
+	const st = { packs: 0, bytes: 0, hits: 0, misses: 0, ms: 0, files: 0 };
+	if (!want.size) return st;
+	if (!env?.CK || !inp.ck?.tree) throw new Error("knode: a CheckoutCache read without a CK binding or tree");
+	const t0 = performance.now();
+	await Promise.all([...want].filter((k) => !ckPacks.has(inp.ck.tree + "/" + k)).map(async (k) => {
+		const r = await env.CK.fetch(\`https://ck/checkout/\${inp.ck.tree}/\${k}\`);
+		if (!r.ok) throw new Error(\`knode: CheckoutCache \${k}: HTTP \${r.status}\`);
+		const b = new Uint8Array(await r.arrayBuffer());
+		if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.hits++; else st.misses++;
+		st.packs++; st.bytes += b.length;
+		while (ckBytes + b.length > CK_KEEP && ckPacks.size) { const [k0, v0] = ckPacks.entries().next().value; ckPacks.delete(k0); ckBytes -= v0.length; }
+		ckPacks.set(inp.ck.tree + "/" + k, b); ckBytes += b.length;
+	}));
+	for (const t of tabs) for (const [p, v] of Object.entries(t)) {
+		if (!(v && typeof v === "object" && Array.isArray(v.ck))) continue;
+		const b = ckPacks.get(inp.ck.tree + "/" + v.ck[0]);
+		if (!b) throw new Error(\`knode: CheckoutCache pack \${v.ck[0]} evicted\`);
+		t[p] = b.subarray(v.ck[1], v.ck[1] + v.ck[2]); st.files++;
+	}
+	st.ms = +(performance.now() - t0).toFixed(1);
+	return st;
+}
+
 /** ESM entry: one isolate per attempt (module instances are per isolate), node's globals swapped in for the run. */
 export function makeEsmEntry(mods, entryName) {
 	return class extends WorkerEntrypoint {
 		async run(inp) {
 			const t0 = performance.now();
 			for (let i = 0; i < (inp.nChunks ?? 0); i++) Object.assign(inp.fs.read, await inp.view.chunk(i));
+			const ck = await ckFill(this.env, inp);
 			const rt = execute(mods, inp);
 			const G = globalThis, keep = {};
 			const over = { process: rt.proc, console: rt.con, global: G, setTimeout: rt.timers.setTimeout, clearTimeout: rt.timers.clearTimeout, setInterval: rt.timers.setInterval, clearInterval: rt.timers.clearInterval, setImmediate: rt.timers.setImmediate, clearImmediate: rt.timers.clearImmediate, __knode: rt.knode };
@@ -608,8 +642,8 @@ export function makeEsmEntry(mods, entryName) {
 				for (const k of Object.keys(over)) { try { Object.defineProperty(G, k, { value: keep[k], writable: true, configurable: true }); } catch { G[k] = keep[k]; } }
 			}
 			const ms = +(performance.now() - t0).toFixed(1);
-			if (rt.misses.size) { const c = rt.cut(); return { misses: [...rt.misses.values()], ms, effects: rt.effects.slice(0, c.n), counts: c.c }; }
-			return { code, effects: rt.effects, ms, counts: rt.counts() };
+			if (rt.misses.size) { const c = rt.cut(); return { misses: [...rt.misses.values()], ms, effects: rt.effects.slice(0, c.n), counts: c.c, ck }; }
+			return { code, effects: rt.effects, ms, counts: rt.counts(), ck };
 		}
 	};
 }
@@ -619,6 +653,7 @@ export function makeEntry(mods, esmMods = {}, entryName = null) {
 		async run(inp) {
 			const t0 = performance.now();
 			for (let i = 0; i < (inp.nChunks ?? 0); i++) Object.assign(inp.fs.read, await inp.view.chunk(i));
+			const ck = await ckFill(this.env, inp);
 			try { Object.defineProperty(performance, "timeOrigin", { value: Date.now() - performance.now(), configurable: true }); } catch {}
 			const rt = execute(mods, inp, esmMods);
 			let code = 0;
@@ -639,8 +674,8 @@ export function makeEntry(mods, esmMods = {}, entryName = null) {
 			} finally { globalThis.removeEventListener?.("unhandledrejection", onRej); }
 			const ms = +(performance.now() - t0).toFixed(1);
 			if (rt.misses.size && rt.netUsed()) { const m = [...rt.misses.values()][0]; rt.misses.clear(); rt.out(2, \`knode: a synchronous \${m.op} of \${m.path} was needed after the program opened sockets; it cannot be replayed. Run it again: the next run prefetches it.\\n\`); return { code: 70, effects: rt.effects, ms, counts: rt.counts(), learnMiss: m }; }
-			if (rt.misses.size) { const c = rt.cut(); return { misses: [...rt.misses.values()], ms, effects: rt.effects.slice(0, c.n), counts: c.c }; }
-			return { code, effects: rt.effects, ms, counts: rt.counts() };
+			if (rt.misses.size) { const c = rt.cut(); return { misses: [...rt.misses.values()], ms, effects: rt.effects.slice(0, c.n), counts: c.c, ck }; }
+			return { code, effects: rt.effects, ms, counts: rt.counts(), ck };
 		}
 	};
 }

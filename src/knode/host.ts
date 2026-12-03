@@ -10,9 +10,10 @@ import type { KernelInstance } from "../../unkernel/js/core/instance.ts";
 
 export const KNODE_PORT = 1030;
 type Loader = { get(id: string, f: () => unknown): { getEntrypoint(): { run(inp: unknown): Promise<RunResult> } } };
-type RunResult = { misses?: { op: string; path: string }[]; code?: number; effects?: Effect[]; ms: number; counts?: { o1: number; o2: number; ops: number }; epoch?: number };
+type RunResult = { ck?: CkRun; misses?: { op: string; path: string }[]; code?: number; effects?: Effect[]; ms: number; counts?: { o1: number; o2: number; ops: number }; epoch?: number };
 type Effect = { k: "out"; fd: number; data: string } | { k: "write"; path: string; flags: number; data: Uint8Array } | { k: "mkdir"; path: string; mode: number; tolerant?: boolean } | { k: "unlink"; path: string } | { k: "rmdir"; path: string } | { k: "rename"; from: string; path: string };
-export type KnodeStat = { argv: string[]; attempts: number; runMs: number[]; fetches: number; fetchMs: number; loadIds: number; totalMs: number; code: number; bytesIn: number; rounds?: number; prefetchMs?: number; missLog?: string[]; learned?: number; cacheHits?: number; esm?: boolean; escalated?: string[]; unresolved?: string[]; esmMs?: number; modules?: number; fsBytes?: number; bufPeak?: number };
+export type CkRun = { packs: number; bytes: number; hits: number; misses: number; ms: number; files: number };
+export type KnodeStat = { ck?: { tree: string; root: string; files: number; marked: number; packs: number; packBytes: number; packHits: number; packMisses: number; ms: number; error?: string }; argv: string[]; attempts: number; runMs: number[]; fetches: number; fetchMs: number; loadIds: number; totalMs: number; code: number; bytesIn: number; rounds?: number; prefetchMs?: number; missLog?: string[]; learned?: number; cacheHits?: number; esm?: boolean; escalated?: string[]; unresolved?: string[]; esmMs?: number; modules?: number; fsBytes?: number; bufPeak?: number };
 
 const ERRNO: Record<number, string> = { 1: "EPERM", 2: "ENOENT", 5: "EIO", 13: "EACCES", 17: "EEXIST", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 36: "ENAMETOOLONG", 39: "ENOTEMPTY", 40: "ELOOP" };
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -28,6 +29,20 @@ const CONTENT_MAX = 4 << 20;
 /** Bytes of file content one session may hold (its view) in the VM DO isolate: 24 MiB. Prefetch (siblings,
  * escalation) stops at this bound; a read the program asks for is always fetched. */
 const VIEW_MAX = 24 << 20;
+/** CheckoutCache manifests (src/index.ts CheckoutCache): tree -> { mtime, files: path -> [pack, off, len] }. A guest
+ * file under the checkout root whose size and mtime equal the manifest's is the tree's immutable file: the host marks
+ * it { ck: [...] } in the view (0 bytes in this isolate) and the Loader isolate reads it from Workers Cache. */
+type Manifest = { tree: string; mtime: number; files: Record<string, [string, number, number]> };
+const manifests = new Map<string, Manifest>();
+type Ck = { fetch(req: string): Promise<Response> };
+async function manifestOf(ck: Ck, tree: string): Promise<Manifest> {
+	const m0 = manifests.get(tree); if (m0) return m0;
+	const r = await ck.fetch(`https://ck/checkout/${tree}/manifest`);
+	if (!r.ok) throw new Error(`CheckoutCache manifest ${tree}: HTTP ${r.status}`);
+	const m = await r.json() as Manifest;
+	if (manifests.size >= 4) manifests.delete(manifests.keys().next().value!);
+	manifests.set(tree, m); return m;
+}
 const statKey = (v: unknown) => (Array.isArray(v) ? `${v[10]}:${v[3]}:${v[1]}:${v[2]}:${v[8]}` : "");
 
 class Chan {
@@ -228,7 +243,7 @@ async function spawnSync(ch: Chan, sp: Spec): Promise<{ status: number | null; s
 }
 
 /** One guest `knode` process. */
-async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["vsock"]>["listen"]>[1] & {}>[0], loader: Loader, log: (m: string) => void, done: (s: KnodeStat) => void) {
+async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["vsock"]>["listen"]>[1] & {}>[0], loader: Loader, log: (m: string) => void, done: (s: KnodeStat) => void, ckb: Ck | null) {
 	const T0 = Date.now();
 	const ch = new Chan(conn);
 	const hello = dec.decode(await ch.frame()).split("\0");
@@ -255,13 +270,23 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	const spawned: Record<string, unknown> = {}; // sync spawn i -> result
 	const layers: Record<string, Record<string, unknown>>[] = []; // fs view after sync spawn k (epoch k + 1)
 	const stat: KnodeStat = { argv: gargv, attempts: 0, runMs: [], fetches: 0, fetchMs: 0, loadIds: 0, totalMs: 0, code: 0, bytesIn: 0 };
+	// KNODE_CHECKOUT=<tree hex>@<root>: the checkout at <root> is the tree's (tools/prod-bench.mjs uploads its packs).
+	let man: Manifest | null = null, ckRoot = "";
+	const ckm = /^([0-9a-f]{40})@(\/[^\0]*)$/.exec(env.KNODE_CHECKOUT ?? "");
+	if (ckm && ckb) { try { man = await manifestOf(ckb, ckm[1]); ckRoot = ckm[2].replace(/\/+$/, ""); stat.ck = { tree: ckm[1], root: ckRoot, files: Object.keys(man.files).length, marked: 0, packs: 0, packBytes: 0, packHits: 0, packMisses: 0, ms: 0 }; } catch (e) { stat.ck = { tree: ckm[1], root: ckm[2], files: 0, marked: 0, packs: 0, packBytes: 0, packHits: 0, packMisses: 0, ms: 0, error: String(e).slice(0, 200) }; } }
+	/** The manifest entry for a path whose guest stat says it is the checkout's file, else null. */
+	const ckOf = (p: string, sv: unknown) => {
+		if (!man || !p.startsWith(ckRoot + "/") || !Array.isArray(sv)) return null;
+		const e = man.files[p.slice(ckRoot.length + 1)];
+		return e && sv[1] === e[2] && sv[2] === man.mtime && ((sv[0] as number) & 0o170000) === 0o100000 ? e : null;
+	};
 	const resolve = (p: string) => norm(p.startsWith("/") ? p : cwd + "/" + p);
 	const OPN: Record<string, number> = { read: 1, module: 1, stat: 2, lstat: 3, readdir: 4, realpath: 10 };
 	const parseDir = (d: Uint8Array) => { const out: [string, string][] = []; let o = 0; while (o < d.length) { const t2 = String.fromCharCode(d[o]); const e = d.indexOf(0, o + 1); out.push([t2, dec.decode(d.subarray(o + 1, e))]); o = e + 1; } return out; };
 	const table = (op: string) => (op === "module" ? "read" : op);
 	const known = (op: string, p: string) => (op === "module" ? mods.has(p) || typeof fsv.read[p] === "string" : fsv[table(op)][p] !== undefined);
 	/** Fetch these from the guest in one pipelined batch (skips what is known). */
-	async function batch(list: { op: string; path: string }[]) {
+	async function batch(list: { op: string; path: string }[], ckOk = false) {
 		const seen = new Set<string>();
 		const todo = list.filter((m) => { const key = m.op + "\0" + m.path; if (seen.has(key) || known(m.op, m.path)) return false; seen.add(key); return true; });
 		fetchedLog.push(...todo);
@@ -275,6 +300,8 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			if (m.op !== "read" && m.op !== "module") continue;
 			const sv = fsv.stat[m.path];
 			if (typeof sv === "string") { fsv.read[m.path] = sv; todo.splice(n, 1); continue; }
+			const ce = ckOk && m.op === "read" ? ckOf(m.path, sv) : null;
+			if (ce) { fsv.read[m.path] = { ck: ce }; todo.splice(n, 1); stat.ck!.marked++; continue; }
 			const c = content.get(m.path);
 			if (c && c.key === statKey(sv)) { fsv.read[m.path] = c.data; if (m.op === "module") mods.set(m.path, dec.decode(c.data)); todo.splice(n, 1); stat.cacheHits = (stat.cacheHits ?? 0) + 1; }
 		}
@@ -316,7 +343,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	const fromName = (l: [string, string][], from: string) => { const s2 = [...l].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)); const i0 = s2.findIndex(([, n]) => n >= from); return i0 < 0 ? s2 : [...s2.slice(i0), ...s2.slice(0, i0)]; };
 	/** One round of misses: list the parent directories, decide what the listings decide, then fetch the rest plus
 	 * likely next reads (every entry's stat; for a read, the siblings with the same extension, within a budget). */
-	async function resolveMisses(misses: { op: string; path: string }[]) {
+	async function resolveMisses(misses: { op: string; path: string }[], ckOk = false) {
 		await batch([...new Set(misses.filter((m) => m.op !== "readdir" && m.path !== "/").map((m) => dirOf(m.path)))].map((d) => ({ op: "readdir", path: d })));
 		const next: { op: string; path: string }[] = [];
 		const dirs = new Set<string>();
@@ -330,7 +357,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			if (!Array.isArray(l) || l.length > 400) continue;
 			for (const [, n] of l) next.push({ op: "stat", path: (d === "/" ? "" : d) + "/" + n });
 		}
-		await batch(next);
+		await batch(next, ckOk);
 		if (env.KNODE_NOPREFETCH) return;
 		// Sibling reads: a file read in a directory suggests its siblings of the same kind (lib.*.d.ts, a package's .js).
 		const sib: { op: string; path: string }[] = [];
@@ -343,11 +370,11 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 				const q = (d === "/" ? "" : d) + "/" + n;
 				const st2 = fsv.stat[q];
 				if (t2 !== "f" || !n.endsWith(ext) || !Array.isArray(st2) || (st2[1] as number) > SIB_MAX || fsv.read[q] !== undefined) continue;
-				if ((budget -= st2[1] as number) < 0) break;
+				if (!(ckOk && ckOf(q, st2)) && (budget -= st2[1] as number) < 0) break;
 				sib.push({ op: m.op === "module" && ext.match(/^\.c?js$/) ? "module" : "read", path: q });
 			}
 		}
-		await batch(sib);
+		await batch(sib, ckOk);
 		// Escalation: a directory that keeps missing reads (a loop over its files) is fetched whole.
 		const esc: { op: string; path: string }[] = [];
 		for (const m of misses) {
@@ -358,16 +385,20 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			const l = fsv.readdir[d]; if (!Array.isArray(l)) continue;
 			// Candidates in name order from the missed file, stat'ed first: a listing of more than 400 entries is never
 			// stat'ed above, and a file of unknown size must not bypass the budget (it did: 43 MB of fixtures/ref, 2026-12-03).
-			const cand = fromName(l, baseOf(m.path)).filter(([t2, nm]) => t2 === "f" && fsv.read[(d === "/" ? "" : d) + "/" + nm] === undefined).slice(0, ESC_FILES).map(([, nm]) => (d === "/" ? "" : d) + "/" + nm);
+			const cand = fromName(l, baseOf(m.path)).filter(([t2, nm]) => t2 === "f" && fsv.read[(d === "/" ? "" : d) + "/" + nm] === undefined).slice(0, man && ckOk ? CK_ESC_FILES : ESC_FILES).map(([, nm]) => (d === "/" ? "" : d) + "/" + nm);
 			await batch(cand.filter((q) => fsv.stat[q] === undefined).map((q) => ({ op: "stat", path: q })));
 			let b2 = Math.min(ESC_BUDGET, VIEW_MAX - viewBytes());
-			for (const q of cand) { const st2 = fsv.stat[q]; if (!Array.isArray(st2)) continue; if ((b2 -= st2[1] as number) < 0) break; esc.push({ op: "read", path: q }); }
+			// A checkout file costs nothing here (a marker; the Loader isolate holds its bytes, CK_ESC_BUDGET per round).
+			let b3 = CK_ESC_BUDGET;
+			for (const q of cand) { const st2 = fsv.stat[q]; if (!Array.isArray(st2)) continue; if (ckOk && ckOf(q, st2)) { if ((b3 -= st2[1] as number) < 0) break; } else if ((b2 -= st2[1] as number) < 0) break; esc.push({ op: "read", path: q }); }
 			stat.escalated = [...(stat.escalated ?? []), d];
 		}
-		await batch(esc);
+		await batch(esc, ckOk);
 	}
+	/** Host-side code (ESM sources, package.json) needs the bytes here: a CheckoutCache marker is dropped and fetched. */
+	async function unmark(p: string) { const v = fsv.read[p]; if (v && typeof v === "object" && !(v instanceof Uint8Array) && "ck" in v) delete fsv.read[p]; }
 	const dirMisses = new Map<string, number>();
-	const ESC_BUDGET = 16 << 20, ESC_FILES = 256;
+	const ESC_BUDGET = 16 << 20, ESC_FILES = 256, CK_ESC_FILES = 2000, CK_ESC_BUDGET = 40 << 20;
 	// Require-graph prefetch: string-literal require() calls in a fetched module, resolved here as node would.
 	const BUILTIN = new Set("fs fs/promises path path/posix util buffer events os assert url string_decoder crypto stream timers process module child_process net http https worker_threads tty perf_hooks inspector zlib readline vm v8 querystring dns".split(" "));
 	async function statK(p: string) { if (fsv.stat[p] === undefined) { await resolveMisses([{ op: "stat", path: p }]); } const v = fsv.stat[p]; return Array.isArray(v) ? ((v[0] as number) & 0o170000) : 0; }
@@ -378,7 +409,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 		const tryFile = async (p: string) => { for (const x of [p, p + ".js", p + ".json", p + ".cjs"]) if (await isF(x)) return x; return null; };
 		const tryDir = async (p: string) => {
 			if (!(await isD(p))) return null;
-			if (await isF(p + "/package.json")) { await batch([{ op: "read", path: p + "/package.json" }]); try { const j = JSON.parse(dec.decode(fsv.read[p + "/package.json"] as Uint8Array)); let m = j.exports; if (m && typeof m === "object" && !Array.isArray(m)) m = m["."] ?? m; if (m && typeof m === "object") m = m.require ?? m.node ?? m.default ?? null; if (m && typeof m === "object") m = m.default ?? null; const main = m ?? j.main; if (typeof main === "string") { const q = norm(p + "/" + main); const r = (await tryFile(q)) ?? (await tryFile(q + "/index")); if (r) return r; } } catch {} }
+			if (await isF(p + "/package.json")) { await unmark(p + "/package.json"); await batch([{ op: "read", path: p + "/package.json" }]); try { const j = JSON.parse(dec.decode(fsv.read[p + "/package.json"] as Uint8Array)); let m = j.exports; if (m && typeof m === "object" && !Array.isArray(m)) m = m["."] ?? m; if (m && typeof m === "object") m = m.require ?? m.node ?? m.default ?? null; if (m && typeof m === "object") m = m.default ?? null; const main = m ?? j.main; if (typeof main === "string") { const q = norm(p + "/" + main); const r = (await tryFile(q)) ?? (await tryFile(q + "/index")); if (r) return r; } } catch {} }
 			return tryFile(p + "/index");
 		};
 		if (/^(\.\.?(\/|$)|\/)/.test(req)) { const p = norm(req.startsWith("/") ? req : dir + "/" + req); return (await tryFile(p)) ?? (await tryDir(p)); }
@@ -421,7 +452,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	const lkey = cwd + "\0" + gargv.slice(1).join("\0");
 	{ const tf = Date.now(); const hint = learned.get(lkey); if (hint) { await batch(hint.filter((m) => m.op === "readdir")); await batch(hint.filter((m) => m.op !== "readdir" && !decide(m.op, m.path))); stat.learned = hint.length; } await prefetchGraph(); stat.prefetchMs = Date.now() - tf; }
 	// ESM (an .mjs/.mts entry, or .js/.ts under "type": "module"): the graph is built and linked on the host.
-	const esm = makeEsm({ fsv, batch, statKind: statK, statKey: (p) => statKey(fsv.stat[p]), readText: async (p) => { if (fsv.read[p] === undefined) await resolveMisses([{ op: "read", path: p }]); const v = fsv.read[p]; return v instanceof Uint8Array ? dec.decode(v) : null; } });
+	const esm = makeEsm({ fsv, batch, statKind: statK, statKey: (p) => statKey(fsv.stat[p]), readText: async (p) => { await unmark(p); if (fsv.read[p] === undefined) await resolveMisses([{ op: "read", path: p }]); const v = fsv.read[p]; return v instanceof Uint8Array ? dec.decode(v) : null; } });
 	const isEsm = evalSrc === undefined && (await esm.format(entryPath)) === "esm";
 	const esmKey = () => [...esm.code].map(([n, c]) => `${n}:${c.length}`).join("|");
 	if (isEsm) {
@@ -460,15 +491,16 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 			en.forEach((n, k) => { modules[`e${k}.js`] = { js: `export default async function (exports, __r, __knode_imp, __knode_meta, module, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, require) {${esm.code.get(n)}\n};` }; main += `import e${k} from "./e${k}.js";\n`; });
 			main += `export default makeEntry({ ${paths.map((p, n) => `${JSON.stringify(p)}: m${n}`).join(", ")} }, { ${en.map((n, k) => `${JSON.stringify(n)}: e${k}`).join(", ")} }, ${isEsm ? JSON.stringify(esm.nameOf(entryPath)) : "null"});\n`;
 			modules["main.js"] = main;
-			worker = loader.get(`knode-${digest}`, () => ({ compatibilityDate: "2026-11-23", compatibilityFlags: ["nodejs_compat"], mainModule: "main.js", modules, globalOutbound: null }));
+			worker = loader.get(`knode-${digest}`, () => ({ compatibilityDate: "2026-11-23", compatibilityFlags: ["nodejs_compat"], mainModule: "main.js", modules, globalOutbound: null, ...(ckb ? { env: { CK: ckb } } : {}) }));
 			lastKey = key + esmKey(); stat.loadIds++;
 		}
 		const t = Date.now();
 		console.log(`[knode] attempt ${attempt} start: ${paths.length} cjs, ${esm.code.size} esm (${[...esm.code.values()].reduce((a, c) => a + c.length, 0)} chars), view ${Object.values(fsv.read).reduce((a: number, v) => a + (v instanceof Uint8Array ? v.length : 0), 0)} B in ${Object.keys(fsv.read).length} files`);
 		const sv = splitView(fsv);
-		try { res = await worker.getEntrypoint().run({ argv, execArgv, env, cwd, entry: { path: entryPath, print }, fs: sv.small, nChunks: sv.chunks.length, view: new ViewSrc(sv.chunks), dyn: esm.dyn, bridge: new Bridge(ch, live), committed: live.committed, spawned, layers, execPath: knodePath }); }
+		try { res = await worker.getEntrypoint().run({ argv, execArgv, env, cwd, entry: { path: entryPath, print }, fs: sv.small, nChunks: sv.chunks.length, view: new ViewSrc(sv.chunks), dyn: esm.dyn, ck: man ? { tree: man.tree } : null, bridge: new Bridge(ch, live), committed: live.committed, spawned, layers, execPath: knodePath }); }
 		catch (e) { res = { code: 1, ms: 0, effects: [{ k: "out", fd: 2, data: `knode: the host isolate failed: ${String((e as Error)?.stack ?? e)}\n` }] }; lastKey = ""; }
 		stat.runMs.push(Date.now() - t);
+		if (res.ck && stat.ck) { stat.ck.packs += res.ck.packs; stat.ck.packBytes += res.ck.bytes; stat.ck.packHits += res.ck.hits; stat.ck.packMisses += res.ck.misses; stat.ck.ms += res.ck.ms; }
 		if (attempt < 3 || attempt % 10 === 0) console.log(`[knode] attempt ${attempt} ${Date.now() - t} ms misses ${res.misses?.length ?? 0} ${res.misses?.slice(0, 2).map((m) => m.op + " " + m.path).join(", ") ?? ""} view ${Object.values(fsv.read).reduce((a: number, v) => a + (v instanceof Uint8Array ? v.length : 0), 0)} B`);
 		if (!res.misses) break;
 		stat.missLog = [...(stat.missLog ?? []), ...res.misses.slice(0, 3).map((m) => `${m.op} ${m.path}`)].slice(-30);
@@ -486,11 +518,11 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 		}
 		// Misses after the k-th sync spawn are against that epoch's layer (the guest's files may have changed).
 		const late = res.misses.filter((m) => ((m as { e?: number }).e ?? 0) > 0);
-		for (const e of new Set(late.map((m) => (m as { e?: number }).e!))) { const save = fsv; fsv = layers[e - 1] as typeof fsv; try { await resolveMisses(late.filter((m) => (m as { e?: number }).e === e)); } finally { fsv = save; } }
+		for (const e of new Set(late.map((m) => (m as { e?: number }).e!))) { const save = fsv; fsv = layers[e - 1] as typeof fsv; try { await resolveMisses(late.filter((m) => (m as { e?: number }).e === e), true); } finally { fsv = save; } }
 		res.misses = res.misses.filter((m) => !((m as { e?: number }).e ?? 0));
 		for (const m of res.misses.filter((m) => m.op === "esm")) { const [spec, ref] = m.path.split("\0"); await esm.link(spec, ref).then((n) => { esm.dyn[ref + "\0" + spec] = n; }); }
 		await batch([...esm.cjsNeeded].map((p) => ({ op: "module", path: p })));
-		await resolveMisses(res.misses.filter((m) => m.op !== "esm"));
+		await resolveMisses(res.misses.filter((m) => m.op !== "esm"), true);
 		if (fetchedLog.length < 20000) learned.set(lkey, fetchedLog); // also for sessions that never end (servers)
 		await prefetchGraph();
 		stat.prefetchMs = (stat.prefetchMs ?? 0) + Date.now() - tf;
@@ -514,7 +546,13 @@ export function knodeOn(env: unknown): Loader | null {
 	return e?.LOADER && e.KNODE === "1" ? e.LOADER : null;
 }
 
-export function serveKnode(vm: KernelInstance, loader: Loader, log: (m: string) => void, done: (s: KnodeStat) => void = () => {}) {
+/** The CheckoutCache entrypoint (ctx.exports.CheckoutCache) when deployed, else null. */
+export function checkoutOf(ctx: unknown): Ck | null {
+	const c = (ctx as { exports?: { CheckoutCache?: Ck } } | undefined)?.exports?.CheckoutCache;
+	return c ?? null;
+}
+
+export function serveKnode(vm: KernelInstance, loader: Loader, log: (m: string) => void, done: (s: KnodeStat) => void = () => {}, ckb: Ck | null = null) {
 	if (!vm.vsock) return;
-	vm.vsock.listen(KNODE_PORT, (conn) => { session(conn, loader, log, done).catch((e) => { log(`[knode] error ${String(e?.stack ?? e).slice(0, 300)}`); try { conn.reset(); } catch {} }); });
+	vm.vsock.listen(KNODE_PORT, (conn) => { session(conn, loader, log, done, ckb).catch((e) => { log(`[knode] error ${String(e?.stack ?? e).slice(0, 300)}`); try { conn.reset(); } catch {} }); });
 }

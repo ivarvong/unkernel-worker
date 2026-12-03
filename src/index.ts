@@ -35,7 +35,8 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
 export { WasmHost } from "./wasmexec.ts";
-import { knodeOn, serveKnode, type KnodeStat } from "./knode/host.ts";
+import { knodeOn, serveKnode, checkoutOf, type KnodeStat } from "./knode/host.ts";
+import { benchInfo, benchRun } from "./bench-api.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -628,7 +629,7 @@ export class VM extends DurableObject {
 		llm: () => this.#llm(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env, this.ctx); const kl = knodeOn(this.env); if (kl) serveKnode(vm, kl, (m) => console.log(m)); },
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env, this.ctx); const kl = knodeOn(this.env); if (kl) serveKnode(vm, kl, (m) => console.log(m), () => {}, checkoutOf(this.ctx)); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -967,7 +968,7 @@ export class VM extends DurableObject {
 			out.wasmExec = serveWasmExec(vm, this.env, this.ctx);
 			// knode (src/knode/host.ts): guest `knode` runs its JS on the host V8 in a Worker Loader isolate. Off unless KNODE=1.
 			const kl = knodeOn(this.env);
-			if (kl) { const ks: KnodeStat[] = []; out.knode = ks; serveKnode(vm, kl, (m) => { if (logs.length < 40) logs.push(m.slice(0, 400)); }, (s) => { if (ks.length < 50) ks.push(s); }); }
+			if (kl) { const ks: KnodeStat[] = []; out.knode = ks; serveKnode(vm, kl, (m) => { if (logs.length < 40) logs.push(m.slice(0, 400)); }, (s) => { if (ks.length < 50) ks.push(s); }, checkoutOf(this.ctx)); }
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -2849,6 +2850,23 @@ export class JobMemo extends WorkerEntrypoint<Env> {
 	}
 }
 
+/** Largest CheckoutCache object (one pack or the manifest): 8 MiB, so the Loader isolate holds a few at a time. */
+const CHECKOUT_MAX = 8 << 20;
+const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40})\/(manifest|p[0-9]{1,5})$/;
+/** Read-only checkout view (GET /checkout/<tree>/<key>): immutable packs of a git tree's files, stored in R2 (GOLDEN,
+ * checkout/<tree>/<key>) and served through Workers Caching, which is enabled on this entrypoint only. A hit never runs
+ * this code; a miss reads R2 and answers immutable for 30 days. knode's Loader isolate fetches packs here itself
+ * (src/knode/rt.js ckFill), so a checkout file's bytes never pass through the VM DO isolate. Not the Cache API. */
+export class CheckoutCache extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const m = CHECKOUT_KEY.exec(new URL(req.url).pathname);
+		if (!m || req.method !== "GET") return new Response("GET /checkout/<tree>/<manifest|pN>\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const o = await this.env.GOLDEN?.get(`checkout/${m[1]}/${m[2]}`);
+		if (!o) return new Response("no such checkout object\n", { status: 404, headers: { "cache-control": "no-store" } });
+		return new Response(o.body, { headers: { "content-type": m[2] === "manifest" ? "application/json" : "application/octet-stream", "content-length": String(o.size), "cache-control": "public, max-age=2592000, immutable", "x-ck-filled": String(Date.now()) } });
+	}
+}
+
 export class PublicFastApi extends WorkerEntrypoint<Env> {
 	async fetch(req: Request): Promise<Response> {
 		const url = new URL(req.url);
@@ -3034,7 +3052,7 @@ async function redisWbench(env: Env, stub: DurableObjectStub<VM>, req: Request):
 	};
 }
 
-export default {
+const main = {
 	async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		const url = new URL(req.url);
 		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
@@ -3100,6 +3118,32 @@ export default {
 		// entrypoint, never the Cache API. Behind RUN_TOKEN. A lookup is a GET with no x-memo-put: a HIT is served by the
 		// cache (JobMemo does not run); a miss reaches JobMemo, which answers 404 no-store. A fill is the same GET with
 		// x-memo-put (base64 of the result, at most MEMO_MAX): JobMemo echoes it with max-age 30 days, and the cache stores it.
+		// /bench/info, POST /bench/run (src/bench-api.ts, tools/prod-bench.mjs) and /checkout/<tree>/<key>: behind RUN_TOKEN.
+		if (url.pathname === "/bench/info" || url.pathname === "/bench/run" || url.pathname.startsWith("/checkout/")) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			if (url.pathname === "/bench/info") return Response.json(benchInfo(env as unknown as Record<string, unknown>, ctx, MEMORY_MIB));
+			if (url.pathname === "/bench/run") return req.method === "POST" ? benchRun(req, (r) => main.fetch(r, env, ctx), ctx) : new Response("POST only\n", { status: 405 });
+			const ck = CHECKOUT_KEY.exec(url.pathname);
+			if (!ck) return new Response("/checkout/<tree 40 hex>/<manifest|pN>\n", { status: 404 });
+			// PUT stores a pack in R2 once (immutable: an existing key is never overwritten); GET goes through Workers Caching.
+			if (req.method === "PUT") {
+				if (!env.GOLDEN) return new Response("no GOLDEN bucket\n", { status: 500 });
+				const b = new Uint8Array(await req.arrayBuffer());
+				if (!b.length || b.length > CHECKOUT_MAX) return new Response(`body: 1..${CHECKOUT_MAX} B\n`, { status: 413 });
+				const key = `checkout/${ck[1]}/${ck[2]}`;
+				const had = await env.GOLDEN.head(key);
+				if (!had) await env.GOLDEN.put(key, b);
+				return Response.json({ key, bytes: b.length, stored: !had });
+			}
+			if (req.method !== "GET") return new Response("GET or PUT\n", { status: 405 });
+			const api = checkoutOf(ctx);
+			if (!api) return new Response("no CheckoutCache entrypoint\n", { status: 500 });
+			const r = await api.fetch(`${url.origin}${url.pathname}`);
+			const h = new Headers(r.headers);
+			h.set("x-ck", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
+			return new Response(r.body, { status: r.status, headers: h });
+		}
 		const memo = /^\/memo\/([0-9a-f]{64})$/.exec(url.pathname);
 		if (memo) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
@@ -3414,6 +3458,7 @@ export default {
 		}
 	},
 };
+export default main;
 
 /** A clone's range option (POST /warm/<name>/clone {range}): true for the defaults, {par, readahead} to tune, else null. Chunks are always verified. */
 function rangeOpts(v: unknown): RangeOpts | null {
