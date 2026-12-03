@@ -9,13 +9,17 @@ import { DurableObject } from "cloudflare:workers";
 import { plan, parseConfig, type Install, type JobPlan, type Placement, type RepoView, type Task } from "./discover.ts";
 import { summarize } from "../bench-api.ts";
 import knodeB64 from "../knode/knode-bin.gen.ts";
+import { cacheKey, materialize, type InstallScript, type Report } from "./materialize.ts";
+import { binOnKnode, binsOf, GUEST_PLATFORM, type Bin } from "./bins.ts";
 
 export type RunRequest = { repo: string; owner: string; name: string; sha: string; workflow: string | null; jobs: readonly string[] | null; salt: string; config: unknown; maxVMs: number; patch: readonly Patch[] };
 /** An append to one repo file after checkout (a test edit or an injected failure), applied in every VM. */
 export type Patch = { path: string; append: string };
 type TaskState = "pending" | "cached" | "running" | "passed" | "failed" | "not-run";
 type TaskRow = { id: string; job: string; step: string; name: string; placement: Placement; state: TaskState; rc: number | null; ms: number | null; cached: boolean; vm: string | null; reason: string | null; key: string };
-type InstallRow = { job: string; cmd: string; cwd: string; lockfile: string | null; lockSha256: string | null; state: TaskState; rc: number | null; ms: number | null; vm: string | null };
+/** How a job's dependency install is delivered: a host-materialized tree (DepCache) or the command in the guest. */
+type DepRow = { depKey: string; hit: boolean; ms: number; bytes: number; files: number; tarballs: number; peakBufferedBytes: number; scripts: readonly InstallScript[]; error: string | null };
+type InstallRow = { job: string; cmd: string; cwd: string; lockfile: string | null; lockSha256: string | null; state: TaskState; rc: number | null; ms: number | null; vm: string | null; deps: DepRow | null };
 type RunState = "queued" | "ingesting" | "running" | "passed" | "failed" | "unsupported" | "error";
 type ShardRow = { vm: string; placement: Placement; tasks: number; startMs: number; endMs: number | null; setupOk: boolean | null; setupMs: number | null; reroutes: number; vmResets: number; loaderResets: number; recycles: number; replays: number; error: string | null };
 type Run = {
@@ -48,6 +52,62 @@ const MEMO_PAR = 24;
 const GUEST_MAX_MS = 11 * 60_000, GUEST_OUT_MAX = 262144;
 const SSE_MAX_MS = 14 * 60_000;
 const ROOT = "/home/user/w";
+/** R2 multipart part size for a materialized tree (R2: >= 5 MiB, equal parts but the last). */
+const DEP_PART = 8 << 20;
+/** An install the host materializes: npm ci/install with an npm lockfile in the step's own directory. */
+const hostInstall = (i: Install): boolean => i.lockfile !== null && /^npm (ci|install|i)( |$)/.test(i.cmd) && /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(i.lockfile) && (i.cwd === "." ? !i.lockfile.includes("/") : i.lockfile.slice(0, i.lockfile.lastIndexOf("/")) === i.cwd);
+/** Install scripts in npm's order, each in its package directory; a failure fails the install. */
+const scriptCmds = (ss: readonly InstallScript[]): string[] => ss.flatMap((x) => (["preinstall", "install", "postinstall"] as const).flatMap((k) => (x.scripts[k] === undefined ? [] : [`( cd ${q(x.path)} && ${x.scripts[k]} )`])));
+
+/** One file's bytes from a commit's CheckoutCache packs in R2 (manifest -> pack range). */
+type CkManifest = { files: Record<string, [string, number, number]> };
+/** The last 2 commits' manifests (a run reads one per task entry). */
+const ckManifests = new Map<string, Promise<CkManifest>>();
+async function checkoutFile(r2: R2Bucket, sha: string, path: string): Promise<Uint8Array> {
+	let mp = ckManifests.get(sha);
+	if (!mp) {
+		mp = r2.get(`checkout/${sha}/manifest`).then((m) => { if (!m) throw new Error(`checkout/${sha}/manifest missing`); return m.json<CkManifest>(); });
+		mp.catch(() => ckManifests.delete(sha));
+		if (ckManifests.size >= 2) ckManifests.delete(ckManifests.keys().next().value!);
+		ckManifests.set(sha, mp);
+	}
+	const e = (await mp).files[path];
+	if (!e) throw new Error(`${path}: not in the checkout packs (over 4 MiB?)`);
+	const o = await r2.get(`checkout/${sha}/${e[0]}`, { range: { offset: e[1], length: e[2] } });
+	if (!o) throw new Error(`checkout/${sha}/${e[0]} missing`);
+	return new Uint8Array(await o.arrayBuffer());
+}
+
+/** A lockfile's node_modules tree for the guest platform, in R2 at deps/<depKey>.tar (+ .json report). A hit is one R2
+ * head. A miss materializes it (materialize.ts: fetch, verify, untar on the host) streaming into an R2 multipart upload
+ * (DEP_PART parts, so this isolate holds one part plus the materializer's 16 MiB budget); any error aborts the upload, so
+ * a partial tree is never stored under the key. */
+async function depsFor(r2: R2Bucket, lock: Uint8Array): Promise<DepRow> {
+	const depKey = await sha256(await cacheKey(lock, GUEST_PLATFORM));
+	const t0 = Date.now(), key = `deps/${depKey}.tar`;
+	const meta = await r2.get(`deps/${depKey}.json`);
+	if (meta && await r2.head(key)) { const m = await meta.json<Report & { ms: number }>(); return { depKey, hit: true, ms: Date.now() - t0, bytes: m.bytesOut, files: m.files, tarballs: m.tarballs, peakBufferedBytes: m.peakBufferedBytes, scripts: m.installScripts, error: null }; }
+	const up = await r2.createMultipartUpload(key, { httpMetadata: { contentType: "application/x-tar" } });
+	const parts: R2UploadedPart[] = [];
+	let buf = new Uint8Array(DEP_PART), n = 0;
+	const flush = async () => { parts.push(await up.uploadPart(parts.length + 1, buf.subarray(0, n))); buf = new Uint8Array(DEP_PART); n = 0; };
+	const sink = new WritableStream<Uint8Array>({
+		async write(c) { for (let o = 0; o < c.length;) { const k = Math.min(c.length - o, DEP_PART - n); buf.set(c.subarray(o, o + k), n); n += k; o += k; if (n === DEP_PART) await flush(); } },
+	});
+	const w = sink.getWriter();
+	try {
+		const rep = await materialize(new TextDecoder().decode(lock), GUEST_PLATFORM, w);
+		await w.close();
+		if (n || !parts.length) await flush();
+		await up.complete(parts);
+		const ms = Date.now() - t0;
+		await r2.put(`deps/${depKey}.json`, JSON.stringify({ ...rep, ms, platform: GUEST_PLATFORM }));
+		return { depKey, hit: false, ms, bytes: rep.bytesOut, files: rep.files, tarballs: rep.tarballs, peakBufferedBytes: rep.peakBufferedBytes, scripts: rep.installScripts, error: null };
+	} catch (e) {
+		await up.abort().catch(() => {});
+		return { depKey, hit: false, ms: Date.now() - t0, bytes: 0, files: 0, tarballs: 0, peakBufferedBytes: 0, scripts: [], error: String((e as Error).message ?? e).slice(0, 500) };
+	}
+}
 
 const b64bytes = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hex = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -293,13 +353,38 @@ export class CIRunBase extends DurableObject<Env> {
 		r.planErrors = p.errors;
 		const lockSha = async (i: Install): Promise<string | null> => (i.lockfile === null ? null : index.files[i.lockfile] ?? null);
 		r.installs = [];
-		for (const j of p.jobs) for (const i of j.install) r.installs.push({ job: j.id, cmd: i.cmd, cwd: i.cwd, lockfile: i.lockfile, lockSha256: await lockSha(i), state: j.unsupported.length ? "not-run" : "pending", rc: null, ms: null, vm: null });
+		for (const j of p.jobs) for (const i of j.install) r.installs.push({ job: j.id, cmd: i.cmd, cwd: i.cwd, lockfile: i.lockfile, lockSha256: await lockSha(i), state: j.unsupported.length ? "not-run" : "pending", rc: null, ms: null, vm: null, deps: null });
+		// Host-side installs, once per lockfile (a hit is ~0 s; a miss materializes it here, before any VM starts).
+		const depMemo = new Map<string, Promise<DepRow>>();
+		const binMemo = new Map<string, Map<string, Bin>>();
+		for (const ins of r.installs) {
+			if (ins.state !== "pending" || ins.lockfile === null || !hostInstall(ins)) continue;
+			const lf = ins.lockfile;
+			if (!depMemo.has(lf)) depMemo.set(lf, checkoutFile(env.GOLDEN, r.req.sha, lf).then((b) => { binMemo.set(lf, binsOf(new TextDecoder().decode(b))); return depsFor(env.GOLDEN!, b); }, (e) => ({ depKey: "", hit: false, ms: 0, bytes: 0, files: 0, tarballs: 0, peakBufferedBytes: 0, scripts: [], error: String((e as Error).message ?? e) })));
+			ins.deps = await depMemo.get(lf)!;
+			await this.#event("deps", { job: ins.job, cwd: ins.cwd, ...ins.deps, scripts: ins.deps.scripts.map((x) => x.path) });
+		}
 		const unsup = new Set(p.jobs.filter((j) => j.unsupported.length).map((j) => j.id));
 		const entries = new Set(p.tasks.flatMap((t) => (t.entry === null ? [] : [t.entry])));
 		const byId = new Map<string, Task>(p.tasks.map((t) => [t.id, t]));
-		r.tasks = [];
+		// knode does not bridge node:test: a knode task whose entry script imports it runs in the guest instead.
+		const NODE_TEST = /(from\s*|import\s*\(\s*|require\s*\(\s*)['"]node:test['"]/;
+		const placeOf = new Map<string, Placement>();
+		// A guest task that is one pure-JS bin of its directory's host tree runs on knode (host V8, not the 64 MiB guest).
+		const cmdOf = new Map<string, string>();
 		for (const t of p.tasks) {
-			const deps = r.installs.filter((i) => i.job === t.job).map((i) => `${i.cmd}@${i.cwd}:${i.lockSha256}`).join(",");
+			const ins = r.installs.find((i) => i.job === t.job && i.cwd === t.cwd && i.deps !== null && i.deps.error === null);
+			const k = t.placement === "guest" && ins ? binOnKnode(t.cmd, binMemo.get(ins.lockfile!) ?? new Map()) : null;
+			if (k !== null) { cmdOf.set(t.id, k); placeOf.set(t.id, "knode"); continue; }
+			if (t.placement !== "knode" || t.entry === null || !(t.entry in index.files)) { placeOf.set(t.id, t.placement); continue; }
+			const src = await checkoutFile(env.GOLDEN, r.req.sha, t.entry).then((b) => new TextDecoder().decode(b), () => "");
+			placeOf.set(t.id, NODE_TEST.test(src) ? "guest" : "knode");
+		}
+		r.tasks = [];
+		for (const t0 of p.tasks) {
+			const t: Task = { ...t0, placement: placeOf.get(t0.id) ?? t0.placement, cmd: cmdOf.get(t0.id) ?? t0.cmd };
+			byId.set(t.id, t);
+			const deps = r.installs.filter((i) => i.job === t.job).map((i) => `${i.cmd}@${i.cwd}:${i.lockSha256}:${i.deps?.depKey ?? "guest"}`).join(",");
 			const key = await sha256(JSON.stringify(["ci-server/v1", r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, await inputDigest(index, t.entry, entries)]));
 			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state: unsup.has(t.job) ? "not-run" : "pending", rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : null, key });
 		}
@@ -330,9 +415,11 @@ export class CIRunBase extends DurableObject<Env> {
 		const shards: { placement: Placement; job: string | null; tasks: TaskRow[] }[] = [];
 		for (let i = 0; i < nk && kn.length; i++) shards.push({ placement: "knode", job: null, tasks: kn.filter((_, k) => k % nk === i) });
 		for (const j of guestJobs) shards.push({ placement: "guest", job: j, tasks: todo.filter((t) => t.placement === "guest" && t.job === j) });
-		// The dependency install runs only in a job's guest VM; a job with only knode tasks never installs (knode reads the
-		// checkout, not node_modules), which the status says.
-		for (const ins of r.installs) if (ins.state === "pending" && !guestJobs.includes(ins.job)) ins.state = "not-run";
+		// A guest-run install (no host tree) runs only in its job's guest VM. A host tree is unpacked in every shard that
+		// has a task of its job (knode reads node_modules from the guest's disk).
+		const shardJobs = new Set(todo.map((t) => t.job));
+		for (const ins of r.installs) if (ins.state === "pending" && !(ins.deps ? shardJobs.has(ins.job) : guestJobs.includes(ins.job))) ins.state = "not-run";
+		const depCmd = (ins: InstallRow, scripts: boolean): string => [`wget -qO- http://192.0.2.80/ukdeps/${ins.deps!.depKey} | tar xf -`, ...(scripts ? scriptCmds(ins.deps!.scripts) : [])].join(" && ");
 
 		const setup = [
 			`mkdir -p ~/.local/bin && cat > ~/.local/bin/knode.part && echo '${r.knodeSha256}  /home/user/.local/bin/knode.part' | sha256sum -c -s || { echo knode-sha-mismatch; exit 97; }`,
@@ -371,6 +458,11 @@ export class CIRunBase extends DurableObject<Env> {
 				if (t.state === "passed") await fill(t);
 				await this.#event("task", { id: t.id, state: t.state, rc, ms, vm, tail: out.slice(-400) });
 			};
+			// Host trees for the jobs in a knode shard: unpacked, no install scripts (they need the guest's real node).
+			if (s.placement === "knode") for (const ins of r.installs.filter((x) => x.deps && x.deps.error === null && s.tasks.some((t) => t.job === x.job))) {
+				const tag = `deps:${ins.job}:${ins.cwd}`;
+				steps.push({ tag, cmd: wrap(tag, ins.cwd, {}, depCmd(ins, false)), done: async (rc, ms, out, vm) => { if (rc !== 0) { Object.assign(ins, { rc, ms, vm, state: "failed" }); await this.ctx.storage.put(`log:${ins.job}/${tag}`, out); } else if (ins.state === "pending") Object.assign(ins, { rc, ms, vm, state: "passed" }); } });
+			}
 			if (s.placement === "guest") {
 				// npm in the guest: fewer parallel sockets and retries (prod cold2: npm ci got ECONNREFUSED from the registry).
 				steps.push({ tag: "npmrc", cmd: `export npm_config_maxsockets=4 npm_config_fetch_retries=5 npm_config_fetch_retry_mintimeout=2000 npm_config_audit=false npm_config_fund=false; echo "UKTASK npmrc RC=0"`, done: async () => {} });
@@ -378,7 +470,8 @@ export class CIRunBase extends DurableObject<Env> {
 				steps.push({ tag: "node", cmd: `{ node -v && npm -v; } > ~/o 2>&1; rc=$?; echo "UKTASK node RC=$rc"; tail -c 2000 ~/o`, done: async () => {} });
 				for (const ins of r.installs.filter((x) => x.job === s.job)) {
 					const tag = `install:${ins.cwd}`;
-					steps.push({ tag, cmd: wrap(tag, ins.cwd, {}, ins.cmd), done: async (rc, ms, out, vm) => { Object.assign(ins, { rc, ms, vm, state: rc === 0 ? "passed" : "failed" }); await this.ctx.storage.put(`log:${s.job}/${tag}`, out); await this.#event("install", { job: s.job, cwd: ins.cwd, rc, ms }); } });
+					const cmd = ins.deps === null ? ins.cmd : ins.deps.error === null ? depCmd(ins, true) : `echo "host install failed: ${ins.deps.error.replace(/[^A-Za-z0-9 .:/_@-]/g, "_").slice(0, 300)}"; exit 1`;
+					steps.push({ tag, cmd: wrap(tag, ins.cwd, {}, cmd), done: async (rc, ms, out, vm) => { Object.assign(ins, { rc, ms, vm, state: rc === 0 ? "passed" : "failed" }); await this.ctx.storage.put(`log:${s.job}/${tag}`, out); await this.#event("install", { job: s.job, cwd: ins.cwd, rc, ms }); } });
 				}
 			}
 			const preps = [...new Set(s.tasks.map((t) => byId.get(t.id)!).flatMap((t) => (t.prepare === null ? [] : [`${t.cwd}\0${t.prepare}`])))];

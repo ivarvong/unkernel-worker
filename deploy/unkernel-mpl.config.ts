@@ -22,6 +22,8 @@ export default {
 			JobMemo: exports.worker({ cache: { enabled: true } }),
 			// Read-only checkout view (GET /checkout/<tree>/<key>, R2 behind Workers Caching): knode's Loader isolate reads it.
 			CheckoutCache: exports.worker({ cache: { enabled: true } }),
+			// Host-side node_modules trees (GET /deps/<key>, R2 behind Workers Caching): the guest reads them via the gateway.
+			DepCache: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
 			// CI server run coordinator (src/ci-server/run.ts): one object per POST /ci/runs.
 			CIRun: exports.durableObject({ storage: "sqlite" }),

@@ -85,7 +85,8 @@ export function makeEsm(ctx: EsmCtx) {
 	async function resolve(spec: string, from: string): Promise<string | null> {
 		const b = spec.startsWith("node:") ? spec.slice(5) : spec;
 		if (SHIMS[b] || NATIVE.has(b)) return "builtin:" + b;
-		if (spec.startsWith("file://")) spec = decodeURIComponent(spec.slice(7));
+		// A file: URL names a path; its ?query/#hash (eslint's `?mtime=` cache buster) is not part of it, as in node.
+		if (spec.startsWith("file://")) spec = decodeURIComponent(spec.slice(7).replace(/[?#].*$/s, ""));
 		if (/^(\.\.?(\/|$)|\/)/.test(spec)) { const p = norm(spec.startsWith("/") ? spec : dirOf(from) + "/" + spec); return (await ctx.statKind(p)) === S_IFREG ? p : null; }
 		const parts = spec.split("/"); const pkg = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 		const sub = "." + spec.slice(pkg.length);

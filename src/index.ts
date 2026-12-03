@@ -14,7 +14,7 @@ import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
 import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, fillGolden, gchkList, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
-import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
+import { egressPolicy, llmGatewayConfig, socketsBackend, type DepsFetcher, type LlmGatewayEnv } from "./net.ts";
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
 import { fakeAi } from "./llm-fake.ts";
 import { vclock, starve } from "../unkernel/js/core/wasi.ts";
@@ -628,6 +628,7 @@ export class VM extends DurableObject {
 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
 		llm: () => this.#llm(),
+		deps: () => depsOf(this.ctx),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
 		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env, this.ctx); const kl = knodeOn(this.env); if (kl) serveKnode(vm, kl, (m) => console.log(m), () => {}, checkoutOf(this.ctx)); },
@@ -944,7 +945,7 @@ export class VM extends DurableObject {
 			out.isolate = adm.isolate;
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
-			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm);
+			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm, undefined, depsOf(this.ctx));
 			// The gateway's counters in the reply: this boot's, and (binding mode) the VM's ledger with its cost.
 			if (llm) Object.defineProperty(out, "llm", { enumerable: true, get: () => {
 				const boot = { ...net.llmStats, costUsd: llmCostUsd({ input: net.llmStats.inputTokens, output: net.llmStats.outputTokens }) };
@@ -2921,6 +2922,22 @@ export class CheckoutCache extends WorkerEntrypoint<Env> {
 	}
 }
 
+/** Host-side dependency trees (GET /deps/<64 hex>): the deterministic node_modules tar of one lockfile on the guest
+ * platform (src/ci-server/run.ts depsFor, materialize.ts), stored in R2 (GOLDEN, deps/<key>.tar) and served through
+ * Workers Caching, which is enabled on this entrypoint only (never the Cache API). The guest reads it through the
+ * gateway (net.ts /ukdeps/<key>). A miss reads R2 and answers immutable for 30 days. */
+const DEPS_KEY = /^\/deps\/([0-9a-f]{64})$/;
+export class DepCache extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const m = DEPS_KEY.exec(new URL(req.url).pathname);
+		if (!m || req.method !== "GET") return new Response("GET /deps/<64 hex>\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const o = await this.env.GOLDEN?.get(`deps/${m[1]}.tar`);
+		if (!o) return new Response("no such deps tree\n", { status: 404, headers: { "cache-control": "no-store" } });
+		return new Response(o.body, { headers: { "content-type": "application/x-tar", "content-length": String(o.size), "cache-control": "public, max-age=2592000, immutable", "x-deps-filled": String(Date.now()) } });
+	}
+}
+const depsOf = (ctx: unknown): DepsFetcher | null => (ctx as { exports?: { DepCache?: DepsFetcher } } | undefined)?.exports?.DepCache ?? null;
+
 export class PublicFastApi extends WorkerEntrypoint<Env> {
 	async fetch(req: Request): Promise<Response> {
 		const url = new URL(req.url);
@@ -3197,6 +3214,19 @@ const main = {
 			const h = new Headers(r.headers);
 			h.set("x-ck", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
 			return new Response(r.body, { status: r.status, headers: h });
+		}
+		// GET /deps/<key>: the DepCache tree (x-deps HIT/MISS says whether Workers Caching served it). Behind RUN_TOKEN.
+		const dk = DEPS_KEY.exec(url.pathname);
+		if (dk) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "GET" && req.method !== "HEAD") return new Response("GET only\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const api = depsOf(ctx);
+			if (!api) return new Response("no DepCache entrypoint\n", { status: 500 });
+			const r = await api.fetch(`${url.origin}${url.pathname}`);
+			const h = new Headers(r.headers);
+			h.set("x-deps", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
+			return new Response(req.method === "HEAD" ? null : r.body, { status: r.status, headers: h });
 		}
 		const memo = /^\/memo\/([0-9a-f]{64})$/.exec(url.pathname);
 		if (memo) {

@@ -86,6 +86,12 @@
     "enabled": true
    }
   },
+  "DepCache": {
+   "type": "worker",
+   "cache": {
+    "enabled": true
+   }
+  },
   "VM": {
    "type": "durable-object",
    "storage": "sqlite"
