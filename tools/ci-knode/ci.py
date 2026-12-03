@@ -49,3 +49,4 @@ print("wasmMiB", sorted(set(str(s['wasmMiB']) for s in res)), "errors", [s["erro
 print("setup ms max", max((s["setupMs"] or 0) for s in res), "shard end max", max(s["end"] for s in res))
 for x in sorted(jobs,key=lambda x:-(x["ms"] or 0))[:8]: print(" slow",x["name"],x["ms"],x["rc"])
 for x in bad: print(" FAIL",x["name"],x["rc"],x["tail"][-300:].replace("\n"," | "))
+sys.exit(1 if bad else 0)
