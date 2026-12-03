@@ -1,0 +1,47 @@
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProxy environment variables detected. We'll use your proxy for fetch requests.[0m
+
+
+📝 Regenerated .cloudflare/types/index.d.ts from cloudflare.config.ts.
+Using secrets defined in .dev.vars
+Your Worker has access to the following bindings:
+Binding                                                      Resource                     Mode
+env.GOLDEN (unkernel-golden)                                 R2 Bucket                    local
+env.VERSION                                                  Worker Version Metadata      local
+env.VM_PREFIX ("dev")                                        Environment Variable         local
+env.POOL_PREFIX ("pl")                                       Environment Variable         local
+env.MAX_CONCURRENT_RUNS ("2")                                Environment Variable         local
+env.MAX_SHARDS ("32")                                        Environment Variable         local
+env.WATCH ("[]")                                             Environment Variable         local
+env.REDIS_VM ("redis96")                                     Environment Variable         local
+env.REDIS_PORTS ("16379:redis96,16380:redis97")              Environment Variable         local
+env.VM_TOKEN ("(hidden)")                                    Environment Variable         local
+env.RUN_TOKEN ("(hidden)")                                   Environment Variable         local
+env.ISOLATE_BUDGET_MIB ("(hidden)")                          Environment Variable         local
+env.KPROF_LOCAL ("(hidden)")                                 Environment Variable         local
+env.LOADER                                                   Worker Loader                local
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mScheduled Workers are not automatically triggered during local development.[0m
+
+  To manually trigger a scheduled event, run:
+    curl "http://127.0.0.1:18787/cdn-cgi/local/scheduled"
+  For more details, see [4mhttps://developers.cloudflare.com/workers/configuration/cron-triggers/#test-cron-triggers-locally[0m
+
+
+⎔ Starting local server...
+[wrangler:info] Ready on http://127.0.0.1:18787
+[wrangler:info] POST /run/eph 200 OK (19ms)
+[wrangler:info] PUT /run/eph/file 500 Internal Server Error (339ms)
+[wrangler:info] POST /run/eph 200 OK (45ms)
+[wrangler:info] PUT /run/eph/file 200 OK (432ms)
+[wrangler:info] POST /run/eph 200 OK (49ms)
+[wrangler:info] POST /run/eph 200 OK (69ms)
+[wrangler:info] GET /kprof/eph366.folded 200 OK (6ms)
+[wrangler:info] GET /kprof/eph366.svg 200 OK (3ms)
+[wrangler:info] POST /run/eph 200 OK (80ms)
+[wrangler:info] POST /run/eph 200 OK (46ms)
+[wrangler:info] POST /run/eph 200 OK (59ms)
+[wrangler:info] PUT /run/eph/file 200 OK (407ms)
+[wrangler:info] POST /run/eph 200 OK (59ms)
+[wrangler:info] POST /run/eph 200 OK (76ms)
+[wrangler:info] GET /kprof/eph366fix.folded 200 OK (7ms)
+[wrangler:info] GET /kprof/eph366fix.svg 200 OK (3ms)
