@@ -1,0 +1,2 @@
+oomtest: malloc(1 MiB) succeeded 9 times, then failed
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=1013 pages = 63.31 MiB; rc=0; 0.00s

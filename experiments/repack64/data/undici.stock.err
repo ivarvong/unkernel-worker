@@ -1,0 +1,20 @@
+        3.65 real         3.51 user         0.06 sys
+           191627264  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               11989  page reclaims
+                1328  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  14  voluntary context switches
+                1582  involuntary context switches
+           189734132  instructions retired
+            76915199  cycles elapsed
+             2900256  peak memory footprint
+-r--r--r--@ 1 user  staff  13665738 Dec  3 15:27 $WORK/undici.stock/objects/pack/pack-578fb78456c7b3395b5571345c0f7720e0f88a26.pack
+orig fsck rc=0 lines=       0

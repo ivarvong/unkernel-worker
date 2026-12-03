@@ -1,0 +1,17 @@
+gen: commits=150 text_files=800 binaries=14 binary_bytes=1001048576
+build_s=90 dup_pack_s=1
+total 2472840
+-r--r--r--@ 1 user  staff     1497896 Dec  3 15:30 pack-706e7bb8f8e014c32dce344fc95356b11c58e412.idx
+-r--r--r--@ 1 user  staff  1195403724 Dec  3 15:30 pack-706e7bb8f8e014c32dce344fc95356b11c58e412.pack
+-r--r--r--@ 1 user  staff      194440 Dec  3 15:30 pack-7aa948dfb920d536e9d82db589046c9633835f0f.idx
+-r--r--r--@ 1 user  staff    55359723 Dec  3 15:30 pack-7aa948dfb920d536e9d82db589046c9633835f0f.pack
+-r--r--r--@ 1 user  staff       27676 Dec  3 15:30 pack-7aa948dfb920d536e9d82db589046c9633835f0f.rev
+1236420	$WORK/r1g.git/objects
+count: 0
+size: 0
+in-pack: 60364
+packs: 2
+size-pack: 1223101
+prune-packable: 0
+garbage: 0
+size-garbage: 0

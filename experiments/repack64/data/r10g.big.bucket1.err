@@ -1,0 +1,21 @@
+buckets[32,64): whole=159 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=32706 out=22804 max_bucket_s=0.01 (b55) 0.07s
+arena: peak 7.63 MiB of 44 MiB
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=768 pages = 48.00 MiB; rc=0; 0.07s
+        0.19 real         0.10 user         0.05 sys
+           204881920  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               12700  page reclaims
+                  73  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   1  voluntary context switches
+                 711  involuntary context switches
+           816337640  instructions retired
+           384853688  cycles elapsed
+           164513880  peak memory footprint

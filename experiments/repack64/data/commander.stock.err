@@ -1,0 +1,20 @@
+        1.35 real         1.28 user         0.02 sys
+            83705856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                6264  page reclaims
+                 287  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  10  voluntary context switches
+                 498  involuntary context switches
+           155244953  instructions retired
+            56512596  cycles elapsed
+             2343128  peak memory footprint
+-r--r--r--@ 1 user  staff  2870277 Dec  3 15:27 $WORK/commander.stock/objects/pack/pack-72b632988816682ee4c092fc43b0f4f43d7cf258.pack
+orig fsck rc=0 lines=       0

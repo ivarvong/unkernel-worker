@@ -1,0 +1,20 @@
+       11.90 real        11.05 user         0.21 sys
+           299220992  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               17242  page reclaims
+                2775  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  11  voluntary context switches
+               21031  involuntary context switches
+           165536176  instructions retired
+            77141841  cycles elapsed
+             2441456  peak memory footprint
+-r--r--r--@ 1 user  staff  26904058 Dec  3 15:29 $WORK/zstd.stock/objects/pack/pack-f55e789ba22f1b62e0d655edf6509ada34f7b563.pack
+orig fsck rc=0 lines=      29
