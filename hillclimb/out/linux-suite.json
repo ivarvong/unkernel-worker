@@ -1,0 +1,1104 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-12-02T20:35:14.120Z",
+  "url": "http://127.0.0.1:8792",
+  "vm": "hc1",
+  "repeats": 5,
+  "rows": {
+    "hello_cc": {
+      "note": "interp gcc 15.2; wasm tcc 0.9.27 (tool swap)",
+      "guestCmd": "cd /tmp && rm -f h && gcc -O0 -o h /data/hillclimb/hello.c && ./h",
+      "wasmCmd": "cd /tmp && rm -f h && tcc -O0 -o h /data/hillclimb/hello.c && ./h",
+      "nativeCmd": "gcc -O0 -o /tmp/hc-h hello.c && /tmp/hc-h",
+      "native": {
+        "ms": [
+          37.2,
+          39.39,
+          37.9,
+          40.73,
+          36.01
+        ],
+        "p50": 37.9,
+        "out": "hello-hillclimb"
+      },
+      "native2": {
+        "tool": "tcc",
+        "ms": [
+          8.97,
+          7.48,
+          7.82,
+          7.26,
+          7.16
+        ],
+        "p50": 7.48,
+        "out": "hello-hillclimb"
+      },
+      "interp": {
+        "ms": [
+          1450,
+          1348,
+          1346,
+          1270,
+          1561
+        ],
+        "p50": 1348,
+        "out": "hello-hillclimb",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          35,
+          33,
+          34,
+          47,
+          30
+        ],
+        "p50": 34,
+        "first": 56,
+        "out": "hello-hillclimb",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 35.6,
+      "wasmVsNative": 0.9,
+      "speedup": 39.6
+    },
+    "multifile_cc": {
+      "note": "interp gcc 15.2; wasm tcc 0.9.27 (tool swap)",
+      "guestCmd": "cd /tmp && rm -f mf && gcc -O0 -o mf /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf",
+      "wasmCmd": "cd /tmp && rm -f mf && tcc -O0 -o mf /data/hillclimb/multifile/main.c /data/hillclimb/multifile/mod*.c && ./mf",
+      "nativeCmd": "gcc -O0 -o /tmp/hc-mf multifile/main.c multifile/mod*.c && /tmp/hc-mf",
+      "native": {
+        "ms": [
+          214.25,
+          196.48,
+          204.27,
+          191.04,
+          224.55
+        ],
+        "p50": 204.27,
+        "out": "-931534592"
+      },
+      "native2": {
+        "tool": "tcc",
+        "ms": [
+          9.19,
+          8.38,
+          7.94,
+          8.91,
+          8.28
+        ],
+        "p50": 8.38,
+        "out": "-931534592"
+      },
+      "interp": {
+        "ms": [
+          12403,
+          11835,
+          12133,
+          11952,
+          12538
+        ],
+        "p50": 12133,
+        "out": "-931534592",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          44,
+          40,
+          43,
+          59,
+          41
+        ],
+        "p50": 43,
+        "first": 43,
+        "out": "-931534592",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 59.4,
+      "wasmVsNative": 0.2,
+      "speedup": 282.2
+    },
+    "make_cc": {
+      "note": "GNU make, one compiler process per file and a link (14 execs): interp make + gcc; wasm make 4.4.1 + tcc (needs posix_spawn: the Linux-ABI tools only)",
+      "guestCmd": "rm -rf /tmp/b && mkdir /tmp/b && cd /tmp/b && make -s -f /data/hillclimb/Makefile.mf CC=gcc && ./mf",
+      "wasmCmd": "rm -rf /tmp/b && mkdir /tmp/b && cd /tmp/b && make -s -f /data/hillclimb/Makefile.mf CC=tcc && ./mf",
+      "nativeCmd": "W=$PWD; rm -rf /tmp/hc-b && mkdir /tmp/hc-b && cd /tmp/hc-b && make -s -f $W/Makefile.mf S=$W/multifile CC=gcc && ./mf",
+      "native": {
+        "ms": [
+          263.96,
+          251.85,
+          236.43,
+          225.86,
+          233.73
+        ],
+        "p50": 236.43,
+        "out": "-931534592"
+      },
+      "native2": {
+        "tool": "make + tcc",
+        "ms": [
+          42.08,
+          40.66,
+          43.86,
+          46.51,
+          46.72
+        ],
+        "p50": 43.86,
+        "out": "-931534592"
+      },
+      "interp": {
+        "ms": [
+          12217,
+          12698,
+          12856,
+          12146,
+          12392
+        ],
+        "p50": 12392,
+        "out": "-931534592",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          111,
+          144,
+          114,
+          123,
+          116
+        ],
+        "p50": 116,
+        "first": 113,
+        "out": "-931534592",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "make",
+            "memBytes": 8524544
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          },
+          {
+            "native": true,
+            "prog": "tcc",
+            "memBytes": 8611408
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 52.4,
+      "wasmVsNative": 0.5,
+      "speedup": 106.8
+    },
+    "targz": {
+      "note": "interp busybox tar; wasm bsdtar 3.8.1; native GNU tar. The find|sha256sum check runs interpreted in both guest arms",
+      "guestCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && (cd /tmp/untar && find tree -type f | sort | xargs /usr/bin/sha256sum | /usr/bin/sha256sum) && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "wasmCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && (cd /tmp/untar && find tree -type f | sort | xargs /usr/bin/sha256sum | /usr/bin/sha256sum) && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "nativeCmd": "rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && (cd /tmp/hc-untar && find tree -type f | sort | xargs sha256sum | sha256sum) && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz",
+      "native": {
+        "ms": [
+          236.32,
+          243.22,
+          208.88,
+          219.28,
+          243.15
+        ],
+        "p50": 236.32,
+        "out": "45eeeed2da335e119ed9129c4a3d62317cc0706151046112b684a3717497eaaa  -"
+      },
+      "interp": {
+        "ms": [
+          6422,
+          5618,
+          5881,
+          5774,
+          5750
+        ],
+        "p50": 5774,
+        "out": "45eeeed2da335e119ed9129c4a3d62317cc0706151046112b684a3717497eaaa  -",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          668,
+          621,
+          658,
+          590,
+          619
+        ],
+        "p50": 621,
+        "first": 677,
+        "out": "45eeeed2da335e119ed9129c4a3d62317cc0706151046112b684a3717497eaaa  -",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "tar",
+            "memBytes": 8589824
+          },
+          {
+            "native": true,
+            "prog": "tar",
+            "memBytes": 8589824
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 24.4,
+      "wasmVsNative": 2.6,
+      "speedup": 9.3
+    },
+    "targz_only": {
+      "note": "the suite's original command (no content check)",
+      "guestCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "wasmCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "nativeCmd": "rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && test -d /tmp/hc-untar/tree && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz",
+      "native": {
+        "ms": [
+          226.73,
+          230.93,
+          199.17,
+          207.72,
+          219.39
+        ],
+        "p50": 219.39,
+        "out": ""
+      },
+      "interp": {
+        "ms": [
+          5610,
+          5441,
+          5661,
+          5615,
+          6229
+        ],
+        "p50": 5615,
+        "out": "",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          383,
+          340,
+          338,
+          374,
+          330
+        ],
+        "p50": 340,
+        "first": 327,
+        "out": "",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "tar",
+            "memBytes": 8589824
+          },
+          {
+            "native": true,
+            "prog": "tar",
+            "memBytes": 8589824
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 25.6,
+      "wasmVsNative": 1.5,
+      "speedup": 16.5
+    },
+    "targz_warm": {
+      "note": "targz_only with the tree read once before the timed command: every /run boots with an empty page cache, native has a warm one",
+      "guestCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "wasmCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "nativeCmd": "rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && test -d /tmp/hc-untar/tree && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz",
+      "native": {
+        "ms": [
+          202.22,
+          232.62,
+          221.19,
+          262.29,
+          195.22
+        ],
+        "p50": 221.19,
+        "out": ""
+      },
+      "interp": {
+        "ms": [
+          5843,
+          5573,
+          5040,
+          5595,
+          5315
+        ],
+        "p50": 5573,
+        "out": "",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          307,
+          266,
+          291,
+          294,
+          290
+        ],
+        "p50": 291,
+        "first": 277,
+        "out": "",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "tar",
+            "memBytes": 8589824
+          },
+          {
+            "native": true,
+            "prog": "tar",
+            "memBytes": 8589824
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 25.2,
+      "wasmVsNative": 1.3,
+      "speedup": 19.2
+    },
+    "gawk_sed": {
+      "note": "gawk + GNU sed on all three",
+      "guestCmd": "cd /data/hillclimb && gawk -f count.awk access.log | wc -l >/tmp/o && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/o && cat /tmp/o",
+      "wasmCmd": "cd /data/hillclimb && gawk -f count.awk access.log | wc -l >/tmp/o && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/o && cat /tmp/o",
+      "nativeCmd": "gawk -f count.awk access.log | wc -l >/tmp/hc-o && sed -f fix.sed access.log | gawk -f count.awk | wc -l >>/tmp/hc-o && cat /tmp/hc-o",
+      "native": {
+        "ms": [
+          132.25,
+          83.56,
+          111.53,
+          85.44,
+          98.69
+        ],
+        "p50": 98.69,
+        "out": "2\n2"
+      },
+      "interp": {
+        "ms": [
+          10569,
+          10400,
+          10621,
+          10403,
+          10748
+        ],
+        "p50": 10569,
+        "out": "2\n2",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          300,
+          358,
+          282,
+          393,
+          371
+        ],
+        "p50": 358,
+        "first": 396,
+        "out": "2\n2",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "gawk",
+            "memBytes": 8627360
+          },
+          {
+            "native": true,
+            "prog": "gawk",
+            "memBytes": 8627360
+          },
+          {
+            "native": true,
+            "prog": "sed",
+            "memBytes": 8502384
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 107.1,
+      "wasmVsNative": 3.6,
+      "speedup": 29.5
+    },
+    "jq_ident_1kb": {
+      "note": "sha256sum of the output is part of the command (interpreted in both guest arms)",
+      "guestCmd": "jq . /data/hillclimb/payload-1kb.json | /usr/bin/sha256sum",
+      "wasmCmd": "jq . /data/hillclimb/payload-1kb.json | /usr/bin/sha256sum",
+      "nativeCmd": "jq . payload-1kb.json | sha256sum",
+      "native": {
+        "ms": [
+          8.85,
+          7.61,
+          6.52,
+          7.24,
+          7.29
+        ],
+        "p50": 7.29,
+        "out": "a8c22c903bcd0d115ea2969e321e82fb4149b20c6ca89cd46fcb2ad1cfb4fb8e  -"
+      },
+      "interp": {
+        "ms": [
+          89,
+          126,
+          91,
+          95,
+          139
+        ],
+        "p50": 95,
+        "out": "a8c22c903bcd0d115ea2969e321e82fb4149b20c6ca89cd46fcb2ad1cfb4fb8e  -",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          40,
+          46,
+          33,
+          44,
+          33
+        ],
+        "p50": 40,
+        "first": 62,
+        "out": "a8c22c903bcd0d115ea2969e321e82fb4149b20c6ca89cd46fcb2ad1cfb4fb8e  -",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 13,
+      "wasmVsNative": 5.5,
+      "speedup": 2.4
+    },
+    "jq_ident_1kb_null": {
+      "guestCmd": "jq . /data/hillclimb/payload-1kb.json >/dev/null",
+      "wasmCmd": "jq . /data/hillclimb/payload-1kb.json >/dev/null",
+      "nativeCmd": "jq . payload-1kb.json >/dev/null",
+      "native": {
+        "ms": [
+          9.11,
+          6.56,
+          6.94,
+          9.66,
+          7.62
+        ],
+        "p50": 7.62,
+        "out": ""
+      },
+      "interp": {
+        "ms": [
+          121,
+          104,
+          103,
+          82,
+          94
+        ],
+        "p50": 103,
+        "out": "",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          25,
+          17,
+          22,
+          17,
+          16
+        ],
+        "p50": 17,
+        "first": 24,
+        "out": "",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "interpVsNative": 13.5,
+      "wasmVsNative": 2.2,
+      "speedup": 6.1
+    },
+    "jq_filter_1kb": {
+      "guestCmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1kb.json",
+      "wasmCmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1kb.json",
+      "nativeCmd": "jq '[.items[] | select(.ok == true)] | length' payload-1kb.json",
+      "native": {
+        "ms": [
+          8.72,
+          7.53,
+          6.41,
+          6.22,
+          7.4
+        ],
+        "p50": 7.4,
+        "out": "22"
+      },
+      "interp": {
+        "ms": [
+          86,
+          125,
+          88,
+          114,
+          96
+        ],
+        "p50": 96,
+        "out": "22",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          17,
+          20,
+          28,
+          28,
+          17
+        ],
+        "p50": 20,
+        "first": 18,
+        "out": "22",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 13,
+      "wasmVsNative": 2.7,
+      "speedup": 4.8
+    },
+    "jq_ident_100kb": {
+      "note": "sha256sum of the output is part of the command (interpreted in both guest arms)",
+      "guestCmd": "jq . /data/hillclimb/payload-100kb.json | /usr/bin/sha256sum",
+      "wasmCmd": "jq . /data/hillclimb/payload-100kb.json | /usr/bin/sha256sum",
+      "nativeCmd": "jq . payload-100kb.json | sha256sum",
+      "native": {
+        "ms": [
+          13.35,
+          16.52,
+          18.16,
+          17.87,
+          16.67
+        ],
+        "p50": 16.67,
+        "out": "8d2b0e3516c0d401cafcda4e7cc86f7722ff6aefcd520a76cd533d2217cbbbbf  -"
+      },
+      "interp": {
+        "ms": [
+          676,
+          598,
+          579,
+          579,
+          687
+        ],
+        "p50": 598,
+        "out": "8d2b0e3516c0d401cafcda4e7cc86f7722ff6aefcd520a76cd533d2217cbbbbf  -",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          47,
+          49,
+          51,
+          48,
+          46
+        ],
+        "p50": 48,
+        "first": 50,
+        "out": "8d2b0e3516c0d401cafcda4e7cc86f7722ff6aefcd520a76cd533d2217cbbbbf  -",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 35.9,
+      "wasmVsNative": 2.9,
+      "speedup": 12.5
+    },
+    "jq_ident_100kb_null": {
+      "guestCmd": "jq . /data/hillclimb/payload-100kb.json >/dev/null",
+      "wasmCmd": "jq . /data/hillclimb/payload-100kb.json >/dev/null",
+      "nativeCmd": "jq . payload-100kb.json >/dev/null",
+      "native": {
+        "ms": [
+          13.95,
+          17.12,
+          18.48,
+          17.68,
+          18.37
+        ],
+        "p50": 17.68,
+        "out": ""
+      },
+      "interp": {
+        "ms": [
+          524,
+          554,
+          695,
+          578,
+          535
+        ],
+        "p50": 554,
+        "out": "",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          24,
+          37,
+          24,
+          25,
+          26
+        ],
+        "p50": 25,
+        "first": 33,
+        "out": "",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "interpVsNative": 31.3,
+      "wasmVsNative": 1.4,
+      "speedup": 22.2
+    },
+    "jq_filter_100kb": {
+      "guestCmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-100kb.json",
+      "wasmCmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-100kb.json",
+      "nativeCmd": "jq '[.items[] | select(.ok == true)] | length' payload-100kb.json",
+      "native": {
+        "ms": [
+          10.88,
+          10.35,
+          10.73,
+          9.57,
+          10.04
+        ],
+        "p50": 10.35,
+        "out": "2167"
+      },
+      "interp": {
+        "ms": [
+          441,
+          459,
+          451,
+          448,
+          478
+        ],
+        "p50": 451,
+        "out": "2167",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          24,
+          26,
+          23,
+          23,
+          27
+        ],
+        "p50": 24,
+        "first": 30,
+        "out": "2167",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 43.6,
+      "wasmVsNative": 2.3,
+      "speedup": 18.8
+    },
+    "jq_ident_1mb": {
+      "note": "sha256sum of the output is part of the command (interpreted in both guest arms)",
+      "guestCmd": "jq . /data/hillclimb/payload-1mb.json | /usr/bin/sha256sum",
+      "wasmCmd": "jq . /data/hillclimb/payload-1mb.json | /usr/bin/sha256sum",
+      "nativeCmd": "jq . payload-1mb.json | sha256sum",
+      "native": {
+        "ms": [
+          73.85,
+          90.63,
+          74.07,
+          111.09,
+          75.27
+        ],
+        "p50": 75.27,
+        "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -"
+      },
+      "interp": {
+        "ms": [
+          4860,
+          4884,
+          5060,
+          5217,
+          5122
+        ],
+        "p50": 5060,
+        "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          200,
+          195,
+          193,
+          235,
+          195
+        ],
+        "p50": 195,
+        "first": 204,
+        "out": "c2c096fe1b1d8b7adcb084483f0162e5d47cc0845b6e65db6e3e532f646af8c1  -",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 67.2,
+      "wasmVsNative": 2.6,
+      "speedup": 25.9
+    },
+    "jq_ident_1mb_null": {
+      "guestCmd": "jq . /data/hillclimb/payload-1mb.json >/dev/null",
+      "wasmCmd": "jq . /data/hillclimb/payload-1mb.json >/dev/null",
+      "nativeCmd": "jq . payload-1mb.json >/dev/null",
+      "native": {
+        "ms": [
+          67.27,
+          65.71,
+          69.15,
+          67.05,
+          74.55
+        ],
+        "p50": 67.27,
+        "out": ""
+      },
+      "interp": {
+        "ms": [
+          4495,
+          4634,
+          4680,
+          4911,
+          4758
+        ],
+        "p50": 4680,
+        "out": "",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          89,
+          136,
+          94,
+          89,
+          92
+        ],
+        "p50": 92,
+        "first": 94,
+        "out": "",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "interpVsNative": 69.6,
+      "wasmVsNative": 1.4,
+      "speedup": 50.9
+    },
+    "jq_filter_1mb": {
+      "guestCmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1mb.json",
+      "wasmCmd": "jq '[.items[] | select(.ok == true)] | length' /data/hillclimb/payload-1mb.json",
+      "nativeCmd": "jq '[.items[] | select(.ok == true)] | length' payload-1mb.json",
+      "native": {
+        "ms": [
+          63.14,
+          94.42,
+          54.92,
+          51.11,
+          55.19
+        ],
+        "p50": 55.19,
+        "out": "21363"
+      },
+      "interp": {
+        "ms": [
+          3782,
+          3706,
+          3844,
+          3843,
+          3735
+        ],
+        "p50": 3782,
+        "out": "21363",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          128,
+          90,
+          131,
+          119,
+          117
+        ],
+        "p50": 119,
+        "first": 100,
+        "out": "21363",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "jq",
+            "memBytes": 8875952
+          }
+        ],
+        "wxSum": {
+          "computeMs": 0,
+          "sysMs": 0,
+          "calls": 0
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 68.5,
+      "wasmVsNative": 2.2,
+      "speedup": 31.8
+    }
+  }
+}

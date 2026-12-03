@@ -1,0 +1,89 @@
+{
+  "label": "local-miniflare",
+  "at": "2026-12-02T18:57:39.281Z",
+  "url": "http://127.0.0.1:8792",
+  "vm": "hc1",
+  "repeats": 5,
+  "rows": {
+    "targz_warm": {
+      "note": "targz_only with the tree read once before the timed command: every /run boots with an empty page cache, native has a warm one",
+      "guestCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "wasmCmd": "cd /data/hillclimb && rm -rf /tmp/untar /tmp/tree.tar.gz && mkdir -p /tmp/untar && tar czf /tmp/tree.tar.gz tree && tar xzf /tmp/tree.tar.gz -C /tmp/untar && test -d /tmp/untar/tree && rm -rf /tmp/untar /tmp/tree.tar.gz",
+      "nativeCmd": "rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz && mkdir -p /tmp/hc-untar && tar czf /tmp/hc-tree.tar.gz tree && tar xzf /tmp/hc-tree.tar.gz -C /tmp/hc-untar && test -d /tmp/hc-untar/tree && rm -rf /tmp/hc-untar /tmp/hc-tree.tar.gz",
+      "native": {
+        "ms": [
+          237.58,
+          214.05,
+          237.28,
+          210.51,
+          218.26
+        ],
+        "p50": 218.26,
+        "out": ""
+      },
+      "interp": {
+        "ms": [
+          5840,
+          5399,
+          5512,
+          5665,
+          5241
+        ],
+        "p50": 5512,
+        "out": "",
+        "ok": 5,
+        "of": 5
+      },
+      "wasm": {
+        "ms": [
+          345,
+          367,
+          306,
+          291,
+          305
+        ],
+        "p50": 306,
+        "first": 289,
+        "out": "",
+        "ok": 5,
+        "of": 5,
+        "wx": [
+          {
+            "native": true,
+            "prog": "tar",
+            "totalMs": 210,
+            "sysMs": 16,
+            "computeMs": 194,
+            "calls": 351,
+            "hostMs": 215,
+            "memBytes": 655360,
+            "code": 0,
+            "trap": null
+          },
+          {
+            "native": true,
+            "prog": "tar",
+            "totalMs": 47,
+            "sysMs": 19,
+            "computeMs": 28,
+            "calls": 1136,
+            "hostMs": 47,
+            "memBytes": 524288,
+            "code": 0,
+            "trap": null
+          }
+        ],
+        "wxSum": {
+          "computeMs": 222,
+          "sysMs": 39,
+          "calls": 1487
+        }
+      },
+      "identical": true,
+      "identicalNative": true,
+      "interpVsNative": 25.3,
+      "wasmVsNative": 1.4,
+      "speedup": 18
+    }
+  }
+}

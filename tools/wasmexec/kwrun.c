@@ -25,7 +25,7 @@
 #define PORT 5556
 enum { OP_HELLO = 0, OP_EXIT = 1, OP_WRITEV = 2, OP_READ = 3, OP_PREAD = 4, OP_PWRITE = 5, OP_OPENAT = 6, OP_CLOSE = 7,
 	OP_SEEK = 8, OP_FSTAT = 9, OP_FSTATAT = 10, OP_GETDENTS = 11, OP_MKDIRAT = 12, OP_UNLINKAT = 13, OP_RENAMEAT = 14,
-	OP_GETFL = 15, OP_READLINKAT = 16, OP_FTRUNCATE = 17, OP_FSYNC = 18, OP_BATCH = 19 };
+	OP_GETFL = 15, OP_READLINKAT = 16, OP_FTRUNCATE = 17, OP_FSYNC = 18, OP_BATCH = 19, OP_CHMOD = 20, OP_UTIMENS = 21, OP_DUP = 22, OP_SYMLINKAT = 23, OP_LINKAT = 24, OP_UMASK = 25 };
 
 static int sock;
 static uint8_t *out; static size_t outcap;
@@ -45,9 +45,9 @@ static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
 static void put64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
 static uint8_t *room(size_t n) { if (n + 8 > outcap) { outcap = n + 8 + (1 << 16); out = realloc(out, outcap); if (!out) die("oom"); } return out + 8; }
 
-// stat payload: dev ino mode nlink size atim mtim ctim (u64 each, ns times) = 64 B
+// stat payload, 64 B: dev ino (u64) mode uid nlink gid (u32) size atim mtim ctim (u64, ns times)
 static void statout(uint8_t *p, const struct stat *s) {
-	put64(p, s->st_dev); put64(p + 8, s->st_ino); put64(p + 16, s->st_mode); put64(p + 24, s->st_nlink); put64(p + 32, s->st_size);
+	put64(p, s->st_dev); put64(p + 8, s->st_ino); put32(p + 16, s->st_mode); put32(p + 20, s->st_uid); put32(p + 24, s->st_nlink); put32(p + 28, s->st_gid); put64(p + 32, s->st_size);
 	put64(p + 40, s->st_atim.tv_sec * 1000000000ull + s->st_atim.tv_nsec); put64(p + 48, s->st_mtim.tv_sec * 1000000000ull + s->st_mtim.tv_nsec);
 	put64(p + 56, s->st_ctim.tv_sec * 1000000000ull + s->st_ctim.tv_nsec);
 }
@@ -67,13 +67,13 @@ static int64_t one(uint32_t op, uint8_t *b, uint32_t len, size_t *plen, size_t a
 	case OP_READ: { uint32_t n = u32(b + 4); uint8_t *p = room(at + n) + at; ssize_t r = read(u32(b), p, n); if (r > 0) *plen = r; return R(r); }
 	case OP_PREAD: { uint32_t n = u32(b + 4); uint8_t *p = room(at + n) + at; ssize_t r = pread(u32(b), p, n, u64(b + 8)); if (r > 0) *plen = r; return R(r); }
 	case OP_PWRITE: { ssize_t r = pwrite(u32(b), b + 16, len - 16, u64(b + 8)); return R(r); }
-	case OP_OPENAT: { // [dirfd][oflags wasi][fdflags wasi][rw: 1 read 2 write][lookup: 1 follow] path; reply fd, payload stat [+ whole file]
+	case OP_OPENAT: { // [dirfd][oflags wasi][fdflags wasi][rw: 1 read 2 write][lookup: 1 follow][mode] path; reply fd, payload stat [+ whole file]
 		uint32_t of = u32(b + 4), ff = u32(b + 8), rw = u32(b + 12), lk = u32(b + 16);
 		int fl = O_CLOEXEC | ((rw & 3) == 3 ? O_RDWR : (rw & 2) ? O_WRONLY : O_RDONLY);
 		if (of & 1) fl |= O_CREAT; if (of & 2) fl |= O_DIRECTORY; if (of & 4) fl |= O_EXCL; if (of & 8) fl |= O_TRUNC;
 		if (ff & 1) fl |= O_APPEND; if (ff & 4) fl |= O_NONBLOCK; if (ff & 16) fl |= O_SYNC; if (!(lk & 1)) fl |= O_NOFOLLOW;
 		b[len - 1] = 0;
-		int fd = openat(u32(b), (char *)b + 20, fl, 0666);
+		int fd = openat(u32(b), (char *)b + 24, fl, u32(b + 20));
 		if (fd < 0) return -errno;
 		if (fd < 5) { int nf = fcntl(fd, F_DUPFD_CLOEXEC, 5); close(fd); fd = nf; }
 		struct stat s; uint8_t *p = room(at + 64) + at;
@@ -98,7 +98,7 @@ static int64_t one(uint32_t op, uint8_t *b, uint32_t len, size_t *plen, size_t a
 				uint8_t *p = room(at + n + 12 + nl) + at + n; put64(p, d->d_ino); p[8] = d->d_type; p[9] = 0; p[10] = nl; p[11] = nl >> 8; memcpy(p + 12, d->d_name, nl);
 				n += 12 + nl; o += d->d_reclen; } }
 		*plen = n; return 0; }
-	case OP_MKDIRAT: b[len - 1] = 0; return R(mkdirat(u32(b), (char *)b + 4, 0777));
+	case OP_MKDIRAT: b[len - 1] = 0; return R(mkdirat(u32(b), (char *)b + 8, u32(b + 4))); // [dirfd][mode] path
 	case OP_UNLINKAT: b[len - 1] = 0; return R(unlinkat(u32(b), (char *)b + 8, u32(b + 4) ? AT_REMOVEDIR : 0));
 	case OP_RENAMEAT: { b[len - 1] = 0; char *a = (char *)b + 8; return R(renameat(u32(b), a, u32(b + 4), a + strlen(a) + 1)); }
 	case OP_GETFL: { int r = fcntl(u32(b), F_GETFL); if (r < 0) return -errno; struct stat s; if (fstat(u32(b), &s) < 0) return -errno;
@@ -106,6 +106,22 @@ static int64_t one(uint32_t op, uint8_t *b, uint32_t len, size_t *plen, size_t a
 	case OP_READLINKAT: { b[len - 1] = 0; uint8_t *p = room(at + 4096) + at; ssize_t r = readlinkat(u32(b), (char *)b + 4, (char *)p, 4096); if (r > 0) *plen = r; return R(r); }
 	case OP_FTRUNCATE: return R(ftruncate(u32(b), u64(b + 8)));
 	case OP_FSYNC: return R(fsync(u32(b)));
+	case OP_CHMOD: // [fd][mode] path: an empty path is fchmod(fd), otherwise the path is absolute
+		b[len - 1] = 0; return R(b[8] ? fchmodat(AT_FDCWD, (char *)b + 8, u32(b + 4), 0) : fchmod(u32(b), u32(b + 4)));
+	case OP_UTIMENS: { // [dirfd][lookup: 1 follow][fst flags wasi: 1 atim 2 atim now 4 mtim 8 mtim now][pad][u64 atim ns][u64 mtim ns] path; empty path: the fd
+		uint32_t fl = u32(b + 8); uint64_t a = u64(b + 16), m = u64(b + 24); struct timespec ts[2];
+		ts[0].tv_sec = a / 1000000000ull; ts[0].tv_nsec = fl & 2 ? UTIME_NOW : fl & 1 ? (long)(a % 1000000000ull) : UTIME_OMIT;
+		ts[1].tv_sec = m / 1000000000ull; ts[1].tv_nsec = fl & 8 ? UTIME_NOW : fl & 4 ? (long)(m % 1000000000ull) : UTIME_OMIT;
+		b[len - 1] = 0;
+		return R(b[32] ? utimensat(u32(b), (char *)b + 32, ts, (u32(b + 4) & 1) ? 0 : AT_SYMLINK_NOFOLLOW) : futimens(u32(b), ts)); }
+	case OP_SYMLINKAT: { b[len - 1] = 0; char *t = (char *)b + 4; return R(symlinkat(t, u32(b), t + strlen(t) + 1)); } // [dirfd] target\0 linkpath
+	case OP_LINKAT: { b[len - 1] = 0; char *a = (char *)b + 12; return R(linkat(u32(b), a, u32(b + 4), a + strlen(a) + 1, (u32(b + 8) & 1) ? AT_SYMLINK_FOLLOW : 0)); } // [olddirfd][newdirfd][lookup] old\0 new
+	case OP_UMASK: return umask(u32(b));
+	case OP_DUP: { // [old][new]: dup2, or with new = -1 the lowest free fd >= 5; fds 3, 4 and the host socket are kwrun's
+		int o = u32(b), n = (int)u32(b + 4);
+		if (n < 0) return R(fcntl(o, F_DUPFD, 5));
+		if (n == 3 || n == 4 || n == sock) return -EBADF;
+		return R(dup2(o, n)); }
 	default: return -ENOSYS;
 	}
 }
