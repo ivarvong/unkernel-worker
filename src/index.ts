@@ -37,6 +37,7 @@ import { nativeExec } from "./native-tools.ts";
 export { WasmHost } from "./wasmexec.ts";
 import { knodeOn, serveKnode, checkoutOf, type KnodeStat } from "./knode/host.ts";
 import { benchInfo, benchRun } from "./bench-api.ts";
+import { CIRunBase, parseRunRequest, type JobVm, type RunVm } from "./ci-server/run.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -2792,6 +2793,33 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 }
 
 
+type RunJob = { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks; inputB64?: unknown; busy?: unknown };
+/** One /run job on VM <id> (POST /run/<vm> and the CI server's shards, src/ci-server/run.ts): replays a storage reset
+ * (<= RUN_REPLAYS), retries an early isolate recycle (<= 3), and on isolateBusy either answers at once (busyFail) or
+ * waits up to 180 s. */
+export async function runVm(ns: DurableObjectNamespace<VM>, id: string, job: RunJob, input: Uint8Array | null, busyFail: boolean, kprofLocal = false): Promise<Record<string, unknown>> {
+	let replays = 0;
+	const t0call = Date.now();
+	for (let attempt = 0; ; attempt++) {
+		const t = Date.now();
+		const stub = vmOf(ns, id);
+		try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(input === null ? {} : { input }), ...(job.telemetry && typeof job.telemetry === "object" && kprofLocal ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
+			// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
+			if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
+			// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
+			if (r.isolateBusy && busyFail) return { ...r, recycles: attempt, replays };
+			if (r.isolateBusy && Date.now() - t0call < 180_000) { await new Promise((res) => setTimeout(res, 3000)); continue; }
+			return { ...r, recycles: attempt, replays }; }
+		catch (e) {
+			const msg = String((e as Error).message ?? e);
+			// A memory reset within a few seconds is selftest() recycling a used isolate, before any command ran.
+			if (((msg.includes("memory limit") && Date.now() - t < 5000) || msg.includes("recycle stale run")) && attempt < 3) continue;
+			if (STORAGE_RESET.test(msg) && replays < RUN_REPLAYS) { replays++; continue; }
+			return { failed: msg, recycles: attempt, replays };
+		}
+	}
+}
+
 function vmOf(ns: DurableObjectNamespace<VM>, id: string | undefined): DurableObjectStub<VM> {
 	if (!id) throw new Error("no vm id");
 	return ns.get(ns.idFromName(`run-${id}`));
@@ -2847,6 +2875,24 @@ function runInput(b64: unknown): Uint8Array | null | "bad" {
 }
 /** Largest memoised job result (base64 in x-memo-put): 16 KiB. */
 const MEMO_MAX = 16 << 10;
+/** The CI server's run coordinator (src/ci-server/run.ts) with this Worker's VM driver. */
+export class CIRun extends CIRunBase {
+	override runVm: RunVm = (vm, cmds, timeoutSec, opts, busyFail) => {
+		const ns = (this.ctx as unknown as { exports?: { VM?: DurableObjectNamespace<VM> } }).exports?.VM;
+		return ns ? runVm(ns, vm, { cmds, memoryMiB: 64, timeoutSec, outMax: opts.outMax }, opts.input, busyFail) : Promise.resolve({ failed: "ctx.exports.VM missing" });
+	};
+	override jobVm: JobVm = {
+		start: (vm, spec) => this.#vm(vm).jobStart(vm, spec),
+		status: (vm, id) => this.#vm(vm).jobStatus(id),
+		cancel: (vm, id) => this.#vm(vm).jobCancel(id),
+	};
+	#vm(vm: string): DurableObjectStub<VM> {
+		const ns = (this.ctx as unknown as { exports?: { VM?: DurableObjectNamespace<VM> } }).exports?.VM;
+		if (!ns) throw new Error("ctx.exports.VM missing");
+		return vmOf(ns, vm);
+	}
+}
+
 /** Job-result memo (GET /memo/<key>): Workers Caching is enabled on this entrypoint only, so a stored result is
  * served without running it. Runs only on a miss: a fill (x-memo-put) is echoed as cacheable, a lookup is 404 no-store. */
 export class JobMemo extends WorkerEntrypoint<Env> {
@@ -3170,7 +3216,7 @@ const main = {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks; inputB64?: unknown; busy?: unknown };
+			let job: RunJob;
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
 			// inputB64: the first command's stdin (at most UPLOAD_MAX bytes), so a run can carry a file (a CI shard's knode)
@@ -3180,28 +3226,7 @@ const main = {
 			// busy: "fail" answers isolateBusy at once (the caller re-routes to another VM); "wait" (default) retries for 180 s.
 			if (job.busy !== undefined && job.busy !== "fail" && job.busy !== "wait") return new Response("busy: fail|wait\n", { status: 400 });
 			const busyFail = job.busy === "fail";
-			const call = async (): Promise<Record<string, unknown>> => {
-				let replays = 0;
-				const t0call = Date.now();
-				for (let attempt = 0; ; attempt++) {
-					const t = Date.now();
-					const stub = vmOf(ns, run[1]);
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(input === null ? {} : { input }), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
-						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
-						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
-						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
-						if (r.isolateBusy && busyFail) return { ...r, recycles: attempt, replays };
-						if (r.isolateBusy && Date.now() - t0call < 180_000) { await new Promise((res) => setTimeout(res, 3000)); continue; }
-						return { ...r, recycles: attempt, replays }; }
-					catch (e) {
-						const msg = String((e as Error).message ?? e);
-						// A memory reset within a few seconds is selftest() recycling a used isolate, before any command ran.
-						if (((msg.includes("memory limit") && Date.now() - t < 5000) || msg.includes("recycle stale run")) && attempt < 3) continue;
-						if (STORAGE_RESET.test(msg) && replays < RUN_REPLAYS) { replays++; continue; }
-						return { failed: msg, recycles: attempt, replays };
-					}
-				}
-			};
+			const call = (): Promise<Record<string, unknown>> => runVm(ns, run[1]!, job, input, busyFail, (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1");
 			// Long runs: send the headers now and a newline every 20 s, so the connection is never idle; the JSON follows.
 			const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 			const w = writable.getWriter(), enc = new TextEncoder();
@@ -3249,6 +3274,31 @@ const main = {
 			else if (req.method === "DELETE" && jm[2]) r = await stub.jobCancel(jm[2]);
 			else return new Response("method not allowed\n", { status: 405 });
 			return Response.json(r.body, { status: r.status });
+		}
+		// CI server (src/ci-server/run.ts): POST /ci/runs {repo, sha, workflow?, jobs?, salt?, config?, maxVMs?} -> {runId};
+		// GET /ci/runs/<id> (status), /ci/runs/<id>/events (SSE), /ci/runs/<id>/jobs/<job or task>/log. Behind RUN_TOKEN.
+		const cr = /^\/ci\/runs(?:\/(r-[a-z0-9]{6,20}-[0-9a-f]{8})(?:\/(events|jobs\/([^/]{1,200})\/log))?)?$/.exec(url.pathname);
+		if (cr) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const runs = (ctx as unknown as { exports?: { CIRun?: DurableObjectNamespace<CIRun> } }).exports?.CIRun;
+			if (!runs) return new Response("CIRun is not exported\n", { status: 501 });
+			if (!cr[1]) {
+				if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+				let body: unknown;
+				try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+				const rr = parseRunRequest(body);
+				if (typeof rr === "string") return new Response(rr + "\n", { status: 400 });
+				const rnd = new Uint8Array(4); crypto.getRandomValues(rnd);
+				const runId = `r-${Date.now().toString(36)}-${[...rnd].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+				return Response.json(await runs.get(runs.idFromName(runId)).start(runId, rr), { status: 201 });
+			}
+			if (req.method !== "GET") return new Response("GET only\n", { status: 405 });
+			const stub = runs.get(runs.idFromName(cr[1]));
+			if (cr[2] === "events") return stub.fetch(req);
+			if (cr[3] !== undefined) { const l = await stub.log(decodeURIComponent(cr[3])); return l === null ? new Response("no such run or job\n", { status: 404 }) : new Response(l, { headers: { "content-type": "text/plain; charset=utf-8" } }); }
+			const st = await stub.status();
+			return st === null ? new Response("no such run\n", { status: 404 }) : Response.json(st);
 		}
 		// /ci/...: CI runs over many VMs, served by the unkernel-ci Worker (src/ci.ts, ci-worker/). Behind RUN_TOKEN there.
 		if (url.pathname.startsWith("/ci/")) {

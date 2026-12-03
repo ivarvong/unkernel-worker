@@ -89,6 +89,10 @@
   "VM": {
    "type": "durable-object",
    "storage": "sqlite"
+  },
+  "CIRun": {
+   "type": "durable-object",
+   "storage": "sqlite"
   }
  },
  "cache": {

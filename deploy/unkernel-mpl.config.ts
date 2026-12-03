@@ -23,6 +23,8 @@ export default {
 			// Read-only checkout view (GET /checkout/<tree>/<key>, R2 behind Workers Caching): knode's Loader isolate reads it.
 			CheckoutCache: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
+			// CI server run coordinator (src/ci-server/run.ts): one object per POST /ci/runs.
+			CIRun: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
 			// CI golden disks (src/golden.ts), created with `cf r2 buckets create --name unkernel-golden`.
