@@ -556,6 +556,54 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	must(r.status === 409 && r.j.refused === true && /kernel/.test(r.j.failed), `a mismatched kernel sha was not refused: ${r.status}`, r.j);
 	return `hot list ${hot.j.chunks} chunks; fill clone digest = golden (${d0.j.blocks} blocks), changed by a run, = golden again after reset (gchk rows kept ${d2.j.gchkRows}); image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
 }]);
+if (process.env.E2E_KNODE === "1") stages.push(["knode", async () => {
+	// knode (src/knode/host.ts, tools/knode/knode): the same scripts under the guest's interpreted node and under knode
+	// (host V8 in a Worker Loader isolate, fs/child_process/stdio bridged to the guest). Output and exit code must match:
+	// CJS + JSON + a local module, an ESM import, a file written and read back, execSync and an async spawn, a caught
+	// throw, process.exitCode 7; and an uncaught throw (exit 1, same first stderr line).
+	const root = new URL("..", import.meta.url).pathname, vm = `${tag}-kn`;
+	const up = await fetch(`${BASE}/run/${vm}/file?path=/home/user/.local/bin/knode`, { method: "PUT", headers: auth, body: readFileSync(`${root}tools/knode/knode`) });
+	const uj = await up.json().catch(() => ({}));
+	must(up.ok && uj.code === 0, `upload ${up.status}`, uj);
+	const files = {
+		"lib.cjs": "exports.twice = (x) => x * 2;\n",
+		"data.json": '{"n": 21}\n',
+		"m.mjs": "export const hello = (s) => `hello ${s}`;\nexport default 40;\n",
+		"t.cjs": [
+			"const fs = require('fs'), path = require('path'), cp = require('child_process');",
+			"const { twice } = require('./lib.cjs'); const { n } = require('./data.json');",
+			"console.log('cjs', twice(n));",
+			"fs.writeFileSync(path.join(__dirname, 'out.txt'), 'written ' + process.argv.slice(2).join(','));",
+			"console.log(fs.readFileSync(path.join(__dirname, 'out.txt'), 'utf8'), fs.existsSync('/nope'));",
+			"console.log('exec', cp.execSync('echo from-sh $KN_VAR').toString().trim());",
+			"try { JSON.parse('{'); } catch (e) { console.log('caught', e.name); }",
+			"console.error('to stderr');",
+			"const c = cp.spawn('sh', ['-c', 'echo spawned; exit 3']); let o = '';",
+			"c.stdout.on('data', (d) => o += d); c.on('close', (code) => { console.log('spawn', o.trim(), code); process.exitCode = 7; });",
+		].join("\n") + "\n",
+		"e.mjs": "import { hello } from './m.mjs';\nimport n, { readFileSync } from 'node:fs';\nimport { createRequire } from 'node:module';\nconst { twice } = createRequire(import.meta.url)('./lib.cjs');\nconsole.log('esm', hello('x'), twice(21), typeof n.statSync, readFileSync('data.json', 'utf8').trim());\nprocess.exit(5);\n",
+		"throw.cjs": "console.log('before');\nthrow new Error('boom');\n",
+	};
+	const write = Object.entries(files).map(([f, c]) => `printf '%s' '${Buffer.from(c).toString("base64")}' | base64 -d > ~/kn/${f}`).join(" && ");
+	const both = (bin, f, args = "") => `cd ~/kn && rm -f out.txt && KN_VAR=v1 PATH=$HOME/.local/bin:$PATH ${bin} ${f} ${args} > o.txt 2> e.txt; echo "rc=$?"; cat o.txt; echo ---; head -1 e.txt; cat out.txt 2>/dev/null; echo`;
+	const j = await run(vm, [
+		`sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { test -x /usr/bin/node || sudo apk add -q nodejs; } && mkdir -p ~/kn && ${write} && ls ~/kn | wc -l`,
+		both("/usr/bin/node", "t.cjs", "a b"), both("knode", "t.cjs", "a b"),
+		both("/usr/bin/node", "throw.cjs"), both("knode", "throw.cjs"),
+		both("/usr/bin/node", "e.mjs"), both("knode", "e.mjs"),
+	], { memoryMiB: 128, timeoutSec: 600 });
+	must(res(j, 0).code === 0, "setup", brief(j));
+	const out = (i) => String(res(j, i).out ?? "");
+	const ctx = { node: out(1), knode: out(2), nodeThrow: out(3), knodeThrow: out(4), nodeEsm: out(5), knodeEsm: out(6), ...brief(j) };
+	must(/^rc=7$/m.test(out(1)) && /spawn spawned 3/.test(out(1)), "interpreted node did not give the expected output", ctx);
+	must(out(2) === out(1), "knode output or exit code differs from interpreted node (t.cjs)", ctx);
+	must(/^rc=5$/m.test(out(5)) && /esm hello x 42 function/.test(out(5)) && out(6) === out(5), "knode ESM output or exit code differs (e.mjs)", ctx);
+	// Uncaught throw: same stdout and exit code. stderr differs by design: node prints the source line and caret first;
+	// knode prints the error and stack only.
+	const so = (t) => t.split("\n---\n")[0];
+	must(/^rc=1$/m.test(out(3)) && so(out(4)) === so(out(3)) && /Error: boom/.test(out(4)), "knode uncaught throw differs from interpreted node", ctx);
+	return `t.cjs rc 7, e.mjs rc 5 identical both ways, throw.cjs rc 1 + stdout identical; t.cjs node ${res(j, 1).ms} ms, knode ${res(j, 2).ms} ms`;
+}]);
 
 let failed = 0;
 const T0 = Date.now();

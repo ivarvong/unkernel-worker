@@ -28,6 +28,7 @@ import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isola
 import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
+import { knodeOn, serveKnode, type KnodeStat } from "./knode/host.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -397,7 +398,7 @@ export class VM extends DurableObject {
 		llm: () => this.#llm(),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); const kl = knodeOn(this.env); if (kl) serveKnode(vm, kl, (m) => console.log(m)); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -728,6 +729,9 @@ export class VM extends DurableObject {
 			trackFree(vm);
 			out.nativeFn = serveNativeFn(vm, this.env);
 			out.wasmExec = serveWasmExec(vm, this.env);
+			// knode (src/knode/host.ts): guest `knode` runs its JS on the host V8 in a Worker Loader isolate. Off unless KNODE=1.
+			const kl = knodeOn(this.env);
+			if (kl) { const ks: KnodeStat[] = []; out.knode = ks; serveKnode(vm, kl, (m) => { if (logs.length < 40) logs.push(m.slice(0, 400)); }, (s) => { if (ks.length < 50) ks.push(s); }); }
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
