@@ -36,7 +36,7 @@ export const SHIMS: Record<string, string[]> = {
 };
 const NATIVE = new Set("path path/posix util buffer events assert assert/strict url string_decoder crypto stream stream/promises stream/web zlib querystring perf_hooks diagnostics_channel async_hooks dns punycode".split(" "));
 
-/** A CommonJS source's dynamic `import(x)` becomes `__knode.cjsImport(__filename)(x)`: workerd's own import() knows only
+/** A CommonJS source's dynamic `import(x)` becomes `__knode_cimp(x)` (a factory parameter: knode's import from this file): workerd's own import() knows only
  * the dynamic worker's modules, so eslint's `import("file:///…/eslint.config.js?mtime=…")` (lib/config/config-loader.js)
  * failed with "Module not found". The lexer finds real dynamic imports only (not `x.import(`, comments or strings). A
  * source the lexer cannot parse is left as it is. */
@@ -44,7 +44,7 @@ export function cjsDynImport(src: string): string {
 	let imps: readonly { d: number; ss: number }[];
 	try { imps = parse(src)[0]; } catch { return src; }
 	let out = src;
-	for (const im of [...imps].filter((x) => x.d > -1).sort((a, b) => b.ss - a.ss)) out = out.slice(0, im.ss) + "__knode.cjsImport(__filename)" + out.slice(im.d);
+	for (const im of [...imps].filter((x) => x.d > -1).sort((a, b) => b.ss - a.ss)) out = out.slice(0, im.ss) + "__knode_cimp" + out.slice(im.d);
 	return out;
 }
 

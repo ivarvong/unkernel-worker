@@ -6,6 +6,7 @@
 import { RpcTarget } from "cloudflare:workers";
 import RT from "./rt.gen.ts";
 import { makeEsm } from "./esm.ts";
+import { Overlay, parseDeps, type DepManifest } from "./overlay.ts";
 import type { KernelInstance } from "../../unkernel/js/core/instance.ts";
 
 export const KNODE_PORT = 1030;
@@ -13,7 +14,7 @@ type Loader = { get(id: string, f: () => unknown): { getEntrypoint(): { run(inp:
 type RunResult = { ck?: CkRun; misses?: { op: string; path: string }[]; code?: number; effects?: Effect[]; ms: number; counts?: { o1: number; o2: number; ops: number }; epoch?: number };
 type Effect = { k: "out"; fd: number; data: string } | { k: "write"; path: string; flags: number; data: Uint8Array } | { k: "mkdir"; path: string; mode: number; tolerant?: boolean } | { k: "unlink"; path: string } | { k: "rmdir"; path: string } | { k: "rename"; from: string; path: string };
 export type CkRun = { packs: number; bytes: number; hits: number; misses: number; ms: number; files: number };
-export type KnodeStat = { ck?: { tree: string; root: string; files: number; marked: number; packs: number; packBytes: number; packHits: number; packMisses: number; ms: number; error?: string }; argv: string[]; attempts: number; runMs: number[]; fetches: number; fetchMs: number; loadIds: number; totalMs: number; code: number; bytesIn: number; rounds?: number; prefetchMs?: number; missLog?: string[]; learned?: number; cacheHits?: number; esm?: boolean; escalated?: string[]; unresolved?: string[]; esmMs?: number; modules?: number; fsBytes?: number; bufPeak?: number };
+export type KnodeStat = { deps?: { trees: number; answered: number; marked: number; ranges: number; rangeBytes: number; error: string | null }; ck?: { tree: string; root: string; files: number; marked: number; packs: number; packBytes: number; packHits: number; packMisses: number; ms: number; error?: string }; argv: string[]; attempts: number; runMs: number[]; fetches: number; fetchMs: number; loadIds: number; totalMs: number; code: number; bytesIn: number; rounds?: number; prefetchMs?: number; missLog?: string[]; learned?: number; cacheHits?: number; esm?: boolean; escalated?: string[]; unresolved?: string[]; esmMs?: number; modules?: number; fsBytes?: number; bufPeak?: number };
 
 const ERRNO: Record<number, string> = { 1: "EPERM", 2: "ENOENT", 5: "EIO", 13: "EACCES", 17: "EEXIST", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 36: "ENAMETOOLONG", 39: "ENOTEMPTY", 40: "ELOOP" };
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -32,7 +33,7 @@ const VIEW_MAX = 24 << 20;
 /** CheckoutCache manifests (src/index.ts CheckoutCache): tree -> { mtime, files: path -> [pack, off, len] }. A guest
  * file under the checkout root whose size and mtime equal the manifest's is the tree's immutable file: the host marks
  * it { ck: [...] } in the view (0 bytes in this isolate) and the Loader isolate reads it from Workers Cache. */
-type Manifest = { tree: string; mtime: number; files: Record<string, [string, number, number]> };
+type Manifest = DepManifest;
 const manifests = new Map<string, Manifest>();
 type Ck = { fetch(req: string): Promise<Response> };
 async function manifestOf(ck: Ck, tree: string): Promise<Manifest> {
@@ -274,6 +275,48 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	let man: Manifest | null = null, ckRoot = "";
 	const ckm = /^([0-9a-f]{40}|[0-9a-f]{64})@(\/[^\0]*)$/.exec(env.KNODE_CHECKOUT ?? "");
 	if (ckm && ckb) { try { man = await manifestOf(ckb, ckm[1]); ckRoot = ckm[2].replace(/\/+$/, ""); stat.ck = { tree: ckm[1], root: ckRoot, files: Object.keys(man.files).length, marked: 0, packs: 0, packBytes: 0, packHits: 0, packMisses: 0, ms: 0 }; } catch (e) { stat.ck = { tree: ckm[1], root: ckm[2], files: 0, marked: 0, packs: 0, packBytes: 0, packHits: 0, packMisses: 0, ms: 0, error: String(e).slice(0, 200) }; } }
+	// KNODE_DEPS=<id>@<dir>,...: <dir>/node_modules is a host-materialized tree (overlay.ts), answered here, never
+	// from the guest's disk (which does not have it). A bad spec or a missing manifest fails the command.
+	const ovs: Overlay[] = [];
+	let ovError: string | null = null;
+	const dspec = parseDeps(env.KNODE_DEPS);
+	if (typeof dspec === "string") ovError = dspec;
+	else if (dspec.length && !ckb) ovError = "KNODE_DEPS without a CheckoutCache binding";
+	else for (const d of dspec) { try { ovs.push(new Overlay(d, await manifestOf(ckb!, d.id))); } catch (e) { ovError = `KNODE_DEPS ${d.id.slice(0, 12)}: ${String((e as Error)?.message ?? e).slice(0, 300)}`; break; } }
+	stat.deps = { trees: ovs.length, answered: 0, marked: 0, ranges: 0, rangeBytes: 0, error: ovError };
+	const OV_PAR = 32;
+	const ovOf = (p: string): Overlay | null => { let best: Overlay | null = null; for (const o of ovs) if (o.covers(p) && (!best || o.root.length > best.root.length)) best = o; return best; };
+	/** Answer the overlay's part of a batch: metadata from the manifest, reads as markers (ckOk) or range reads. */
+	async function ovBatch(todo: { op: string; path: string }[], ckOk: boolean): Promise<{ op: string; path: string }[]> {
+		const rest: { op: string; path: string }[] = [], ranges: { m: { op: string; path: string }; o: Overlay; e: [string, number, number] }[] = [];
+		for (const m of todo) {
+			const o = ovOf(m.path);
+			if (!o) { rest.push(m); continue; }
+			stat.deps!.answered++;
+			if (m.op === "stat" || m.op === "lstat") fsv[m.op][m.path] = o[m.op](m.path);
+			else if (m.op === "readdir") fsv.readdir[m.path] = o.readdir(m.path);
+			else if (m.op === "realpath") fsv.realpath[m.path] = o.realpath(m.path);
+			else if (m.op === "read" || m.op === "module") {
+				fsv.stat[m.path] ??= o.stat(m.path);
+				const e = o.file(m.path);
+				if (typeof e === "string") fsv.read[m.path] = e;
+				else if (ckOk && m.op === "read") { fsv.read[m.path] = { ck: e, t: o.id }; stat.deps!.marked++; }
+				else ranges.push({ m, o, e });
+			}
+			else rest.push(m);
+		}
+		// At most OV_PAR range reads at once (each is one CheckoutCache subrequest, usually a Workers Cache hit).
+		for (let i = 0; i < ranges.length; i += OV_PAR) await Promise.all(ranges.slice(i, i + OV_PAR).map(async ({ m, o, e }) => {
+			if (e[2] === 0) { fsv.read[m.path] = new Uint8Array(0); if (m.op === "module") mods.set(m.path, ""); return; }
+			const r = await ckb!.fetch(`https://ck/checkout/${o.id}/${e[0]}/${e[1]}/${e[2]}`);
+			if (!r.ok) { fsv.read[m.path] = "EIO"; await r.body?.cancel(); return; }
+			const d = new Uint8Array(await r.arrayBuffer());
+			if (d.length !== e[2]) { fsv.read[m.path] = "EIO"; return; }
+			fsv.read[m.path] = d; stat.deps!.ranges++; stat.deps!.rangeBytes += d.length;
+			if (m.op === "module") mods.set(m.path, dec.decode(d));
+		}));
+		return rest;
+	}
 	/** The manifest entry for a path whose guest stat says it is the checkout's file, else null. */
 	const ckOf = (p: string, sv: unknown) => {
 		if (!man || !p.startsWith(ckRoot + "/") || !Array.isArray(sv)) return null;
@@ -292,6 +335,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 		fetchedLog.push(...todo);
 		if (!todo.length) return;
 		const t = Date.now();
+		if (ovs.length) { const rest = await ovBatch(todo, ckOk); todo.length = 0; todo.push(...rest); if (!todo.length) { stat.fetchMs += Date.now() - t; return; } }
 		// Reads: stat first (pipelined), then serve unchanged files from the content cache.
 		const needStat = todo.filter((m) => (m.op === "read" || m.op === "module") && fsv.stat[m.path] === undefined);
 		if (needStat.length) { const rs0 = await ch.reqMany(needStat.map((m) => [2, z(m.path)])); needStat.forEach((m, n) => { fsv.stat[m.path] = rs0[n].st < 0 ? errName(rs0[n].st) : dec.decode(rs0[n].data).split(" ").map(Number); }); stat.fetches += needStat.length; }
@@ -437,6 +481,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 	const norm = (p: string) => { const out: string[] = []; for (const x of p.split("/")) { if (!x || x === ".") continue; if (x === "..") out.pop(); else out.push(x); } return "/" + out.join("/"); };
 	async function fetch1(op: string, p: string) { await batch([{ op, path: p }]); }
 	let entryPath: string;
+	if (ovError !== null) { await ch.legacy([[8, 2], `knode: ${ovError}\n`]); await ch.legacy([[9, 1]]); stat.code = 1; done(stat); return; }
 	if (evalSrc !== undefined) { entryPath = resolve("[eval]"); mods.set(entryPath, evalSrc); }
 	else if (script) {
 		entryPath = resolve(script);
@@ -483,8 +528,8 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 				// workerd's {cjs} module type runs hot loops ~25x slower than an ESM module (measured, wd/ A/B), so a
 				// strict-mode source goes in {js}; a sloppy one keeps {cjs} for its semantics.
 				const strict = /^(\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(['"])use strict\2/.test(src);
-				if (strict) modules[`u${n}.js`] = { js: `export default function (exports, require, module, __filename, __dirname, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global) {${body}\n};` };
-				else modules[`u${n}.cjs`] = { cjs: `module.exports = function (exports, require, module, __filename, __dirname, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global) {${body}\n};` };
+				if (strict) modules[`u${n}.js`] = { js: `export default function (exports, require, module, __filename, __dirname, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, __knode_cimp) {${body}\n};` };
+				else modules[`u${n}.cjs`] = { cjs: `module.exports = function (exports, require, module, __filename, __dirname, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, __knode_cimp) {${body}\n};` };
 				main += `import m${n} from "./u${n}.${strict ? "js" : "cjs"}";\n`;
 			});
 			const en = [...esm.code.keys()];

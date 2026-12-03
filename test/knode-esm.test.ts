@@ -5,7 +5,7 @@ import { cjsDynImport, makeEsm } from "../src/knode/esm.ts";
 
 test("cjsDynImport: a CommonJS dynamic import() goes through knode (eslint's config loader)", () => {
 	const src = 'const x = require("x");\nasync function f(u) { await jiti.import(u); /* import(c) */ return import(u.href + "?mtime=1"); }';
-	assert.equal(cjsDynImport(src), 'const x = require("x");\nasync function f(u) { await jiti.import(u); /* import(c) */ return __knode.cjsImport(__filename)(u.href + "?mtime=1"); }');
+	assert.equal(cjsDynImport(src), 'const x = require("x");\nasync function f(u) { await jiti.import(u); /* import(c) */ return __knode_cimp(u.href + "?mtime=1"); }');
 	assert.equal(cjsDynImport("module.exports = 1;"), "module.exports = 1;");
 });
 

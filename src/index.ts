@@ -2907,7 +2907,8 @@ export class JobMemo extends WorkerEntrypoint<Env> {
 
 /** Largest CheckoutCache object (one pack or the manifest): 8 MiB, so the Loader isolate holds a few at a time. */
 const CHECKOUT_MAX = 8 << 20;
-const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40}|[0-9a-f]{64})\/(manifest|p[0-9]{1,5})$/;
+/** /checkout/<tree>/<manifest|pN>, or /checkout/<tree>/pN/<offset>/<length>: one file of a pack (a host-side read). */
+const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40}|[0-9a-f]{64})\/(manifest|p[0-9]{1,5})(?:\/([0-9]{1,9})\/([0-9]{1,8}))?$/;
 /** Read-only checkout view (GET /checkout/<tree>/<key>): immutable packs of a git tree's files, stored in R2 (GOLDEN,
  * checkout/<tree>/<key>) and served through Workers Caching, which is enabled on this entrypoint only. A hit never runs
  * this code; a miss reads R2 and answers immutable for 30 days. knode's Loader isolate fetches packs here itself
@@ -2915,10 +2916,10 @@ const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40}|[0-9a-f]{64})\/(manifest|p[0-9]
 export class CheckoutCache extends WorkerEntrypoint<Env> {
 	async fetch(req: Request): Promise<Response> {
 		const m = CHECKOUT_KEY.exec(new URL(req.url).pathname);
-		if (!m || req.method !== "GET") return new Response("GET /checkout/<tree>/<manifest|pN>\n", { status: 404, headers: { "cache-control": "no-store" } });
-		const o = await this.env.GOLDEN?.get(`checkout/${m[1]}/${m[2]}`);
+		if (!m || req.method !== "GET" || (m[3] !== undefined && (m[2] === "manifest" || Number(m[4]) > CHECKOUT_MAX))) return new Response("GET /checkout/<tree>/<manifest|pN>[/<offset>/<length <= 8 MiB>]\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const o = await this.env.GOLDEN?.get(`checkout/${m[1]}/${m[2]}`, m[3] === undefined ? {} : { range: { offset: Number(m[3]), length: Number(m[4]) } });
 		if (!o) return new Response("no such checkout object\n", { status: 404, headers: { "cache-control": "no-store" } });
-		return new Response(o.body, { headers: { "content-type": m[2] === "manifest" ? "application/json" : "application/octet-stream", "content-length": String(o.size), "cache-control": "public, max-age=2592000, immutable", "x-ck-filled": String(Date.now()) } });
+		return new Response(o.body, { headers: { "content-type": m[2] === "manifest" ? "application/json" : "application/octet-stream", "content-length": String(m[3] === undefined ? o.size : Math.max(0, Math.min(Number(m[4]), o.size - Number(m[3])))), "cache-control": "public, max-age=2592000, immutable", "x-ck-filled": String(Date.now()) } });
 	}
 }
 
@@ -3199,6 +3200,7 @@ const main = {
 			if (!ck) return new Response("/checkout/<tree 40|64 hex>/<manifest|pN>\n", { status: 404 });
 			// PUT stores a pack in R2 once (immutable: an existing key is never overwritten); GET goes through Workers Caching.
 			if (req.method === "PUT") {
+				if (ck[3] !== undefined) return new Response("PUT a whole pack, not a range\n", { status: 400 });
 				if (!env.GOLDEN) return new Response("no GOLDEN bucket\n", { status: 500 });
 				const b = new Uint8Array(await req.arrayBuffer());
 				if (!b.length || b.length > CHECKOUT_MAX) return new Response(`body: 1..${CHECKOUT_MAX} B\n`, { status: 413 });

@@ -514,7 +514,7 @@ function execute(mods, inp, esmMods = {}) {
 	function run(f, module, file) {
 		const req = makeRequire(path.dirname(file));
 		req.main = mainModule ?? module;
-		return f.call(module.exports, module.exports, req, module, file, path.dirname(file), proc, con, Buffer, timers.setTimeout, timers.clearTimeout, timers.setInterval, timers.clearInterval, timers.setImmediate, timers.clearImmediate, globalThis);
+		return f.call(module.exports, module.exports, req, module, file, path.dirname(file), proc, con, Buffer, timers.setTimeout, timers.clearTimeout, timers.setInterval, timers.clearInterval, timers.setImmediate, timers.clearImmediate, globalThis, (spec) => esmImport(spec, file));
 	}
 	let mainModule;
 	builtins["timers/promises"] = { setTimeout: (ms, v) => new Promise((r) => timers.setTimeout(() => r(v), ms)), setImmediate: (v) => new Promise((r) => timers.setTimeout(() => r(v), 0)) };
@@ -558,7 +558,7 @@ function execute(mods, inp, esmMods = {}) {
 		return nsOf(await esmRequire(s0, ref));
 	};
 	const metaResolve = (sp, ref) => { const n = inp.dyn?.[ref + "\0" + sp]; if (n && !n.startsWith("node:") && !n.startsWith("__")) return "file:///" + n; if (n?.startsWith("node:")) return n; return "file://" + path.resolve(path.dirname(ref), sp); };
-	const knode = { builtin: (b) => builtins[b], requireAbs: (p) => load(p), esmImport, cjsImport: (ref) => (spec) => esmImport(spec, ref), metaResolve, isMain: (p) => p === inp.entry.path };
+	const knode = { builtin: (b) => builtins[b], requireAbs: (p) => load(p), esmImport, metaResolve, isMain: (p) => p === inp.entry.path };
 	return { proc, con, out, effects, misses, timers, knode, evalEsm, counts, flush, epoch: () => epoch, cut: () => cut, netUsed: () => netUsed, setFatal: (e) => { fatal ??= e; }, fatal: () => fatal, pending: () => pending, wait: () => (pending === 0 ? Promise.resolve() : new Promise((r) => (wake = r))), runMain() {
 		const file = inp.entry.path;
 		mainModule = { id: ".", filename: file, path: path.dirname(file), exports: {}, loaded: false, children: [], paths: [] };
@@ -587,25 +587,27 @@ let ckBytes = 0;
 const CK_KEEP = 48 << 20;
 async function ckFill(env, inp) {
 	const tabs = [inp.fs?.read, ...(inp.layers ?? []).map((l) => l?.read)].filter(Boolean);
+	// A marker names its tree (v.t: a dependency overlay, overlay.ts) or is the checkout's (inp.ck.tree).
+	const treeOf = (v) => v.t ?? inp.ck?.tree;
 	const want = new Set();
-	for (const t of tabs) for (const v of Object.values(t)) if (v && typeof v === "object" && Array.isArray(v.ck)) want.add(v.ck[0]);
+	for (const t of tabs) for (const v of Object.values(t)) if (v && typeof v === "object" && Array.isArray(v.ck)) { const tr = treeOf(v); if (!tr) throw new Error("knode: a CheckoutCache read without a tree"); want.add(tr + "/" + v.ck[0]); }
 	const st = { packs: 0, bytes: 0, hits: 0, misses: 0, ms: 0, files: 0 };
 	if (!want.size) return st;
-	if (!env?.CK || !inp.ck?.tree) throw new Error("knode: a CheckoutCache read without a CK binding or tree");
+	if (!env?.CK) throw new Error("knode: a CheckoutCache read without a CK binding");
 	const t0 = performance.now();
-	await Promise.all([...want].filter((k) => !ckPacks.has(inp.ck.tree + "/" + k)).map(async (k) => {
-		const r = await env.CK.fetch(`https://ck/checkout/${inp.ck.tree}/${k}`);
+	await Promise.all([...want].filter((k) => !ckPacks.has(k)).map(async (k) => {
+		const r = await env.CK.fetch(`https://ck/checkout/${k}`);
 		if (!r.ok) throw new Error(`knode: CheckoutCache ${k}: HTTP ${r.status}`);
 		const b = new Uint8Array(await r.arrayBuffer());
 		if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.hits++; else st.misses++;
 		st.packs++; st.bytes += b.length;
 		// Evict only packs this run does not use (evicting a wanted one broke 10 compare slices, prod 2026-12-03).
-		for (const [k0, v0] of ckPacks) { if (ckBytes + b.length <= CK_KEEP) break; if (want.has(k0.slice(inp.ck.tree.length + 1)) && k0.startsWith(inp.ck.tree + "/")) continue; ckPacks.delete(k0); ckBytes -= v0.length; }
-		ckPacks.set(inp.ck.tree + "/" + k, b); ckBytes += b.length;
+		for (const [k0, v0] of ckPacks) { if (ckBytes + b.length <= CK_KEEP) break; if (want.has(k0)) continue; ckPacks.delete(k0); ckBytes -= v0.length; }
+		ckPacks.set(k, b); ckBytes += b.length;
 	}));
 	for (const t of tabs) for (const [p, v] of Object.entries(t)) {
 		if (!(v && typeof v === "object" && Array.isArray(v.ck))) continue;
-		const b = ckPacks.get(inp.ck.tree + "/" + v.ck[0]);
+		const b = ckPacks.get(treeOf(v) + "/" + v.ck[0]);
 		if (!b) throw new Error(`knode: CheckoutCache pack ${v.ck[0]} evicted`);
 		t[p] = b.subarray(v.ck[1], v.ck[1] + v.ck[2]); st.files++;
 	}
