@@ -1,0 +1,57 @@
+== fix-bis-jq20-3 http 33.29s mem=64 iso=f1d5a91c isolateRun=61 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=4189 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [3] ms=5 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [5] ms=6470 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [6] ms=655 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [7] ms=268 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [8] ms=4746 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [9] ms=2164 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [10] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [11] ms=5519 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [12] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [13] ms=1039 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [14] ms=4956 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [15] ms=424 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [16] ms=2037 code=0 runs=[] out=ok
+== fix-bis-jq20-4 http 33.39s mem=64 iso=f1d5a91c isolateRun=62 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=4597 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [4] ms=723 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [5] ms=4893 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [6] ms=998 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [7] ms=447 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [8] ms=5373 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [9] ms=4 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [10] ms=784 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [11] ms=6032 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [12] ms=2 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [13] ms=2 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [14] ms=6199 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [15] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [16] ms=2049 code=0 runs=[] out=ok
+== fix-bis-jq20-5 http 33.89s mem=64 iso=f1d5a91c isolateRun=63 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=4547 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [4] ms=2044 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [5] ms=5038 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [7] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [8] ms=5834 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [9] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [10] ms=2006 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [11] ms=5115 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [12] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [13] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [14] ms=6239 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864), ('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d | 4164132 | d8f2c60c49f2e061
+  [15] ms=829 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [16] ms=2031 code=0 runs=[] out=ok
+== fix-probe-after http 0.76s mem=64 iso=f1d5a91c isolateRun=64 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+CHAIN-DONE

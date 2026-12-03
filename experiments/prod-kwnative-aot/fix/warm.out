@@ -1,0 +1,292 @@
+== w-njq-r1-1 http 2.56s mem=64 iso=f1d5a91c isolateRun=1 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+== w-njq-r6-1 http 2.38s mem=64 iso=f1d5a91c isolateRun=2 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [8] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+== w-ntx-r1-1 http 2.28s mem=64 iso=f1d5a91c isolateRun=3 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=1085 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d
+== w-ntx-r6-1 http 3.06s mem=64 iso=f1d5a91c isolateRun=4 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [5] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [7] ms=1343 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [8] ms=2 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d
+== w-ntc-r1-1 http 2.39s mem=64 iso=f1d5a91c isolateRun=5 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=4164132
+== w-ntc-r6-1 http 3.49s mem=64 iso=f1d5a91c isolateRun=6 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [6] ms=27 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [8] ms=1398 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=4164132
+== w-sys-r1-1 http 4.84s mem=64 iso=f1d5a91c isolateRun=7 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [2] ms=2056 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [3] ms=0 code=0 runs=[] out=
+== w-sys-r4-1 http 12.88s mem=64 iso=f1d5a91c isolateRun=8 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [2] ms=1932 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [3] ms=3485 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [4] ms=2509 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [5] ms=3293 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [6] ms=0 code=0 runs=[] out=
+== w-ijq-r1-1 http 3.75s mem=64 iso=f1d5a91c isolateRun=9 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+  [2] ms=775 code=0 runs=[] out=
+  [3] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+== w-ijq-r4-1 http 11.96s mem=64 iso=f1d5a91c isolateRun=10 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+  [2] ms=236 code=0 runs=[] out=
+  [3] ms=3213 code=0 runs=[] out=
+  [4] ms=2802 code=0 runs=[] out=
+  [5] ms=3415 code=0 runs=[] out=
+  [6] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+== w-itx-r1-1 http 4.40s mem=64 iso=f1d5a91c isolateRun=11 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=1 code=0 runs=[] out=
+  [3] ms=1878 code=0 runs=[] out=2e9660a34938b68d
+== w-itx-r4-1 http 7.75s mem=64 iso=f1d5a91c isolateRun=12 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=1 code=0 runs=[] out=
+  [3] ms=2381 code=0 runs=[] out=
+  [4] ms=2 code=0 runs=[] out=
+  [5] ms=149 code=0 runs=[] out=
+  [6] ms=2152 code=0 runs=[] out=2e9660a34938b68d
+== w-itc-r1-1 http 11.13s mem=64 iso=f1d5a91c isolateRun=13 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[] out=
+  [2] ms=2511 code=0 runs=[] out=
+  [3] ms=6543 code=0 runs=[] out=4164132
+== w-itc-r4-1 http 24.56s mem=64 iso=f1d5a91c isolateRun=14 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=2573 code=0 runs=[] out=
+  [3] ms=3796 code=0 runs=[] out=
+  [4] ms=5491 code=0 runs=[] out=
+  [5] ms=3447 code=0 runs=[] out=
+  [6] ms=5206 code=0 runs=[] out=4164132
+== w-njq-r1-2 http 2.26s mem=64 iso=f1d5a91c isolateRun=15 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+== w-njq-r6-2 http 2.41s mem=64 iso=f1d5a91c isolateRun=16 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [8] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+== w-ntx-r1-2 http 2.96s mem=64 iso=f1d5a91c isolateRun=17 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=3 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d
+== w-ntx-r6-2 http 2.92s mem=64 iso=f1d5a91c isolateRun=18 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [4] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [6] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [8] ms=1501 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d
+== w-ntc-r1-2 http 2.37s mem=64 iso=f1d5a91c isolateRun=19 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=4164132
+== w-ntc-r6-2 http 3.52s mem=64 iso=f1d5a91c isolateRun=20 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [6] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [8] ms=826 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=4164132
+== w-sys-r1-2 http 3.14s mem=64 iso=f1d5a91c isolateRun=21 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [2] ms=2518 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [3] ms=0 code=0 runs=[] out=
+== w-sys-r4-2 http 12.25s mem=64 iso=f1d5a91c isolateRun=22 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [2] ms=2513 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [3] ms=444 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [4] ms=5585 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [5] ms=2399 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [6] ms=0 code=0 runs=[] out=
+== w-ijq-r1-2 http 3.57s mem=64 iso=f1d5a91c isolateRun=23 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+  [2] ms=1321 code=0 runs=[] out=
+  [3] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+== w-ijq-r4-2 http 18.08s mem=64 iso=f1d5a91c isolateRun=24 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+  [2] ms=1384 code=0 runs=[] out=
+  [3] ms=5912 code=0 runs=[] out=
+  [4] ms=2881 code=0 runs=[] out=
+  [5] ms=4236 code=0 runs=[] out=
+  [6] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+== w-itx-r1-2 http 4.51s mem=64 iso=f1d5a91c isolateRun=25 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[] out=
+  [2] ms=1 code=0 runs=[] out=
+  [3] ms=1783 code=0 runs=[] out=2e9660a34938b68d
+== w-itx-r4-2 http 6.39s mem=64 iso=f1d5a91c isolateRun=26 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=1 code=0 runs=[] out=
+  [3] ms=40 code=0 runs=[] out=
+  [4] ms=975 code=0 runs=[] out=
+  [5] ms=764 code=0 runs=[] out=
+  [6] ms=1729 code=0 runs=[] out=2e9660a34938b68d
+== w-itc-r1-2 http 11.60s mem=64 iso=f1d5a91c isolateRun=27 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=2917 code=0 runs=[] out=
+  [3] ms=5680 code=0 runs=[] out=4164132
+== w-itc-r4-2 http 24.64s mem=64 iso=f1d5a91c isolateRun=28 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=2923 code=0 runs=[] out=
+  [3] ms=4451 code=0 runs=[] out=
+  [4] ms=4141 code=0 runs=[] out=
+  [5] ms=5081 code=0 runs=[] out=
+  [6] ms=5359 code=0 runs=[] out=4164132
+== w-njq-r1-3 http 2.02s mem=64 iso=f1d5a91c isolateRun=29 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+== w-njq-r6-3 http 2.92s mem=64 iso=f1d5a91c isolateRun=30 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [7] ms=1 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=
+  [8] ms=0 code=0 runs=[('/data/wasm/lbin/jq', 'exit', 0, 20578304)] out=fee920453aa95c3e
+== w-ntx-r1-3 http 2.52s mem=64 iso=f1d5a91c isolateRun=31 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=2 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d
+== w-ntx-r6-3 http 2.58s mem=64 iso=f1d5a91c isolateRun=32 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [5] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [7] ms=1664 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [8] ms=2 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=2e9660a34938b68d
+== w-ntc-r1-3 http 2.28s mem=64 iso=f1d5a91c isolateRun=33 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=4164132
+== w-ntc-r6-3 http 3.64s mem=64 iso=f1d5a91c isolateRun=34 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [4] ms=1 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=
+  [8] ms=1037 code=0 runs=[('/data/wasm/lbin/tar', 'exit', 0, 9764864)] out=4164132
+== w-sys-r1-3 http 4.76s mem=64 iso=f1d5a91c isolateRun=35 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [2] ms=2320 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [3] ms=0 code=0 runs=[] out=
+== w-sys-r4-3 http 14.32s mem=64 iso=f1d5a91c isolateRun=36 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [2] ms=1479 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [3] ms=3932 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [4] ms=3278 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [5] ms=3490 code=0 runs=[('/data/wasm/test/syscost', 'exit', 0, 8454144)] out=
+  [6] ms=0 code=0 runs=[] out=
+== w-ijq-r1-3 http 3.57s mem=64 iso=f1d5a91c isolateRun=37 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+  [2] ms=75 code=0 runs=[] out=
+  [3] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+== w-ijq-r4-3 http 12.13s mem=64 iso=f1d5a91c isolateRun=38 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+  [2] ms=3 code=0 runs=[] out=
+  [3] ms=3698 code=0 runs=[] out=
+  [4] ms=2217 code=0 runs=[] out=
+  [5] ms=3853 code=0 runs=[] out=
+  [6] ms=0 code=127 runs=[] out=/bin/sh: /usr/bin/cd: not found
+== w-itx-r1-3 http 6.10s mem=64 iso=f1d5a91c isolateRun=39 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=1 code=0 runs=[] out=
+  [3] ms=2747 code=0 runs=[] out=2e9660a34938b68d
+== w-itx-r4-3 http 6.74s mem=64 iso=f1d5a91c isolateRun=40 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=1 code=0 runs=[] out=
+  [3] ms=2048 code=0 runs=[] out=
+  [4] ms=1 code=0 runs=[] out=
+  [5] ms=1 code=0 runs=[] out=
+  [6] ms=2475 code=0 runs=[] out=2e9660a34938b68d
+== w-itc-r1-3 http 11.20s mem=64 iso=f1d5a91c isolateRun=41 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[] out=
+  [2] ms=2488 code=0 runs=[] out=
+  [3] ms=5287 code=0 runs=[] out=4164132
+== w-itc-r4-3 http 24.98s mem=64 iso=f1d5a91c isolateRun=42 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=2 code=0 runs=[] out=
+  [2] ms=3247 code=0 runs=[] out=
+  [3] ms=5125 code=0 runs=[] out=
+  [4] ms=3409 code=0 runs=[] out=
+  [5] ms=5114 code=0 runs=[] out=
+  [6] ms=5016 code=0 runs=[] out=4164132
+WARM-DONE
