@@ -7,7 +7,9 @@
     "@cloudflare/workers-types": "^5.20261129.1",
     "@types/node": "^24.19.4",
     "cf": "^1.0.0-rc.6",
+    "es-module-lexer": "^1.7.0",
     "oxlint": "^1.96.0",
+    "sucrase": "^3.35.0",
     "typescript": "^5.9.3",
     "wrangler": "^4.169.0"
   },
@@ -21,5 +23,8 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "test": "node --test test/*.test.ts",
     "test:guest": "python3 -m unittest guest/fastapi/test_app.py"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
   }
 }

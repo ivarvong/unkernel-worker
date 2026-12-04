@@ -23,7 +23,7 @@ write, and [SECURITY.md](SECURITY.md) to report a problem.
   running WordPress).
 - **CI:** `/ci/` runs a repository's jobs over up to 64 VM shards. It uses golden disks with the dependencies
   installed, pipeline configs (`.unkernel-ci.json`), a run registry, logs and artifacts in R2, and a UI
-  (src/platform/README.md).
+  (docs/platform.md).
 - **kprof:** a kernel-level profiler that the guest can't see. It produces sampled user stacks, system calls,
   faults and swap traffic, served as a flame graph at `/vm/<id>/prof.svg`.
 

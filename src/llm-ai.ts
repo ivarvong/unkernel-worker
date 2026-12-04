@@ -5,7 +5,7 @@
 // picks only from a small whitelist of request fields; the Worker caps the output tokens and the reasoning effort,
 // and charges the usage the binding reports to a per-VM token ledger (the VM Durable Object's storage).
 //
-// What the binding returns for @cf/thinkingmachines/inkling-2-small (recorded 2026-12-01; test fixtures in
+// What the binding returns for @cf/thinkingmachines/inkling-2-small (recorded 2026-12-01; recorded replies in
 // llm-fake.ts): with stream: true, a ReadableStream of SSE `data:` lines that are already OpenAI
 // chat.completion.chunk objects, plus extras: a per-chunk *incremental* `usage` (with `neurons`), a random `p`
 // padding field, reasoning in both `reasoning` and `reasoning_content`, a trailing chunk with `choices: []`, then

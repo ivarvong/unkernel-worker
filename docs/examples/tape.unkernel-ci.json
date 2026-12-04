@@ -1,0 +1,67 @@
+{
+	"version": 1,
+	"shards": 16,
+	"cache": {
+		"key": [
+			"package-lock.json",
+			"service/package-lock.json",
+			"mcp/package-lock.json"
+		],
+		"apk": [
+			"git",
+			"nodejs-current",
+			"npm"
+		],
+		"install": [
+			"npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1",
+			"cd service && npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1",
+			"cd mcp && npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1"
+		],
+		"warm": [
+			"node proof/all.ts --only test/definition.ts --no-lock --jobs 1"
+		]
+	},
+	"setup": [
+		"mkdir -p /data/w/tmp"
+	],
+	"defaults": {
+		"memoryMiB": 96,
+		"swap": "512M",
+		"timeoutSec": 600,
+		"weight": 30,
+		"env": {
+			"TMPDIR": "/data/w/tmp"
+		}
+	},
+	"autoJobModeAbove": 200,
+	"jobs": [
+		{
+			"name": "format",
+			"run": "node proof/all.ts --only 'format:' --no-lock --jobs 1 --keep-going"
+		},
+		{
+			"name": "types",
+			"run": "node proof/all.ts --only 'types:' --no-lock --jobs 1 --keep-going",
+			"weight": 300
+		},
+		{
+			"name": "lint",
+			"run": "node proof/all.ts --only 'lint:' --no-lock --jobs 1",
+			"weight": 100
+		},
+		{
+			"generate": "files",
+			"glob": "test/*.ts",
+			"exclude": [
+				"test/harness.ts",
+				"test/fail-exit.ts"
+			],
+			"run": "node proof/all.ts --only {file} --no-lock --jobs 1",
+			"name": "{file}"
+		}
+	],
+	"actions": {
+		"workflow": "check.yml",
+		"job": "all"
+	}
+}

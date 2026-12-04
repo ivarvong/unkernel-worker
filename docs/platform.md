@@ -7,7 +7,7 @@ one more Durable Object, `Platform` (registry.ts), in the same Worker (`unkernel
 
 | file | what |
 | --- | --- |
-| config.ts | the config format, the example configs (mpl, tape, ply), the job generators, the golden key and build steps, the per-job guest command |
+| config.ts | the config format, BUILTIN_CONFIGS lookup, the job generators, the golden key and build steps, the per-job guest command |
 | github.ts | read-only GitHub: heads (git smart HTTP), files (raw), tree, Actions runs |
 | registry.ts | the `Platform` object: repos, runs, attempts, goldens, logs, secrets, quotas, the cron |
 | routes.ts | HTTP routes and the cron entry, in front of ci.ts's routes |
@@ -16,8 +16,9 @@ one more Durable Object, `Platform` (registry.ts), in the same Worker (`unkernel
 
 ## Pipeline config: `.unkernel-ci.json`
 
-A repo can carry its own file at its root; it is read at the run's sha. Without one, the example config that the
-BUILTIN_CONFIGS var maps the repo to is used (config.ts `EXAMPLES`: mpl, tape, ply; e.g. `{"you/mpl": "mpl"}`). A run can also be
+A repo can carry its own file at its root; it is read at the run's sha. Without one, the config the BUILTIN_CONFIGS var
+maps the repo to is used (JSON `{"owner/name": <config>}`; worked examples for three real repos are in
+[docs/examples/](examples/): `mpl`, `tape`, `ply`). A run can also be
 given a config inline (`POST /ci/run {config}`) to try one without committing it.
 
 ```jsonc

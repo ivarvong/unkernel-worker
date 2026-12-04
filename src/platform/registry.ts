@@ -25,7 +25,7 @@ export interface PlatformEnv {
 	MAX_CONCURRENT_RUNS?: string; MAX_SHARDS?: string;
 	/** JSON [{repo: "owner/name", branch?, autorun?}]; default none. */
 	WATCH?: string;
-	/** JSON {"owner/name": "<config.ts EXAMPLES key>"}: an example config for a repo without .unkernel-ci.json. */
+	/** JSON {"owner/name": <pipeline config>}: the config of a repo without .unkernel-ci.json (examples: docs/examples/). */
 	BUILTIN_CONFIGS?: string;
 	/** GC deletes only with this set to "1" (and an explicit request); otherwise every GC is a dry run. */
 	GC_EXECUTE?: string;
