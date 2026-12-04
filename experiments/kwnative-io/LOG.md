@@ -1,0 +1,11 @@
+- 07:21 start; wave-10 diagS raw: flushMsTotal +4711ms/10 runs, forcedFlushes +103, syncMs +1043 -> guest blocked on CowDisk flush
+- 07:23 A/B n=1: base /data D (R6-R1)/5=0.454s; /tmp D ~0s (R6<R1). cost is below virtio-blk
+- wobs cpu/wall (ms) R1->R6: base 3629/4336->5054/6950; tmp 3534/3950->3556/3811; dirty32 3368/3659->3920/5302; save8 3150/3437->4183/5460; nocompact 3167/3642->3791/4374 (n=1 each)
+- cpu/run (wobs) base [285,159,339] nocompact [125,~0,204] tmp ~4 ms. suspect compactLog substr per block reads whole 1MiB seg
+- 07:28 per-run cost is CPU (base3 dEl 345/run, dCPU 339/run); syncs ~2s outlier per request both R1,R6. need local profile split kernel vs SqlStore
+- 07:29 hostpath.ts (sim, node:sqlite): CowDisk+SqlStore 12.8MB/128K writes = 45-65ms cpu/run (sql 5ms). remainder likely guest kernel block path
+- 07:30 guest /sys/block/wdb: zstd -d = 24 writes, 21112 sectors (avg 440KiB); sync +13 writes/2MB, discard 63MB. request size not the issue. next: DO sqlite insert CPU probe
+- 07:32 deploy1 4f8065aa (writeBench probe route), check rc=0
+- 07:34 wbench1 DO sqlite 64MiB/1MiB rows+sync: cpu 110/107/99 ms, wall 519/427/362 (mb=0: cpu 1). => sqlite ~21ms cpu per 12.8MB
+- 07:34 /data ext4 rw,noatime,discard,commit=1; dirty_expire/writeback 100cs; MemTotal 37236kB
+- 07:37 remount A/B cpu/run base [167,295,150] nodisc [293,80,220] c30 [271,147,257]: no effect. RESULT.md written (not fixed; narrowed). commit+push probe route
