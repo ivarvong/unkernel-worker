@@ -1,0 +1,36 @@
+288c288
+<         if MODEL == 'A' and os.environ.get('INLEA'): return '(i32.wrap_i64 %s)' % a  # flat model: inline (V8 did not inline $ea into the 50%-of-time eval loop)
+---
+>         if MODEL == 'A' and os.environ.get('INLEA'): return ('(i32.and (i32.wrap_i64 %s) (i32.const ' + os.environ['MASK'] + '))') % a if os.environ.get('MASK') else '(i32.wrap_i64 %s)' % a  # flat model: inline (V8 did not inline $ea into the 50%-of-time eval loop)
+745a746,747
+> HOT = set(int(x, 16) for x in json.load(open(os.environ['HOTSET']))) if os.environ.get('HOTSET') else None
+> ncold = 0
+748c750,757
+<     fbodies.append(tr_func(a, n, sz))
+---
+>     if HOT is not None and (a - TBASE) not in HOT and not ((SEMOK and n in SEMF) or a in SJ or a in LJ):  # cold (never executed in the profile): stub that reports its pc
+>         ncold += 1; fbodies.append('(func $f%x (call $untr (i64.add (global.get $base) (i64.const %d))) (unreachable))\n' % (a, a)); continue
+>     b = tr_func(a, n, sz)
+>     if os.environ.get('HOTREC'):
+>         st = ' (i32.store8 (i32.add (global.get $hotb) (i32.const %d)) (i32.const 1))\n' % ((a - TBASE) >> 2)
+>         b = b.replace('(local $fu i32)\n', '(local $fu i32)\n' + st, 1) if '(local $fu i32)\n' in b else b
+>     fbodies.append(b)
+> stats['cold_stubbed'] = ncold
+758c767
+<     '(import "m" "base" (global $base i64))(import "m" "pmap" (global $pmap i32))(import "m" "imap" (global $imap i32))(import "env" "xcall" (func $xcall (param i64)))(import "env" "tbl" (table $T 1 funcref))(import "m" "toff" (global $toff i32))(import "m" "gmap" (global $gmap i32))'
+---
+>     ('(import "m" "hotb" (global $hotb i32))' if os.environ.get('HOTREC') else '') + '(import "m" "base" (global $base i64))(import "m" "pmap" (global $pmap i32))(import "m" "imap" (global $imap i32))(import "env" "xcall" (func $xcall (param i64)))(import "env" "tbl" (table $T 1 funcref))(import "m" "toff" (global $toff i32))(import "m" "gmap" (global $gmap i32))'
+793c802
+<     EA = '(func $ea (param $a i64) (result i32) (i32.wrap_i64 (local.get $a)))'
+---
+>     EA = '(func $ea (param $a i64) (result i32) (i32.and (i32.wrap_i64 (local.get $a)) (i32.const %s)))' % os.environ.get('MASK', '-1')
+813c822
+<  (import "env" "mem" (memory 8192))
+---
+>  (import "env" "mem" (memory @MEMPAGES@))
+828c837
+<      (if (i64.ge_u (local.get $pc) (i64.const 0x40000000)) (then (return_call $xcall (local.get $pc))))
+---
+>      (if (i64.ge_u (local.get $pc) (i64.const @PCLIM@)) (then (return_call $xcall (local.get $pc))))
+841a851
+> mod = mod.replace('@MEMPAGES@', os.environ.get('MEMPAGES', '8192')).replace('@PCLIM@', str(int(os.environ.get('MASK', '0x3fffffff'), 16) + 1))

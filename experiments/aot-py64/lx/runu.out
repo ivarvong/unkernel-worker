@@ -1,0 +1,25 @@
+git version 2.54.1
+aarch64
+8
+dd54d98cc3cce2f39ef749d9333de24e932ac9e1
+in-pack: 43388
+LX status n=1 s=0.0328 out=3457d98207dda342
+LX status n=2 s=0.0318 out=3457d98207dda342
+LX status n=3 s=0.0319 out=3457d98207dda342
+LX log n=1 s=0.0031 out=3591a7b7a4832b83
+LX log n=2 s=0.0032 out=3591a7b7a4832b83
+LX log n=3 s=0.0033 out=3591a7b7a4832b83
+LX diff n=1 s=0.0623 out=a733b80bacf2de2d
+LX diff n=2 s=0.0529 out=a733b80bacf2de2d
+LX diff n=3 s=0.0541 out=a733b80bacf2de2d
+LX fsck n=1 s=1.5276 out=e3b0c44298fc1c14
+LX fsck n=2 s=1.5210 out=e3b0c44298fc1c14
+LX fsck n=3 s=1.5244 out=e3b0c44298fc1c14
+RSS status 	Maximum resident set size (kbytes): 5432
+RSS log 	Maximum resident set size (kbytes): 4736
+RSS diff 	Maximum resident set size (kbytes): 10836
+RSS fsck 	Maximum resident set size (kbytes): 51440
+LX repack n=1 s=5.3620 out=in-pack: 43388 pack=pack-b6e07849efceb353234d28a388fa9fe579086975.pack 	Maximum resident set size (kbytes): 61364
+LX repack n=2 s=5.0646 out=in-pack: 43388 pack=pack-b6e07849efceb353234d28a388fa9fe579086975.pack 	Maximum resident set size (kbytes): 52132
+LX repack n=3 s=5.0474 out=in-pack: 43388 pack=pack-b6e07849efceb353234d28a388fa9fe579086975.pack 	Maximum resident set size (kbytes): 51876
+rc=0

@@ -1,0 +1,77 @@
+{
+ "syscalls": {
+  "25": 19,
+  "29": 10,
+  "34": 3,
+  "56": 21,
+  "57": 9,
+  "61": 17,
+  "62": 9,
+  "63": 7,
+  "64": 1,
+  "78": 1,
+  "79": 50,
+  "80": 11,
+  "94": 1,
+  "96": 1,
+  "113": 1,
+  "134": 63,
+  "135": 8,
+  "174": 1,
+  "175": 1,
+  "176": 1,
+  "177": 1,
+  "178": 1,
+  "214": 4,
+  "215": 260,
+  "222": 269,
+  "226": 3,
+  "278": 1,
+  "ENOSYS_34": 3
+ },
+ "modules": [
+  {
+   "rel": "/lib/ld-musl-aarch64.so.1",
+   "base": "0x3e000000",
+   "ms": 2.6
+  },
+  {
+   "rel": "/usr/bin/python3.12",
+   "base": "0x400000",
+   "ms": 0.3
+  },
+  {
+   "rel": "/usr/lib/libpython3.12.so.1.0",
+   "base": "0x81cd000",
+   "ms": 13
+  }
+ ],
+ "xcalls": 3,
+ "t0": 20.510875,
+ "seconds": 0.216,
+ "exit": 0,
+ "error": null,
+ "peakMmap": "0x9003000",
+ "brkUsed": 16384,
+ "arenaMiB": 1024,
+ "opened": [
+  "/usr/lib/libpython3.12.so.1.0",
+  "/usr/lib/python3.12",
+  "/usr/lib/python3.12/encodings/__init__.py",
+  "/usr/lib/python3.12/encodings",
+  "/usr/lib/python3.12/encodings/aliases.py",
+  "/usr/lib/python3.12/encodings/utf_8.py",
+  "/usr/lib/python3.12/site-packages",
+  "/usr/lib/python3.12/lib-dynload"
+ ],
+ "hot_ld-musl-aarch64.so.1": 193,
+ "hot_python3.12": 10,
+ "hot_libpython3.12.so.1.0": 2253,
+ "rssMB": 340.8,
+ "codeStats": {
+  "code_and_metadata_size": 119486,
+  "bytecode_and_metadata_size": 733936,
+  "external_script_source_size": 2272320,
+  "cpu_profiler_metadata_size": 0
+ }
+}

@@ -1,0 +1,44 @@
+14c14,18
+< const mem = new WebAssembly.Memory({ initial: 16384, maximum: 16384 }); // 1 GiB flat guest space (model A)
+---
+> const ARENA = +(process.env.ARENA || 1024); // MiB of flat guest space (model A); 32 = masked 0x01ffffff arena
+> const mem = new WebAssembly.Memory({ initial: ARENA * 16, maximum: ARENA * 16 });
+> const L = ARENA === 32 ? { MMAP_LO: 0x00900000, MMAP_END: 0x01e00000, LD_BASE: 0x01e00000, STACK_TOP: 0x02000000, BRKMAX: 4 << 20 }
+>   : { MMAP_LO: 0x08000000, MMAP_END: 0x3d000000, LD_BASE: 0x3e000000, STACK_TOP: 0x3ff00000, BRKMAX: 64 << 20 };
+> const HOT = []; const OPENED = new Set(); let peakMmap = 0;
+23c27
+< let mmapNext = 0x08000000; const STACK_TOP = 0x3ff00000;
+---
+> let mmapNext = L.MMAP_LO; const STACK_TOP = L.STACK_TOP;
+25c29
+< const MMAP_END = 0x3d000000, LD_BASE = 0x3e000000; const free_ = []; // sorted [{a, n}]
+---
+> const MMAP_END = L.MMAP_END, LD_BASE = L.LD_BASE; const free_ = []; // sorted [{a, n}]
+30c34
+<   const a = mmapNext; mmapNext += n; if (mmapNext > MMAP_END) throw new Error('out of guest memory'); return a;
+---
+>   const a = mmapNext; mmapNext += n; if (mmapNext > MMAP_END) throw new Error('out of guest memory'); peakMmap = Math.max(peakMmap, mmapNext); return a;
+33c37
+<   const n = pg(len); if (a < 0x08000000 || a + n > mmapNext) return;
+---
+>   const n = pg(len); if (a < L.MMAP_LO || a + n > mmapNext) return;
+64c68,69
+<   if (nfx) { if (!GMAP) GMAP = alloc(1 << 20); m.toff = new WebAssembly.Global({ value: 'i32' }, tbl.length); m.gmap = new WebAssembly.Global({ value: 'i32' }, GMAP); tbl.grow(+nfx[1]); }
+---
+>   if (WebAssembly.Module.imports(mod).some(i => i.name === 'hotb')) { { const hb = alloc((mp.info.tsize >>> 2) + 1); M8.fill(0, hb, hb + (mp.info.tsize >>> 2) + 1); m.hotb = new WebAssembly.Global({ value: 'i32' }, hb); } HOT.push({ rel: mp.rel, at: m.hotb.value, n: mp.info.tsize >>> 2 }); }
+>   if (nfx) { if (!GMAP) GMAP = alloc((ARENA << 20) >>> 10); m.toff = new WebAssembly.Global({ value: 'i32' }, tbl.length); m.gmap = new WebAssembly.Global({ value: 'i32' }, GMAP); tbl.grow(+nfx[1]); }
+124c129
+<       const hp = resolve(gp); if (TRACE) console.error(`[open] ${gp} -> ${hp}`);
+---
+>       const hp = resolve(gp); if (hp !== null) OPENED.add(gp); if (TRACE) console.error(`[open] ${gp} -> ${hp}`);
+179c184
+<     case 214: { const want = an(0); if (want > brkCur && want < brkStart + (64 << 20)) { M8.fill(0, brkCur, want); brkCur = want; } return brkCur; }
+---
+>     case 214: { const want = an(0); if (want > brkCur && want < brkStart + L.BRKMAX) { M8.fill(0, brkCur, want); brkCur = want; } return brkCur; }
+200c205
+< brkStart = brkCur = Math.ceil((EXE_BASE + ei.span) / PAGE) * PAGE + PAGE; if (brkStart + (64 << 20) > 0x08000000) throw new Error('brk overlaps mmap');
+---
+> brkStart = brkCur = Math.ceil((EXE_BASE + ei.span) / PAGE) * PAGE + PAGE; if (brkStart + L.BRKMAX > L.MMAP_LO) throw new Error('brk overlaps mmap');
+216a222,223
+> stats.peakMmap = '0x' + peakMmap.toString(16); stats.brkUsed = brkCur - brkStart; stats.arenaMiB = ARENA; stats.opened = [...OPENED];
+> if (process.env.HOTOUT) for (const h of HOT) { const f = path.join(process.env.HOTOUT, h.rel.replace(/^\//, '').replace(/\//g, '_') + '.json'); let set = new Set(); try { set = new Set(JSON.parse(fs.readFileSync(f))); } catch {} for (let i = 0; i < h.n; i++) if (M8[h.at + i]) set.add((i << 2).toString(16)); fs.writeFileSync(f, JSON.stringify([...set])); stats['hot_' + path.basename(h.rel)] = set.size; }

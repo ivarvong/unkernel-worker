@@ -1,0 +1,8 @@
+aarch64
+LXP p1 n=1 ms=0
+LXP p1 n=2 ms=0
+LXP p1 n=3 ms=0
+LXP cpu n=1 ms=0 CPU pystone=0.034 fib27=0.015 nbody50k=0.161 churn=0.068 in=0.279 repr=[19999910405, 196418, '-0.169078071', 10740863]
+LXP cpu n=2 ms=0 CPU pystone=0.033 fib27=0.015 nbody50k=0.160 churn=0.067 in=0.274 repr=[19999910405, 196418, '-0.169078071', 10740863]
+LXP cpu n=3 ms=0 CPU pystone=0.033 fib27=0.015 nbody50k=0.160 churn=0.071 in=0.279 repr=[19999910405, 196418, '-0.169078071', 10740863]
+rc=0
