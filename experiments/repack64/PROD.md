@@ -1,7 +1,7 @@
 # repack64 in production on Workers + R2, with a name-hash pass (2026-12-03)
 
-Branch `repack64-prod` (from `origin/repack64` 1b92bd7). Worker `unkernel-repack` on ivar-individual-account, version
-`98fc51f1` (deploy5.log). All numbers below were measured once (n=1) on 2026-12-03. Raw data: `data/prod/<job>/*.json` (one reply per
+Branch `repack64-prod` (from `origin/repack64` 1b92bd7). One Worker deployed from `worker/` (see `worker/cloudflare.config.ts`), version
+`98fc51f1`. All numbers below were measured once (n=1) on 2026-12-03. Raw data: `data/prod/<job>/*.json` (one reply per
 wasm run), `data/prod/<job>/drive.log`, `data/prod/local/*.err`, `data/prod/container/*.time`. Chronology: `LOG.md`.
 
 ## Verdict
@@ -29,7 +29,7 @@ Stock = `git -c pack.threads=1 repack -a -d -f --window=10 --depth=50` in `alpin
 | neondatabase/neon | 155,412 | 84,677,870 | 30.43 / 297.7 MiB / 51,950,004 | **892.9** (729.5 / 106.1 / 57.3) | 769 pages | 59,908,754 = **1.153** | rc=0 | rc=0, 0 lines | 0 / 66 | 4 |
 
 Prod pack SHA-1s are equal to the local runs: undici `6130568304…`, zstd `f7acdce6…`, neon `8ba5189e…` (`data/prod/local/all.txt`).
-neon is the repo that failed on `unkernel-repack` on 2026-12-02 (CPU kill at 392 s during clone). It now completes, slowly.
+neon is the repo that failed on the earlier unkernel VM worker on 2026-12-02 (CPU kill at 392 s during clone). It now completes, slowly.
 "Isolate resets": no request failed and no run trapped. Each reply carries the isolate id and its run counter. This is not
 a platform-side reset counter, so resets that do not fail a request are **not observed**.
 
@@ -58,7 +58,7 @@ Peak wasm memory is unchanged at 770 pages (48.1 MiB; ≤ 770 required). Two var
 64 hash-chain tries instead of 16 gave 14,738,382 B, no gain; all unnamed objects in one bucket per type gave 14,966,881 B, worse.
 zstd's gap is **not explained**. Its 23,484 unnamed objects (12,286 commits plus root trees) are a candidate. That is a hypothesis.
 
-## 2. Worker (`experiments/repack64/worker/`, deployed as `unkernel-repack`)
+## 2. Worker (`experiments/repack64/worker/`)
 
 - `POST /r64/<job>/plan | bucket/<from>/<to> | assemble`, `PUT …/src/<pack>`, `GET …/out/<file>`. Every route needs a Bearer
   `RUN_TOKEN` and fails closed without it (the hostname is also behind Access).
@@ -94,7 +94,7 @@ zstd's gap is **not explained**. Its 23,484 unnamed objects (12,286 commits plus
 
 ## Resources left
 
-- Worker `unkernel-repack` = version 98fc51f1 (repack64). The unkernel VM version before this was e7117e58. Roll back with
-  `npx wrangler rollback e7117e58 --name unkernel-repack`.
-- R2 `unkernel-repack-golden/repack64/{c1,c2,c3,u1,z1,n1}/…`: sources, work files and outputs, about 0.5 GB.
-- Local: `repos/`, `prod/` (downloaded packs), and the worktree `~/.pi/agent/worktrees.noindex/unkernel-repack64-prod`.
+- Worker version 98fc51f1 (repack64). The unkernel VM version before this was e7117e58. Roll back with
+  `npx wrangler rollback e7117e58 --name <worker>`.
+- R2 `<bucket>/repack64/{c1,c2,c3,u1,z1,n1}/…`: sources, work files and outputs, about 0.5 GB.
+- Local (not in the repo): source repos and downloaded packs.

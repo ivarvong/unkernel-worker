@@ -1,8 +1,9 @@
 #!/bin/bash
 # local.sh <repo-dir-name> <native|wasm> [tag]: repack64 all + verify-pack + fsck --full; results in $W/local/<name>.<mode>.<tag>.*
 set -uo pipefail
-W=$HOME/.pi/agent/work/2026-12-03-unkernel-repack64-prod; export TMPDIR=$W/tmp
-E=$HOME/.pi/agent/worktrees.noindex/unkernel-repack64-prod/experiments/repack64
+# W: scratch dir holding repos/<name>.git (required); E: experiments/repack64 of this checkout
+W=${R64_LOCAL:?set R64_LOCAL to a scratch dir with repos/<name>.git}; export TMPDIR=$W/tmp
+E=$(cd "$(dirname "$0")/../.." && pwd)
 n=$1; m=$2; t=${3:-nh}; g=$W/repos/$n.git; g=$(cd "$g" && pwd -P); o=$W/local/$n.$m.$t; wk=$W/local/wk.$n.$m; out=$W/local/out.$n.$m
 rm -rf "$wk" "$out"; mkdir -p "$wk" "$out"
 if [ "$m" = native ]; then cmd="$E/build/repack64"; else cmd="node --no-warnings $E/run-wasm.mjs $E/build/repack64.min.wasm"; fi

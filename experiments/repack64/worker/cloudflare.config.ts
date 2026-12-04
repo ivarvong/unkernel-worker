@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: MIT
-// repack64 distributed repacker on Workers + R2 (experiments/repack64/worker). Deploys as `unkernel-repack` on
-// ivar-individual-account. Workers Caching is on only for the PackBlocks entrypoint (immutable source-pack blocks);
-// the default entrypoint is uncached. VM is a stub kept so the previous unkernel-repack DO data is not deleted.
+// repack64 distributed repacker on Workers + R2 (experiments/repack64/worker). Workers Caching is on only for the
+// PackBlocks entrypoint (immutable source-pack blocks); the default entrypoint is uncached. VM is a stub kept so the
+// Durable Object data of a worker that used this name before is not deleted.
+// Deploy: R64_WORKER=<worker name> R64_BUCKET=<R2 bucket> npx cf deploy. Both are required (no default), so a deploy
+// can never land on a worker or bucket it was not pointed at.
 import { bindings, exports, type CloudflareConfig } from "cf/config";
+
+const need = (k: string): string => {
+	const v = process.env[k];
+	if (!v) throw new Error(`${k} is not set (see the deploy line at the top of cloudflare.config.ts)`);
+	return v;
+};
 
 export default {
 	worker: {
-		name: "unkernel-repack",
+		name: need("R64_WORKER"),
 		compatibilityDate: "2026-11-23",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "./src/index.js",
@@ -20,7 +28,7 @@ export default {
 			BucketShard: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
-			R: bindings.r2({ name: "unkernel-repack-golden" }),
+			R: bindings.r2({ name: need("R64_BUCKET") }),
 		},
 	},
 } satisfies CloudflareConfig;
