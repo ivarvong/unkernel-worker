@@ -17,8 +17,11 @@
 // Python: a job with actions/setup-python (python-version 3.12, 3.12.x, 3.x or none: the runtime pack's CPython 3.12) runs
 // every task on placement "python": a 64 MiB VM with the wasm-native python3 (kwlibc, src/native-wasi.ts) and its stdlib
 // on PATH (run.ts). A single-line `python[3] [-B] -m <module> [args]` step fans out into config.pythonShards tasks, each
-// running the module through the split shim (py-split.ts) with only its share of the unittest suite.
+// running the module through the split shim (py-split.ts) with only its share of the unittest suite (or pytest's
+// collection). A step whose every line is `[python -m] pip install <named requirements>` is the job's install: the host
+// materializes the pure-Python wheels (py-materialize.ts) and the VM gets them on PYTHONPATH (run.ts).
 import { parse } from "yaml";
+import { parseRequirement } from "./py-materialize.ts";
 
 export type Placement = "knode" | "guest" | "python";
 export type Task = {
@@ -35,7 +38,8 @@ export type Task = {
 };
 export type StepStatus = "checkout" | "setup-node" | "setup-python" | "install" | "tasks" | "unsupported";
 export type StepReport = { name: string; status: StepStatus; reason: string | null; tasks: readonly string[] };
-export type Install = { cmd: string; cwd: string; lockfile: string | null };
+/** pip: the PEP 508 requirements of a python job's `pip install` step (host-materialized), or null: an npm-family install. */
+export type Install = { cmd: string; cwd: string; lockfile: string | null; pip: readonly string[] | null };
 export type JobPlan = {
 	id: string; name: string; workflow: string; matrix: Readonly<Record<string, string>> | null;
 	steps: readonly StepReport[]; install: readonly Install[]; unsupported: readonly string[]; nodeVersion: string | null;
@@ -65,6 +69,24 @@ const PY_VERSION_OK = /^(3|3\.x|3\.12|3\.12\.x|3\.12\.\d+)$/;
 const PY_MODULE = /^python3?\s+(-B\s+)?-m\s+([A-Za-z_][A-Za-z0-9_.]*)((?:\s+[^\s'"`|;&$()<>\\]+)*)\s*$/;
 /** A runner that is not Linux. */
 const NOT_LINUX = /windows|macos/i;
+/** `[python[3] -m ]pip[3] install [flags] <requirements>` (one line). */
+const PIP_INSTALL = /^(?:python3?\s+-m\s+)?pip3?\s+install\s+(.+)$/;
+/** pip flags that do not change what gets installed. */
+const PIP_NOOP_FLAGS = new Set(["-U", "--upgrade", "-q", "--quiet", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar=off", "--no-input"]);
+/** A `pip install` line's requirements, or null when it is not only named requirements (paths, -r, -e, URLs, an index):
+ * then the step stays a task. pip itself (`pip install -U pip`) is the installer, not a dependency, and is dropped. */
+export function pipRequirements(line: string): string[] | null {
+	const m = PIP_INSTALL.exec(line.trim());
+	if (!m) return null;
+	const words = [...m[1]!.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((w) => w[1] ?? w[2] ?? w[3]!);
+	const out: string[] = [];
+	for (const w of words) {
+		if (w.startsWith("-")) { if (PIP_NOOP_FLAGS.has(w)) continue; return null; }
+		if (/[/\\:@]/.test(w) || w === "." || w.endsWith(".whl")) return null;
+		try { if (parseRequirement(w).name !== "pip") out.push(w); } catch { return null; }
+	}
+	return out;
+}
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {});
 const str = (v: unknown): string | null => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null);
@@ -273,8 +295,15 @@ export function plan(repo: RepoView, workflow: string | null, only: readonly str
 					const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 					if (pythonVersion === null && lines.length === 1 && INSTALL.test(lines[0]!)) {
 						const lock = LOCKFILES.map((f) => join(cwd, f)).find((f) => repo.has(f)) ?? null;
-						install.push({ cmd: lines[0]!, cwd, lockfile: lock });
+						install.push({ cmd: lines[0]!, cwd, lockfile: lock, pip: null });
 						steps.push({ name: sname, status: "install", reason: lock === null ? "no lockfile" : `lockfile ${lock}`, tasks: [] });
+						return;
+					}
+					const pips = pythonVersion === null || !lines.length ? [] : lines.map(pipRequirements);
+					if (pips.length && pips.every((x) => x !== null)) {
+						const reqs = pips.flat();
+						install.push({ cmd: lines.join(" && "), cwd, lockfile: null, pip: reqs });
+						steps.push({ name: sname, status: "install", reason: `pip: ${reqs.join(" ") || "(nothing besides pip)"} -> host-materialized pure-Python wheels`, tasks: [] });
 						return;
 					}
 					const multi: Leaf = { cmd: `set -e\n${lines.join("\n")}`, placement: pythonVersion === null ? "guest" : "python", entry: null, prepare: null, name: sname, produces: false };

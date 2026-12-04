@@ -9,13 +9,14 @@ import { DurableObject } from "cloudflare:workers";
 import { plan, parseConfig, PY_SPLIT_PATH, type Install, type JobPlan, type Placement, type RepoView, type Task } from "./discover.ts";
 import { summarize } from "../bench-api.ts";
 import knodeB64 from "../knode/knode-bin.gen.ts";
-import { cacheKey, materialize, type InstallScript, type Report } from "./materialize.ts";
+import { cacheKey, materialize, type InstallScript } from "./materialize.ts";
 import { depPacks, type PackRow } from "./dep-packs.ts";
 import { binOnKnode, binsOf, GUEST_PLATFORM, type Bin } from "./bins.ts";
 import { CACHE_VERSION } from "./cache-version.ts";
 import { CODE_EXT, importGraph } from "./deps-graph.ts";
 import { TarWriter } from "./materialize.ts";
 import { PY_SPLIT } from "./py-split.ts";
+import { pyCacheKey, pyMaterialize } from "./py-materialize.ts";
 
 /** The python runtime pack (tools/ci-runtime/pack.py): R2 ci/runtime/python3.json names the tar at deps/<depKey>.tar
  * (DepCache) and the sha256 of its data/py/bin/python3, which must be a bundled native slot's (src/native-tools.ts). */
@@ -41,7 +42,7 @@ type TaskRow = { id: string; job: string; step: string; name: string; placement:
 /** How a job's dependency install is delivered: a host-materialized tree (DepCache) or the command in the guest. */
 type DepRow = { depKey: string; hit: boolean; ms: number; bytes: number; files: number; tarballs: number; peakBufferedBytes: number; scripts: readonly InstallScript[]; error: string | null; packs: PackRow | null };
 
-type InstallRow = { job: string; cmd: string; cwd: string; lockfile: string | null; lockSha256: string | null; state: TaskState; rc: number | null; ms: number | null; vm: string | null; deps: DepRow | null };
+type InstallRow = { job: string; cmd: string; cwd: string; lockfile: string | null; pip: readonly string[] | null; lockSha256: string | null; state: TaskState; rc: number | null; ms: number | null; vm: string | null; deps: DepRow | null };
 type RunState = "queued" | "ingesting" | "running" | "passed" | "failed" | "unsupported" | "error";
 type ShardRow = { vm: string; placement: Placement; tasks: number; startMs: number; endMs: number | null; setupOk: boolean | null; setupMs: number | null; reroutes: number; vmResets: number; loaderResets: number; recycles: number; replays: number; saveErrors: number; checkout: "full" | "sparse"; error: string | null };
 type Run = {
@@ -140,9 +141,27 @@ async function checkoutFile(r2: R2Bucket, id: string, path: string): Promise<Uin
  * a partial tree is never stored under the key. */
 async function depsFor(r2: R2Bucket, lock: Uint8Array): Promise<DepRow> {
 	const depKey = await sha256(`${CACHE_VERSION}\0deps\0${await cacheKey(lock, GUEST_PLATFORM)}`);
+	return treeFor(r2, depKey, async (w) => {
+		const rep = await materialize(new TextDecoder().decode(lock), GUEST_PLATFORM, w);
+		return { meta: { ...rep, platform: GUEST_PLATFORM }, bytes: rep.bytesOut, files: rep.files, tarballs: rep.tarballs, peakBufferedBytes: rep.peakBufferedBytes, scripts: rep.installScripts };
+	}, (m) => ({ bytes: Number(m.bytesOut), files: Number(m.files), tarballs: Number(m.tarballs), peakBufferedBytes: Number(m.peakBufferedBytes), scripts: (m.installScripts ?? []) as InstallScript[] }));
+}
+/** A python job's `pip install` requirements as a pure-Python site tree (py-materialize.ts), in R2 at deps/<depKey>.tar
+ * (+ .json report). The key is the requirement list, not the resolution: the first resolution is kept, as a lockfile
+ * would keep it, until CACHE_VERSION changes. */
+async function pyDepsFor(r2: R2Bucket, reqs: readonly string[]): Promise<DepRow> {
+	const depKey = await sha256(`${CACHE_VERSION}\0pydeps\0${await pyCacheKey(reqs)}`);
+	return treeFor(r2, depKey, async (w) => {
+		const rep = await pyMaterialize(reqs, w);
+		return { meta: rep, bytes: rep.bytesOut, files: rep.files, tarballs: rep.packages.length, peakBufferedBytes: rep.bytesIn, scripts: [] };
+	}, (m) => ({ bytes: Number(m.bytesOut), files: Number(m.files), tarballs: Array.isArray(m.packages) ? m.packages.length : 0, peakBufferedBytes: Number(m.bytesIn), scripts: [] }));
+}
+type TreeStats = { bytes: number; files: number; tarballs: number; peakBufferedBytes: number; scripts: readonly InstallScript[] };
+/** deps/<depKey>.tar: a hit is one R2 get + head; a miss streams produce's tar into an R2 multipart upload. */
+async function treeFor(r2: R2Bucket, depKey: string, produce: (w: WritableStreamDefaultWriter<Uint8Array>) => Promise<TreeStats & { meta: object }>, fromMeta: (m: Record<string, unknown>) => TreeStats): Promise<DepRow> {
 	const t0 = Date.now(), key = `deps/${depKey}.tar`;
 	const meta = await r2.get(`deps/${depKey}.json`);
-	if (meta && await r2.head(key)) { const m = await meta.json<Report & { ms: number }>(); return { depKey, hit: true, ms: Date.now() - t0, bytes: m.bytesOut, files: m.files, tarballs: m.tarballs, peakBufferedBytes: m.peakBufferedBytes, scripts: m.installScripts, error: null, packs: null }; }
+	if (meta && await r2.head(key)) return { depKey, hit: true, ms: Date.now() - t0, ...fromMeta(await meta.json<Record<string, unknown>>()), error: null, packs: null };
 	const up = await r2.createMultipartUpload(key, { httpMetadata: { contentType: "application/x-tar" } });
 	const parts: R2UploadedPart[] = [];
 	let buf = new Uint8Array(DEP_PART), n = 0;
@@ -152,13 +171,13 @@ async function depsFor(r2: R2Bucket, lock: Uint8Array): Promise<DepRow> {
 	});
 	const w = sink.getWriter();
 	try {
-		const rep = await materialize(new TextDecoder().decode(lock), GUEST_PLATFORM, w);
+		const { meta: m, ...st } = await produce(w);
 		await w.close();
 		if (n || !parts.length) await flush();
 		await up.complete(parts);
 		const ms = Date.now() - t0;
-		await r2.put(`deps/${depKey}.json`, JSON.stringify({ ...rep, ms, platform: GUEST_PLATFORM }));
-		return { depKey, hit: false, ms, bytes: rep.bytesOut, files: rep.files, tarballs: rep.tarballs, peakBufferedBytes: rep.peakBufferedBytes, scripts: rep.installScripts, error: null, packs: null };
+		await r2.put(`deps/${depKey}.json`, JSON.stringify({ ...m, ms }));
+		return { depKey, hit: false, ms, ...st, error: null, packs: null };
 	} catch (e) {
 		await up.abort().catch(() => {});
 		return { depKey, hit: false, ms: Date.now() - t0, bytes: 0, files: 0, tarballs: 0, peakBufferedBytes: 0, scripts: [], error: String((e as Error).message ?? e).slice(0, 500), packs: null };
@@ -460,11 +479,19 @@ export class CIRunBase extends DurableObject<Env> {
 		r.python = py;
 		const lockSha = async (i: Install): Promise<string | null> => (i.lockfile === null ? null : index.files[i.lockfile] ?? null);
 		r.installs = [];
-		for (const j of p.jobs) for (const i of j.install) r.installs.push({ job: j.id, cmd: i.cmd, cwd: i.cwd, lockfile: i.lockfile, lockSha256: await lockSha(i), state: j.unsupported.length ? "not-run" : "pending", rc: null, ms: null, vm: null, deps: null });
+		for (const j of p.jobs) for (const i of j.install) r.installs.push({ job: j.id, cmd: i.cmd, cwd: i.cwd, lockfile: i.lockfile, pip: i.pip, lockSha256: await lockSha(i), state: j.unsupported.length ? "not-run" : "pending", rc: null, ms: null, vm: null, deps: null });
 		// Host-side installs, once per lockfile (a hit is ~0 s; a miss materializes it here, before any VM starts).
 		const depMemo = new Map<string, Promise<DepRow>>();
 		const binMemo = new Map<string, Map<string, Bin>>();
+		const pyDepMemo = new Map<string, Promise<DepRow>>();
 		for (const ins of r.installs) {
+			if (ins.state === "pending" && ins.pip !== null) {
+				const pk = JSON.stringify([...ins.pip].sort());
+				if (!pyDepMemo.has(pk)) pyDepMemo.set(pk, pyDepsFor(env.GOLDEN, ins.pip));
+				ins.deps = await pyDepMemo.get(pk)!;
+				await this.#event("deps", { job: ins.job, cwd: ins.cwd, pip: ins.pip, ...ins.deps });
+				continue;
+			}
 			if (ins.state !== "pending" || ins.lockfile === null || !hostInstall(ins)) continue;
 			const lf = ins.lockfile;
 			if (!depMemo.has(lf)) depMemo.set(lf, checkoutFile(env.GOLDEN, ckId, lf).then((b) => { binMemo.set(lf, binsOf(new TextDecoder().decode(b))); return depsFor(env.GOLDEN!, b).then(async (d) => (d.error !== null ? d : { ...d, packs: await depPacks(env.GOLDEN!, d.depKey).catch((e2: unknown) => ({ ok: false as const, ms: 0, reason: String((e2 as Error).message ?? e2).slice(0, 300) })) })); }, (e) => ({ depKey: "", hit: false, ms: 0, bytes: 0, files: 0, tarballs: 0, peakBufferedBytes: 0, scripts: [], error: String((e as Error).message ?? e), packs: null })));
@@ -590,13 +617,18 @@ export class CIRunBase extends DurableObject<Env> {
 			cfg.setup === null ? "true" : `( export PATH=${pyBin}:$PATH; ${cfg.setup} )`,
 			"echo setup-ok",
 		].join("; ");
-		const wrap = (tag: string, cwd: string, envs: Readonly<Record<string, string>>, cmd: string) => {
+		const wrap = (tag: string, cwd: string, envs: Readonly<Record<string, string>>, cmd: string, extraPath = "") => {
 			const dir = cwd === "." ? ROOT : `${ROOT}/${cwd}`;
 			const ev = Object.entries(envs).map(([k, v]) => `${k}=${q(v)}`).join(" ");
-			return `cd ${q(dir)} && export CI=true PATH=${q(`${dir}/node_modules/.bin:${ROOT}/node_modules/.bin:${pyBin}`)}:$PATH ${ev}; { ${cmd}\n} > ~/o 2>&1; rc=$?; echo "UKTASK ${tag} RC=$rc"; tail -c ${LOG_TAIL} ~/o`;
+			return `cd ${q(dir)} && export CI=true PATH=${q(`${extraPath}${dir}/node_modules/.bin:${ROOT}/node_modules/.bin:${pyBin}`)}:$PATH ${ev}; { ${cmd}\n} > ~/o 2>&1; rc=$?; echo "UKTASK ${tag} RC=$rc"; tail -c ${LOG_TAIL} ~/o`;
 		};
 		const ckEnv = `KNODE_CHECKOUT=${ckId}@${ROOT}`;
 		// A host tree with CheckoutCache packs is knode's overlay (KNODE_DEPS; 0 B of it on the VM's disk), else unpacked.
+		// A python job's host-materialized pip tree: unpacked at PY_PIP/<depKey> (site/ on PYTHONPATH, bin/ on PATH).
+		const pipDir = (k: string): string => `${pyBin}/pip/${k}`;
+		const pipOf = (job: string): InstallRow[] => r.installs.filter((i) => i.job === job && i.pip !== null && i.deps !== null && i.deps.error === null);
+		const pyEnvOf = (job: string, envs: Readonly<Record<string, string>>): Readonly<Record<string, string>> => { const ks = pipOf(job).map((i) => pipDir(i.deps!.depKey)); return ks.length ? { ...envs, PYTHONPATH: [...ks.map((d) => `${d}/site`), ...(envs.PYTHONPATH === undefined ? [] : [envs.PYTHONPATH])].join(":") } : envs; };
+		const pyPathOf = (job: string): string => pipOf(job).map((i) => `${pipDir(i.deps!.depKey)}/bin:`).join("");
 		const overlaid = (ins: InstallRow): boolean => ins.deps !== null && ins.deps.error === null && ins.deps.packs !== null && ins.deps.packs.ok;
 		const depsEnv = (job: string): string => { const xs = r.installs.filter((i) => i.job === job && overlaid(i)).map((i) => `${i.deps!.depKey}@${i.cwd === "." ? ROOT : `${ROOT}/${i.cwd}`}`); return xs.length ? ` KNODE_DEPS=${xs.join(",")}` : ""; };
 		// node_modules only for a task whose import graph has an external import (or is inexact): a Loader isolate with
@@ -652,6 +684,11 @@ export class CIRunBase extends DurableObject<Env> {
 					steps.push({ tag, cmd: wrap(tag, ins.cwd, {}, cmd), done: async (rc, ms, out, vm) => { Object.assign(ins, { rc, ms, vm, state: rc === 0 ? "passed" : "failed" }); await this.ctx.storage.put(`log:${s.job}/${tag}`, out); await this.#event("install", { job: s.job, cwd: ins.cwd, rc, ms }); } });
 				}
 			}
+			if (s.placement === "python") for (const ins of r.installs.filter((x) => x.pip !== null && x.deps !== null && s.tasks.some((t) => t.job === x.job))) {
+				const tag = `pip:${ins.job}:${ins.cwd}`, d = ins.deps!;
+				const cmd = d.error === null ? `mkdir -p ${pipDir(d.depKey)} && cd ${pipDir(d.depKey)} && wget -qO- http://192.0.2.80/ukdeps/${d.depKey} | tar xf -` : `echo "host pip materialize failed: ${d.error.replace(/[^A-Za-z0-9 .:/_@=<>,-]/g, "_").slice(0, 300)}"; exit 1`;
+				steps.push({ tag, cmd: wrap(tag, ins.cwd, {}, cmd), done: async (rc, ms, out, vm) => { if (rc !== 0) { Object.assign(ins, { rc, ms, vm, state: "failed" }); await this.ctx.storage.put(`log:${ins.job}/${tag}`, out); } else if (ins.state === "pending") Object.assign(ins, { rc, ms, vm, state: "passed" }); } });
+			}
 			const preps = [...new Set(s.tasks.map((t) => byId.get(t.id)!).flatMap((t) => (t.prepare === null ? [] : [`${t.cwd}\0${t.prepare}`])))];
 			preps.forEach((pp, k) => { const [cwd, cmd] = pp.split("\0") as [string, string]; steps.push({ tag: `prepare${k}`, cmd: wrap(`prepare${k}`, cwd, {}, cmd), done: async () => {} }); });
 			// The job's build tasks this shard's tasks come after and does not run itself (another shard's, or a memo hit), in plan order.
@@ -664,7 +701,7 @@ export class CIRunBase extends DurableObject<Env> {
 					await this.#event("build", { id: b.id, vm, rc, ms, tail: rc === 0 ? "" : out.slice(-400) });
 				} });
 			}
-			for (const t of s.tasks) { const tk = byId.get(t.id)!; steps.push({ tag: t.id, cmd: wrap(t.id, tk.cwd, tk.env, s.placement === "knode" ? knodeCmd(tk) : tk.cmd), done: taskDone(t) }); }
+			for (const t of s.tasks) { const tk = byId.get(t.id)!; steps.push({ tag: t.id, cmd: s.placement === "python" ? wrap(t.id, tk.cwd, pyEnvOf(tk.job, tk.env), tk.cmd, pyPathOf(tk.job)) : wrap(t.id, tk.cwd, tk.env, s.placement === "knode" ? knodeCmd(tk) : tk.cmd), done: taskDone(t) }); }
 			const row: ShardRow = { vm: "", placement: s.placement, tasks: s.tasks.length, startMs: Date.now(), endMs: null, setupOk: null, setupMs: null, reroutes: 0, vmResets: 0, loaderResets: 0, recycles: 0, replays: 0, saveErrors: 0, checkout: s.placement === "knode" && sparse ? "sparse" : "full", error: null };
 			r.shards.push(row);
 			await this.#put(r);

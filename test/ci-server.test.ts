@@ -41,7 +41,7 @@ test("matrix expands; npm scripts fan out per && link; node <file> is knode, fla
 	assert.deepEqual(u.map((t) => [t.cmd, t.placement, t.entry]), [
 		["node e2e.js", "knode", "e2e.js"], ["node --check src/x.js", "guest", null], ["node test/a.test.js", "knode", "test/a.test.js"], ["node test/b.test.ts", "knode", "test/b.test.ts"], ["npx tsc -p .", "guest", null],
 	]);
-	assert.deepEqual(p.jobs[0]!.install, [{ cmd: "npm ci", cwd: ".", lockfile: "package-lock.json" }]);
+	assert.deepEqual(p.jobs[0]!.install, [{ cmd: "npm ci", cwd: ".", lockfile: "package-lock.json", pip: null }]);
 	assert.equal(p.jobs[0]!.nodeVersion, "20");
 	assert.equal(u[0]!.env.A, "1");
 });
@@ -137,4 +137,30 @@ test("python split shim: shards cover every test exactly once, a failure fails o
 	assert.deepEqual([0, 1, 2].map((i) => run(i, 3, "pkg", { BREAK: "1" }).status), [0, 0, 1]);
 	assert.equal(run(0, 2, "plain").status, 3);
 	rmSync(dir, { recursive: true, force: true });
+});
+
+test("python: a step of only `pip install <named requirements>` is the job's host install; -e . stays a task; `python -m pytest` fans out", () => {
+	const wf = `
+jobs:
+  t:
+    strategy: { matrix: { py: ["3.12"] } }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: \${{ matrix.py }}
+      - name: deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest "pyyaml>=6"
+      - run: pip install -e .
+      - run: python -m pytest -q
+`;
+	const cfg = parseConfig({ pythonShards: 3 });
+	assert.ok(typeof cfg !== "string");
+	const p = plan(view({ ".github/workflows/ci.yml": wf }), null, null, cfg);
+	assert.deepEqual(p.jobs[0]!.install, [{ cmd: "python -m pip install --upgrade pip && pip install pytest \"pyyaml>=6\"", cwd: ".", lockfile: null, pip: ["pytest", "pyyaml>=6"] }]);
+	assert.deepEqual(p.tasks.map((t) => t.name), ["pip install -e .", "python -m pytest -q [1/3]", "python -m pytest -q [2/3]", "python -m pytest -q [3/3]"]);
+	assert.match(p.tasks[1]!.cmd, /^UK_SHARD=0 UK_SHARDS=3 python3 \/home\/user\/\.ukpy\/uksplit\.py -m pytest -q$/);
 });
