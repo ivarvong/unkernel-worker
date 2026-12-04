@@ -37,6 +37,7 @@ import { nativeExec } from "./native-tools.ts";
 export { WasmHost } from "./wasmexec.ts";
 import { knodeOn, serveKnode, checkoutOf, type KnodeStat } from "./knode/host.ts";
 import { benchInfo, benchRun } from "./bench-api.ts";
+import { STORAGE_RESET } from "./platform-reset.ts";
 import { CIRunBase, memoLookup, parseRunRequest, type JobVm, type MemoFetcher, type MemoHit, type RunVm } from "./ci-server/run.ts";
 import { CACHE_VERSION } from "./ci-server/cache-version.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
@@ -132,12 +133,7 @@ export function trackFree(vm: KernelInstance): void {
 	freedReg?.register(vm.kernel.memory, kernelsFreed.booted);
 	memKernel(vm.kernel.memory);
 }
-/**
- * The platform resetting this object under a run ("Durable Object reset because its code was updated": it comes
- * on brand-new objects in their first minute, and on deploys). Its storage is gone for this instance: a save that
- * fails so must not be turned into EIO for the guest; the run is stopped and replayed on a fresh instance.
- */
-export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded/;
+export { STORAGE_RESET } from "./platform-reset.ts";
 const RUN_REPLAYS = 3;
 
 // workerd's clocks stand still while JavaScript runs and move only at some I/O, so the

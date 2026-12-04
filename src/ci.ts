@@ -33,6 +33,7 @@
 // kill at the largest guest), infra (the platform failed: isolate reset, storage timeout, boot
 // error, guest stall), retried up to 2 more times before it is final.
 import { DurableObject } from "cloudflare:workers";
+import { STORAGE_RESET } from "./platform-reset.ts";
 
 interface JobSpec { name: string; cmd: string; memoryMiB?: number; mode?: "run" | "job"; timeoutSec?: number; maxHops?: number; budgetMs?: number }
 export interface RunSpec {
@@ -67,7 +68,7 @@ const RESET_RETRIES = 8;
  * and isolates) or a lost connection to it. Requeued without counting as an infra failure (/run/ is
  * replay-safe: index.ts rolls the disk back to where the dead run started), up to RESET_RETRIES.
  */
-const PLATFORM_RESET = /code was updated|Network connection lost|object to be reset|Durable Object is overloaded/;
+const PLATFORM_RESET = STORAGE_RESET;
 
 /** Guest OOM kill (rc 137): retried with this much more guest memory, up to MEM_MAX (workerd refuses a WebAssembly.Memory over 128 MiB). */
 const MEM_STEP = 16, MEM_MAX = 128;
