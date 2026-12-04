@@ -1,0 +1,43 @@
+g_rn           rc=0 B=2625 sha=97a9494365e79ec9                     EQUAL raw_equal=False
+g_rnE          rc=0 B=3780 sha=264ac114aa527da7                     EQUAL raw_equal=False
+g_rnF          rc=0 B=139 sha=42489614043ba0e9                      EQUAL raw_equal=True
+g_rnF2         rc=0 B=125973 sha=5fd3e84a03692062                   EQUAL raw_equal=False
+g_rl           rc=0 B=267 sha=15e0130e12547b6d                      EQUAL raw_equal=False
+g_rL           rc=0 B=827 sha=a67d1c966c06f893                      EQUAL raw_equal=False
+g_rc           rc=0 B=6736 sha=f8764f31cb094049                     EQUAL raw_equal=False
+g_rin_inc      rc=0 B=852 sha=e52b700738ec8d34                      EQUAL raw_equal=False
+g_rw_excl      rc=0 B=31530 sha=57b45ce34d9451c7                    EQUAL raw_equal=False
+g_rv_c         rc=0 B=241 sha=2304aefafdf0951a                      EQUAL raw_equal=False
+g_v            rc=0 B=93190 sha=db2c071480ed35c6                    EQUAL
+g_n_ctx        rc=0 B=364 sha=4493a80b8eb4de3a                      EQUAL
+g_o_i          rc=0 B=994 sha=a2fbf8bde2889d2d                      EQUAL
+g_c            rc=0 B=3 sha=f1769867b0abc706                        EQUAL
+g_x            rc=0 B=4 sha=285577568ac35d60                        EQUAL
+g_bre          rc=0 B=75 sha=4f1ab94b19ac8563                       EQUAL
+g_backref      rc=0 B=4289 sha=6d8e90d139cb4418                     EQUAL
+g_m_b          rc=0 B=74 sha=af7f1b7d79c58f0f                       EQUAL
+g_bin          rc=0 B=35 sha=044a99591a00c3eb                       EQUAL
+g_bin_a        rc=0 B=16 sha=3ca311d0dce31ac1                       EQUAL
+g_match        rc=0 B=0 sha=e3b0c44298fc1c14                        EQUAL
+g_nomatch      rc=1 B=0 sha=e3b0c44298fc1c14                        EQUAL
+g_nomatch_r    rc=1 B=0 sha=e3b0c44298fc1c14                        EQUAL
+g_nofile       rc=2 B=46 sha=a3080358e3b7cb2b                       EQUAL
+g_badre        rc=2 B=24 sha=7e0342684c6f997b                       EQUAL
+g_stdin        rc=0 B=4 sha=8b0cbb7822a9d0b6                        EQUAL
+f_name_c       rc=0 B=10846 sha=777d2828bbc45515                    EQUAL raw_equal=False
+f_size10k      rc=0 B=4090 sha=81abb241b5bbbc5c                     EQUAL raw_equal=False
+f_maxd2        rc=0 B=27322 sha=b3384f3e4a7169cb                    EQUAL raw_equal=False
+f_nothidden    rc=0 B=28036 sha=f9772392956ccd78                    EQUAL raw_equal=False
+f_type_d       rc=0 B=241 sha=8bbae7c289a571a3                      EQUAL raw_equal=False
+f_empty        rc=0 B=23 sha=fe6b92830b01bff6                       EQUAL raw_equal=True
+f_printf       rc=0 B=19898 sha=fb96b2a3961c7923                    EQUAL raw_equal=False
+f_iname_or     rc=0 B=4372 sha=1cc74d7e2dbf0190                     EQUAL raw_equal=False
+f_prune        rc=0 B=2478 sha=0616bd54abeaf932                     EQUAL raw_equal=False
+f_mind_newer   rc=0 B=4448 sha=cd5c322dd9feec8a                     EQUAL raw_equal=False
+f_exec_grep    rc=0 B=61 sha=736b9bee73f803ff                       EQUAL raw_equal=False
+f_exec_semi    rc=0 B=7 sha=f75119dc3297b641                        EQUAL raw_equal=True
+f_execdir      rc=0 B=10 sha=4a2d047b5f1faddd                       EQUAL raw_equal=True
+f_exec_miss    rc=0 B=50 sha=c6931e9a029cdeab                       EQUAL
+f_exec_plusrc  rc=1 B=0 sha=e3b0c44298fc1c14                        EQUAL
+f_nopath       rc=1 B=48 sha=834c86cd10cd4892                       EQUAL
+cases=42 guest_cases=42 equal=42 ALL_EQUAL=True raw_order_equal=4/23
