@@ -85,6 +85,16 @@ COMP=0 ./mkbig.sh r10g 10300000000 2000 300 700  # 13.86 GB, 6 packs (~420 s)
 Run one step at a time, not in parallel. The repos in the table are bare clones from 2026-12-02; today's clones have more
 objects. `mkbig.sh` is deterministic (seed 42), but the pack layout can differ with the git version.
 
+### Parallel plan (`plan-scan` / `plan-merge`)
+
+`repack64 plan-scan <packdir> <work> <i> <K>` runs plan's pass 1 (headers, type resolution, tree names) for slice `i` of
+`K` (2 to 64): a contiguous range of the concatenated packs' offsets holding about N/K idx entries. All shards compute
+the same boundaries from a 4096-bin histogram, so each object falls in exactly one slice. `repack64 plan-merge
+<packdir> <work> <K>` then joins the K shards' runs. Its `b*.desc` files and stdout are byte-identical to `plan`
+(checked natively on neon and git/git, K=16, and in wasm on git/git, K=8). `--gc` is only supported by `plan`. The
+Worker runs each slice in its own Durable Object (`POST /r64/<job>/plan/scan/<i>/<K>`, then `/plan/merge/<K>`), and
+`drive.py` uses this when `PLANK=K`.
+
 ## Assumptions, scope and caveats
 
 - **Synthetic scale.** r10g has 227k objects at 13.86 GB, so most of its bytes are large binaries. A real monorepo of that
@@ -105,9 +115,10 @@ objects. `mkbig.sh` is deterministic (seed 42), but the pack layout can differ w
 
 | file | what |
 |---|---|
-| `repack64.c` | the repacker: `plan`, `bucket`, `assemble`, `all`, `oomtest` |
+| `repack64.c` | the repacker: `plan [--gc <refs>]`, `bucket`, `assemble`, `all`, `oomtest`. `--gc` keeps only objects reachable from the ref tips in `<refs>` (one 40-hex oid per line): 1 bit per idx entry, an in-memory oid table of at most 2^20 objects (20 MiB) and a walk stack of at most 2^20 commits/trees/tags; past either limit, or when a reachable object is missing, it exits 2 without pruning |
 | `run-wasm.mjs` | node WASI runner. Checks the module's declared max and runs it with `WebAssembly.Memory({ maximum: 1024 })`; prints peak pages |
 | `build.sh` | fetches and verifies zlib 1.3.1, builds native, wasm and `gen` |
-| `gen.c`, `mkbig.sh` | synthetic repo: `gen` writes a `git fast-import` stream (JS-like text edited per commit, incompressible binaries) plus an overlapping second pack |
+| `gen.c`, `mkbig.sh` | synthetic repo (`GEN_REF` picks the branch): `gen` writes a `git fast-import` stream (JS-like text edited per commit, incompressible binaries) plus an overlapping second pack |
 | `bench.sh` | `oomtest`, `real`, `big <name>`, `negative` |
+| `worker/`, `drive.py` | the Workers + R2 deployment (`PROD.md`) and its end-to-end driver: `R64_URL=… R64_TOKEN_FILE=… ./drive.py <bare repo> <job> [fanout]` uploads, plans, fans out buckets, assembles, downloads and runs verify-pack and fsck. Bucket, assemble and download requests are retried at most 3 times, and only on a transient failure (curl error, platform 5xx, or a run whose `io.blockFail` shows a block fetch that failed all 6 tries) |
 | `data/` | the raw outputs behind the tables: `<repo>.<native\|wasm>.{out,err,fsck}`, `<repo>.stock.err`, `*.vp.tail` (last lines of `verify-pack -v`), `r1g.*`, `r10g.big.*` (summary, plan, bucket0-7, assemble, buckets.tsv, stock runs), `negative.txt`, `oomtest.txt`, `mkbig-*.log`, `summary.json`. Local paths were replaced with `$WORK` and `.` |
