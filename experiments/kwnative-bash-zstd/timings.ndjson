@@ -1,0 +1,51 @@
+{"tag": "first1", "http": 12.3, "iso": "3e9806ae", "isolateRun": 6, "recycles": 0, "n": 5, "codes": [0, 0, 0, 0, 0]}
+{"tag": "first2", "http": 4.463, "iso": "64214218", "isolateRun": 2, "recycles": 0, "n": 3, "codes": [0, 0, 0]}
+{"tag": "first3", "http": 8.678, "iso": "64214218", "isolateRun": 3, "recycles": 0, "n": 3, "codes": [0, 0, 0]}
+{"tag": "C-R1-1", "http": 5.006, "iso": "64214218", "isolateRun": 4, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C-R6-1", "http": 25.861, "iso": "64214218", "isolateRun": 5, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D-R1-1", "http": 5.665, "iso": "64214218", "isolateRun": 6, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D-R6-1", "http": 25.862, "iso": "64214218", "isolateRun": 7, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "Q-R1-1", "http": 6.396, "iso": "64214218", "isolateRun": 8, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "Q-R6-1", "http": 26.879, "iso": "64214218", "isolateRun": 9, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C-R1-2", "http": 5.268, "iso": "64214218", "isolateRun": 10, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C-R6-2", "http": 26.084, "iso": "64214218", "isolateRun": 11, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D-R1-2", "http": 4.89, "iso": "64214218", "isolateRun": 12, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D-R6-2", "http": 26.008, "iso": "64214218", "isolateRun": 13, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "Q-R1-2", "http": 4.903, "iso": "64214218", "isolateRun": 14, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "Q-R6-2", "http": 25.541, "iso": "64214218", "isolateRun": 15, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C-R1-3", "http": 5.2, "iso": "64214218", "isolateRun": 16, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C-R6-3", "http": 27.771, "iso": "64214218", "isolateRun": 17, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D-R1-3", "http": 5.583, "iso": "64214218", "isolateRun": 18, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D-R6-3", "http": 27.244, "iso": "64214218", "isolateRun": 19, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "Q-R1-3", "http": 6.24, "iso": "64214218", "isolateRun": 20, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "Q-R6-3", "http": 25.867, "iso": "64214218", "isolateRun": 21, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C-R1-1", "http": 1.72, "iso": "64214218", "isolateRun": 22, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C-R6-1", "http": 2.642, "iso": "64214218", "isolateRun": 23, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D-R1-1", "http": 4.006, "iso": "64214218", "isolateRun": 24, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D-R6-1", "http": 6.362, "iso": "64214218", "isolateRun": 25, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C-R1-2", "http": 2.145, "iso": "64214218", "isolateRun": 26, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C-R6-2", "http": 2.926, "iso": "64214218", "isolateRun": 27, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D-R1-2", "http": 3.699, "iso": "64214218", "isolateRun": 28, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D-R6-2", "http": 7.319, "iso": "64214218", "isolateRun": 29, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C-R1-3", "http": 1.875, "iso": "64214218", "isolateRun": 30, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C-R6-3", "http": 2.549, "iso": "64214218", "isolateRun": 31, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D-R1-3", "http": 4.814, "iso": "64214218", "isolateRun": 32, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D-R6-3", "http": 5.567, "iso": "64214218", "isolateRun": 33, "recycles": 0, "n": 9, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C11-R1-1", "http": 1.978, "iso": "64214218", "isolateRun": 34, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C11-R11-1", "http": 4.101, "iso": "64214218", "isolateRun": 35, "recycles": 0, "n": 14, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D11-R1-1", "http": 3.653, "iso": "64214218", "isolateRun": 36, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D11-R11-1", "http": 9.643, "iso": "64214218", "isolateRun": 37, "recycles": 0, "n": 14, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C11-R1-2", "http": 2.142, "iso": "64214218", "isolateRun": 38, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C11-R11-2", "http": 3.299, "iso": "64214218", "isolateRun": 39, "recycles": 0, "n": 14, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D11-R1-2", "http": 3.72, "iso": "64214218", "isolateRun": 40, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D11-R11-2", "http": 8.992, "iso": "64214218", "isolateRun": 41, "recycles": 0, "n": 14, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "C11-R1-3", "http": 1.929, "iso": "64214218", "isolateRun": 42, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "C11-R11-3", "http": 3.163, "iso": "64214218", "isolateRun": 43, "recycles": 0, "n": 14, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "D11-R1-3", "http": 4.123, "iso": "64214218", "isolateRun": 44, "recycles": 0, "n": 4, "codes": [0, 0, 0, 0]}
+{"tag": "D11-R11-3", "http": 8.073, "iso": "64214218", "isolateRun": 45, "recycles": 0, "n": 14, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "Z-x20", "http": 84.803, "iso": "64214218", "isolateRun": 46, "recycles": 0, "n": 21, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "Q-x20", "http": 81.855, "iso": "64214218", "isolateRun": 47, "recycles": 0, "n": 21, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "diagN-R1", "http": 0.878, "iso": "64214218", "isolateRun": 48, "recycles": 0, "n": 3, "codes": [0, 0, 0]}
+{"tag": "diagN-R11", "http": 1.27, "iso": "64214218", "isolateRun": 49, "recycles": 0, "n": 13, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+{"tag": "diagS-R1", "http": 1.011, "iso": "64214218", "isolateRun": 50, "recycles": 0, "n": 3, "codes": [0, 0, 0]}
+{"tag": "diagS-R11", "http": 4.885, "iso": "64214218", "isolateRun": 51, "recycles": 0, "n": 13, "codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}

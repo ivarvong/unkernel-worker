@@ -1,0 +1,182 @@
+== A-status-R1-1 http 1.17s mem=64 iso=f6648ddc isolateRun=2 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+== A-status-R5-1 http 1.41s mem=64 iso=f6648ddc isolateRun=3 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+== A-log-R1-1 http 1.56s mem=64 iso=f6648ddc isolateRun=4 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+== A-log-R5-1 http 1.85s mem=64 iso=f6648ddc isolateRun=5 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+== A-diff-R1-1 http 1.31s mem=64 iso=f6648ddc isolateRun=6 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+== A-diff-R5-1 http 4.73s mem=64 iso=f6648ddc isolateRun=7 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+== A-fsck-R1-1 http 2.95s mem=64 iso=f6648ddc isolateRun=8 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+== A-fsck-R5-1 http 4.25s mem=64 iso=f6648ddc isolateRun=9 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+== A-repack-R1-1 http 3.86s mem=64 iso=f6648ddc isolateRun=10 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=2725 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+== A-repack-R5-1 http 16.34s mem=64 iso=f6648ddc isolateRun=11 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=3282 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [3] ms=2429 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [4] ms=2145 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [5] ms=3114 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [6] ms=3346 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+== A-status-R1-2 http 1.34s mem=64 iso=f6648ddc isolateRun=12 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+== A-status-R5-2 http 1.27s mem=64 iso=f6648ddc isolateRun=13 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [4] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+== A-log-R1-2 http 1.29s mem=64 iso=f6648ddc isolateRun=14 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+== A-log-R5-2 http 1.21s mem=64 iso=f6648ddc isolateRun=15 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [4] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+== A-diff-R1-2 http 1.04s mem=64 iso=f6648ddc isolateRun=16 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+== A-diff-R5-2 http 1.37s mem=64 iso=f6648ddc isolateRun=17 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+== A-fsck-R1-2 http 1.70s mem=64 iso=f6648ddc isolateRun=18 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+== A-fsck-R5-2 http 4.76s mem=64 iso=f6648ddc isolateRun=19 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+== A-repack-R1-2 http 3.98s mem=64 iso=f6648ddc isolateRun=20 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=2902 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+== A-repack-R5-2 http 14.95s mem=64 iso=f6648ddc isolateRun=21 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=2774 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [3] ms=3267 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [4] ms=2214 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [5] ms=2788 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [6] ms=3221 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+== A-status-R1-3 http 1.03s mem=64 iso=f6648ddc isolateRun=22 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+== A-status-R5-3 http 1.06s mem=64 iso=f6648ddc isolateRun=23 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=b7f73e13b3520088
+== A-log-R1-3 http 0.89s mem=64 iso=f6648ddc isolateRun=24 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+== A-log-R5-3 http 1.03s mem=64 iso=f6648ddc isolateRun=25 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14155776)] out=6918b78275261247
+== A-diff-R1-3 http 0.95s mem=64 iso=f6648ddc isolateRun=26 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+== A-diff-R5-3 http 2.48s mem=64 iso=f6648ddc isolateRun=27 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 23003136)] out=96af7d9be18bf689
+== A-fsck-R1-3 http 1.88s mem=64 iso=f6648ddc isolateRun=28 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+== A-fsck-R5-3 http 4.82s mem=64 iso=f6648ddc isolateRun=29 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [3] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 36700160), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=e3b0c44298fc1c14
+== A-repack-R1-3 http 4.63s mem=64 iso=f6648ddc isolateRun=30 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=3445 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+== A-repack-R5-3 http 15.90s mem=64 iso=f6648ddc isolateRun=31 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 15466496)] out=prep
+  [2] ms=3710 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [3] ms=2629 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [4] ms=2581 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [5] ms=3493 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+  [6] ms=2718 code=0 runs=[('/data/wasm/lbin/git', 'exit', 0, 14286848), ('/data/wasm/lbin/git', 'exit', 0, 52297728), ('/data/wasm/lbin/git', 'exit', 0, 10551296)] out=in-pack: 7874
+== A-final http 0.86s mem=64 iso=f6648ddc isolateRun=32 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=done

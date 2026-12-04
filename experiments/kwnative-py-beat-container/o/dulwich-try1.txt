@@ -1,0 +1,1926 @@
+ss.........sssssssss......................................................................................................................................................................................................................................................EEE.......E.EEEEE...EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE...................................E...EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE...................................................................../usr/lib/python3.12/traceback.py:241: ResourceWarning: unclosed Protocol <dulwich.protocol.Protocol object at 0xebc4b20808f0>
+  tb.tb_frame.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+............EEEEE.s.....................EE............................................................................................................................................................................................................sss...........s.ssss..............ss.s.s.....................s.s................................................................sssssssssssss.s..............................................................................................................................................................................................................................s..............ss...........................................................................................................................................s...........................ss................E...................................................................................................................................................................................s..ssssssssssssssssssssssssssssssss..sssss.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................s...s.............................................................................................................................................................s.s.s.s.....s...s.s..s...............................................................................................................................................ssss.s...................................................................s...ssssssssssss..............s.......................................................................................................................................................................................................................................................................................................................s........................................................ss...............................................................................................ssssssssssssssssEEEEEEEEE.EEEE.....sssssssssssssssssssssssssss.....s................F.......................................................................................................................................................x..................................................................................................................................................................................................................s..................................................................F.....................................................................................................................................................................................................................................s...ss............................................s......................................................s...........counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3................................counting objects: 4, done.
+found 0 deltas to reuse
+writing pack data: 0/4counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3.counting objects: 4, done.
+found 0 deltas to reuse
+writing pack data: 0/4./r/dulwich/dulwich/config.py:1357: ResourceWarning: ObjectStore <DiskObjectStore('/tmp/tmpq7r5c6gw/.git/objects')> was destroyed with 1 unclosed pack(s). Please call close() explicitly.
+  file_opener if file_opener is not None else lambda p: GitFile(p, "rb")
+..........ssssssss.......................................................................................................................................................................................................................................................................................................................ss....s.s.........s.....EE..........................................................................counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3..counting objects: 4, done.
+found 0 deltas to reuse
+writing pack data: 0/4counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3................ssssssss.............................ssssssss....................ss................counting objects: 4, done.
+found 0 deltas to reuse
+writing pack data: 0/4.counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3.................counting objects: 4, done.
+found 0 deltas to reuse
+writing pack data: 0/4.counting objects: 4, done.
+found 0 deltas to reuse
+writing pack data: 0/4................EE.EE.E..EE..E.EE.EEEEEE..E........................ss...s...ss.............sssssss.........counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3.counting objects: 3, done.
+found 0 deltas to reuse
+writing pack data: 0/3...ss...................................ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.....ssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+======================================================================
+ERROR: test_http_auth_callback (tests.test_client.AuthCallbackPoolManagerTest.test_http_auth_callback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3002, in test_http_auth_callback
+    result = auth_manager.request("GET", "https://example.com/test")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4299, in request
+    import urllib3.util
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_max_attempts (tests.test_client.AuthCallbackPoolManagerTest.test_max_attempts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3078, in test_max_attempts
+    result = auth_manager.request("GET", "https://example.com/test")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4299, in request
+    import urllib3.util
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_proxy_auth_callback (tests.test_client.AuthCallbackPoolManagerTest.test_proxy_auth_callback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3046, in test_proxy_auth_callback
+    result = auth_manager.request("GET", "https://example.com/test")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4323, in request
+    import urllib3.util
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_global_user (tests.test_client.CheckTransportAllowedTests.test_config_global_user)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3759, in test_config_global_user
+    self.check("https://example.com/repo.git", config=config, from_user=True)
+  File "/r/dulwich/tests/test_client.py", line 3708, in check
+    client, _ = get_transport_and_path(location, config=config)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_invalid_value (tests.test_client.CheckTransportAllowedTests.test_config_invalid_value)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3798, in test_config_invalid_value
+    self.assertRaises(
+  File "/usr/lib/python3.12/unittest/case.py", line 778, in assertRaises
+    return context.handle('assertRaises', args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/unittest/case.py", line 238, in handle
+    callable_obj(*args, **kwargs)
+  File "/r/dulwich/tests/test_client.py", line 3708, in check
+    client, _ = get_transport_and_path(location, config=config)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_never (tests.test_client.CheckTransportAllowedTests.test_config_never)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3748, in test_config_never
+    self.assertRaises(
+  File "/usr/lib/python3.12/unittest/case.py", line 778, in assertRaises
+    return context.handle('assertRaises', args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/unittest/case.py", line 238, in handle
+    callable_obj(*args, **kwargs)
+  File "/r/dulwich/tests/test_client.py", line 3708, in check
+    client, _ = get_transport_and_path(location, config=config)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_protocol_overrides_global (tests.test_client.CheckTransportAllowedTests.test_config_protocol_overrides_global)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3777, in test_config_protocol_overrides_global
+    self.assertRaises(
+  File "/usr/lib/python3.12/unittest/case.py", line 778, in assertRaises
+    return context.handle('assertRaises', args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/unittest/case.py", line 238, in handle
+    callable_obj(*args, **kwargs)
+  File "/r/dulwich/tests/test_client.py", line 3708, in check
+    client, _ = get_transport_and_path(location, config=config)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_defaults_from_user (tests.test_client.CheckTransportAllowedTests.test_defaults_from_user)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3721, in test_defaults_from_user
+    self.check(location, from_user=True)
+  File "/r/dulwich/tests/test_client.py", line 3708, in check
+    client, _ = get_transport_and_path(location, config=config)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_defaults_not_from_user (tests.test_client.CheckTransportAllowedTests.test_defaults_not_from_user)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3731, in test_defaults_not_from_user
+    self.check(location, from_user=False)
+  File "/r/dulwich/tests/test_client.py", line 3708, in check
+    client, _ = get_transport_and_path(location, config=config)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_auth_callbacks (tests.test_client.DefaultUrllib3ManagerTest.test_auth_callbacks)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3099, in test_auth_callbacks
+    manager = default_urllib3_manager(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_no_proxy (tests.test_client.DefaultUrllib3ManagerTest.test_config_no_proxy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3154, in test_config_no_proxy
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_no_proxy_custom_cls (tests.test_client.DefaultUrllib3ManagerTest.test_config_no_proxy_custom_cls)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3161, in test_config_no_proxy_custom_cls
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_no_ssl (tests.test_client.DefaultUrllib3ManagerTest.test_config_no_ssl)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3180, in test_config_no_ssl
+    manager = default_urllib3_manager(config=config)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_no_verify_ssl (tests.test_client.DefaultUrllib3ManagerTest.test_config_no_verify_ssl)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3384, in test_config_no_verify_ssl
+    manager = default_urllib3_manager(config=None, cert_reqs="CERT_NONE")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_proxy (tests.test_client.DefaultUrllib3ManagerTest.test_config_proxy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3184, in test_config_proxy
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_proxy_creds (tests.test_client.DefaultUrllib3ManagerTest.test_config_proxy_creds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3373, in test_config_proxy_creds
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_proxy_custom_cls (tests.test_client.DefaultUrllib3ManagerTest.test_config_proxy_custom_cls)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3360, in test_config_proxy_custom_cls
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_config_ssl (tests.test_client.DefaultUrllib3ManagerTest.test_config_ssl)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3174, in test_config_ssl
+    manager = default_urllib3_manager(config=config)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_empty_proxy (tests.test_client.DefaultUrllib3ManagerTest.test_environment_empty_proxy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3209, in test_environment_empty_proxy
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_1 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3218, in test_environment_no_proxy_1
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_2 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3229, in test_environment_no_proxy_2
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_3 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3240, in test_environment_no_proxy_3
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_4 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_4)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3251, in test_environment_no_proxy_4
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_5 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_5)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3262, in test_environment_no_proxy_5
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_6 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_6)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3276, in test_environment_no_proxy_6
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_ipv4_address_1 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_ipv4_address_1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3290, in test_environment_no_proxy_ipv4_address_1
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_ipv4_address_2 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_ipv4_address_2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3301, in test_environment_no_proxy_ipv4_address_2
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_ipv4_address_3 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_ipv4_address_3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3312, in test_environment_no_proxy_ipv4_address_3
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_ipv6_address_1 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_ipv6_address_1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3325, in test_environment_no_proxy_ipv6_address_1
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_ipv6_address_2 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_ipv6_address_2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3336, in test_environment_no_proxy_ipv6_address_2
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_no_proxy_ipv6_address_3 (tests.test_client.DefaultUrllib3ManagerTest.test_environment_no_proxy_ipv6_address_3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3347, in test_environment_no_proxy_ipv6_address_3
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_environment_proxy (tests.test_client.DefaultUrllib3ManagerTest.test_environment_proxy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3197, in test_environment_proxy
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_no_config (tests.test_client.DefaultUrllib3ManagerTest.test_no_config)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3089, in test_no_config
+    manager = default_urllib3_manager(config=None)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_proxy_auth_method_supported (tests.test_client.DefaultUrllib3ManagerTest.test_proxy_auth_method_supported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3145, in test_proxy_auth_method_supported
+    manager = default_urllib3_manager(config=config)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_proxy_auth_method_unsupported (tests.test_client.DefaultUrllib3ManagerTest.test_proxy_auth_method_unsupported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3115, in test_proxy_auth_method_unsupported
+    default_urllib3_manager(config=config)
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_timeout_from_config (tests.test_client.DefaultUrllib3ManagerTest.test_timeout_from_config)
+Test that timeout can be configured via git config.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3399, in test_timeout_from_config
+    manager = default_urllib3_manager(config=config)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_timeout_parameter (tests.test_client.DefaultUrllib3ManagerTest.test_timeout_parameter)
+Test that timeout parameter is passed to urllib3 manager.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3390, in test_timeout_parameter
+    manager = default_urllib3_manager(config=None, timeout=timeout)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_timeout_parameter_precedence (tests.test_client.DefaultUrllib3ManagerTest.test_timeout_parameter_precedence)
+Test that explicit timeout parameter takes precedence over config.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3408, in test_timeout_parameter_precedence
+    manager = default_urllib3_manager(config=config, timeout=15)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_user_agent_default (tests.test_client.DefaultUrllib3ManagerTest.test_user_agent_default)
+Test that default user agent is used when no config is set.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3413, in test_user_agent_default
+    manager = default_urllib3_manager(config=None)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_user_agent_from_config (tests.test_client.DefaultUrllib3ManagerTest.test_user_agent_from_config)
+Test that http.userAgent config is respected.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3425, in test_user_agent_from_config
+    manager = default_urllib3_manager(config=config)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_user_agent_url_specific (tests.test_client.DefaultUrllib3ManagerTest.test_user_agent_url_specific)
+Test that URL-specific http.userAgent config is respected.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 3439, in test_user_agent_url_specific
+    manager = default_urllib3_manager(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_auth_callbacks (tests.test_client.HttpGitClientTests.test_auth_callbacks)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2843, in test_auth_callbacks
+    c = HttpGitClient(
+        ^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_credentials_scoped_to_origin (tests.test_client.HttpGitClientTests.test_credentials_scoped_to_origin)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2127, in test_credentials_scoped_to_origin
+    from urllib3.response import HTTPResponse
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_pack_dumb_http (tests.test_client.HttpGitClientTests.test_fetch_pack_dumb_http)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2416, in test_fetch_pack_dumb_http
+    from urllib3.response import HTTPResponse
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_from_parsedurl_on_url_with_quoted_credentials (tests.test_client.HttpGitClientTests.test_from_parsedurl_on_url_with_quoted_credentials)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2010, in test_from_parsedurl_on_url_with_quoted_credentials
+    c = HttpGitClient.from_parsedurl(urlparse(url))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_from_parsedurl_username_only (tests.test_client.HttpGitClientTests.test_from_parsedurl_username_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1991, in test_from_parsedurl_username_only
+    c = HttpGitClient.from_parsedurl(urlparse(url))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url (tests.test_client.HttpGitClientTests.test_get_url)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1932, in test_get_url
+    c = HttpGitClient(base_url)
+        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url_bytes_path (tests.test_client.HttpGitClientTests.test_get_url_bytes_path)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1940, in test_get_url_bytes_path
+    c = HttpGitClient(base_url)
+        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url_explicit_credentials_not_in_url (tests.test_client.HttpGitClientTests.test_get_url_explicit_credentials_not_in_url)
+Test that explicitly passed credentials are NOT included in get_url().
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2773, in test_get_url_explicit_credentials_not_in_url
+    c = HttpGitClient(base_url, username=username, password=password)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url_preserves_credentials_from_url (tests.test_client.HttpGitClientTests.test_get_url_preserves_credentials_from_url)
+Test that credentials from URL are preserved in get_url() (issue #1925).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2715, in test_get_url_preserves_credentials_from_url
+    c = HttpGitClient.from_parsedurl(urlparse(url))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url_preserves_credentials_with_password_from_url (tests.test_client.HttpGitClientTests.test_get_url_preserves_credentials_with_password_from_url)
+Test that username:password from URL are preserved in get_url().
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2731, in test_get_url_preserves_credentials_with_password_from_url
+    c = HttpGitClient.from_parsedurl(urlparse(url))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url_preserves_special_chars_in_credentials (tests.test_client.HttpGitClientTests.test_get_url_preserves_special_chars_in_credentials)
+Test that special characters in credentials are properly escaped.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2753, in test_get_url_preserves_special_chars_in_credentials
+    c = HttpGitClient.from_parsedurl(urlparse(url))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_get_url_with_username_and_passwd (tests.test_client.HttpGitClientTests.test_get_url_with_username_and_passwd)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1948, in test_get_url_with_username_and_passwd
+    c = HttpGitClient(base_url, username="USERNAME", password="PASSWD")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_extra_headers_from_config (tests.test_client.HttpGitClientTests.test_http_extra_headers_from_config)
+Test that http.extraHeader config values are applied.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2576, in test_http_extra_headers_from_config
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_extra_headers_invalid_format (tests.test_client.HttpGitClientTests.test_http_extra_headers_invalid_format)
+Test that invalid extra headers trigger warnings.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2692, in test_http_extra_headers_invalid_format
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_extra_headers_multiple_url_configs (tests.test_client.HttpGitClientTests.test_http_extra_headers_multiple_url_configs)
+Test that different URLs can have different extra headers.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2652, in test_http_extra_headers_multiple_url_configs
+    c1 = HttpGitClient("https://github.com/user/repo", config=config)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_extra_headers_no_match (tests.test_client.HttpGitClientTests.test_http_extra_headers_no_match)
+Test that non-matching URL configs don't apply.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2674, in test_http_extra_headers_no_match
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_extra_headers_per_url_config (tests.test_client.HttpGitClientTests.test_http_extra_headers_per_url_config)
+Test that per-URL http.extraHeader config values are applied (issue #882).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2610, in test_http_extra_headers_per_url_config
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_extra_headers_url_specificity (tests.test_client.HttpGitClientTests.test_http_extra_headers_url_specificity)
+Test that more specific URL configs override less specific ones.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2631, in test_http_extra_headers_url_specificity
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_multiple_extra_headers_from_config (tests.test_client.HttpGitClientTests.test_http_multiple_extra_headers_from_config)
+Test that multiple http.extraHeader config values are applied.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2590, in test_http_multiple_extra_headers_from_config
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_init_no_username_passwd (tests.test_client.HttpGitClientTests.test_init_no_username_passwd)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1982, in test_init_no_username_passwd
+    c = HttpGitClient(url, config=None)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_init_username_passwd_set (tests.test_client.HttpGitClientTests.test_init_username_passwd_set)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1956, in test_init_username_passwd_set
+    c = HttpGitClient(url, config=None, username="user", password="passwd")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_init_username_set_no_password (tests.test_client.HttpGitClientTests.test_init_username_set_no_password)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1969, in test_init_username_set_no_password
+    c = HttpGitClient(url, config=None, username="user")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_pool_manager_parameter (tests.test_client.HttpGitClientTests.test_pool_manager_parameter)
+Test that pool_manager parameter is properly passed through.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2783, in test_pool_manager_parameter
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_post_buffer_size_from_config (tests.test_client.HttpGitClientTests.test_post_buffer_size_from_config)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2350, in test_post_buffer_size_from_config
+    client = HttpGitClient("https://example.com/repo.git/", config=config)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_send_pack_enumerates_objects_before_request (tests.test_client.HttpGitClientTests.test_send_pack_enumerates_objects_before_request)
+generate_pack_data runs before the request body starts streaming.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2281, in test_send_pack_enumerates_objects_before_request
+    client = _Client("https://example.com/repo.git/")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_smart_request_buffers_small_body (tests.test_client.HttpGitClientTests.test_smart_request_buffers_small_body)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2320, in test_smart_request_buffers_small_body
+    client = HttpGitClient("https://example.com/repo.git/", config=None)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_smart_request_content_type_with_directive_check (tests.test_client.HttpGitClientTests.test_smart_request_content_type_with_directive_check)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2210, in test_smart_request_content_type_with_directive_check
+    from urllib3.response import HTTPResponse
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_smart_request_streams_large_body (tests.test_client.HttpGitClientTests.test_smart_request_streams_large_body)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2335, in test_smart_request_streams_large_body
+    client = HttpGitClient("https://example.com/repo.git/", config=config)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_timeout_configuration (tests.test_client.HttpGitClientTests.test_timeout_configuration)
+Test that timeout parameter is properly configured.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2543, in test_timeout_configuration
+    c = HttpGitClient(url, timeout=timeout)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_timeout_from_config (tests.test_client.HttpGitClientTests.test_timeout_from_config)
+Test that timeout can be configured via git config.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2553, in test_timeout_from_config
+    c = HttpGitClient(url, config=config)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_timeout_parameter_precedence (tests.test_client.HttpGitClientTests.test_timeout_parameter_precedence)
+Test that explicit timeout parameter takes precedence over config.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2566, in test_timeout_parameter_precedence
+    c = HttpGitClient(url, config=config, timeout=15)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_url_redirect_location (tests.test_client.HttpGitClientTests.test_url_redirect_location)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2021, in test_url_redirect_location
+    from urllib3.response import HTTPResponse
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_urllib3_protocol_error (tests.test_client.HttpGitClientTests.test_urllib3_protocol_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2371, in test_urllib3_protocol_error
+    from urllib3.exceptions import ProtocolError
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_urllib3_subclass_support (tests.test_client.HttpGitClientTests.test_urllib3_subclass_support)
+Test that subclasses of Urllib3HttpGitClient are properly supported.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 2825, in test_urllib3_subclass_support
+    client = CustomUrllib3HttpGitClient.from_parsedurl(parsed, config=config)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/tests/test_client.py", line 2817, in __init__
+    super().__init__(*args, **kwargs)
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http (tests.test_client.TestGetTransportAndPath.test_http)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1039, in test_http
+    c, path = get_transport_and_path(url)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_auth (tests.test_client.TestGetTransportAndPath.test_http_auth)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1046, in test_http_auth
+    c, path = get_transport_and_path(url)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_auth_with_username (tests.test_client.TestGetTransportAndPath.test_http_auth_with_username)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1056, in test_http_auth_with_username
+    c, path = get_transport_and_path(url, username="user2", password="blah")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_auth_with_username_and_in_url (tests.test_client.TestGetTransportAndPath.test_http_auth_with_username_and_in_url)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1066, in test_http_auth_with_username_and_in_url
+    c, path = get_transport_and_path(url, username="user2", password="blah")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_no_auth (tests.test_client.TestGetTransportAndPath.test_http_no_auth)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1077, in test_http_no_auth
+    c, path = get_transport_and_path(url)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http (tests.test_client.TestGetTransportAndPathFromUrl.test_http)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1164, in test_http
+    c, path = get_transport_and_path_from_url(url)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5609, in get_transport_and_path_from_url
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_http_port (tests.test_client.TestGetTransportAndPathFromUrl.test_http_port)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_client.py", line 1171, in test_http_port
+    c, path = get_transport_and_path_from_url(url)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5609, in get_transport_and_path_from_url
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_lfs (unittest.loader._FailedTest.test_lfs)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_lfs
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/tests/test_lfs.py", line 36, in <module>
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+
+======================================================================
+ERROR: test_get_vendor_for_pgp_signature (tests.test_signature.GetSignatureVendorForSignatureTests.test_get_vendor_for_pgp_signature)
+Test getting vendor for PGP signature.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 1011, in test_get_vendor_for_pgp_signature
+    vendor = get_signature_vendor_for_signature(pgp_sig)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1587, in get_signature_vendor_for_signature
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_get_vendor_for_ssh_signature (tests.test_signature.GetSignatureVendorForSignatureTests.test_get_vendor_for_ssh_signature)
+Test getting vendor for SSH signature.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 1005, in test_get_vendor_for_ssh_signature
+    vendor = get_signature_vendor_for_signature(ssh_sig)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1602, in get_signature_vendor_for_signature
+    raise ValueError(
+ValueError: No SSH vendor available (neither sshsig package nor ssh-keygen command)
+
+======================================================================
+ERROR: test_get_vendor_for_x509_signature (tests.test_signature.GetSignatureVendorForSignatureTests.test_get_vendor_for_x509_signature)
+Test getting vendor for X.509 signature.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 1017, in test_get_vendor_for_x509_signature
+    vendor = get_signature_vendor_for_signature(x509_sig)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1594, in get_signature_vendor_for_signature
+    raise ValueError("gpgsm command not available for X.509 signatures")
+ValueError: gpgsm command not available for X.509 signatures
+
+======================================================================
+ERROR: test_get_vendor_with_config (tests.test_signature.GetSignatureVendorForSignatureTests.test_get_vendor_with_config)
+Test that config is passed to vendor.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 1026, in test_get_vendor_with_config
+    vendor = get_signature_vendor_for_signature(pgp_sig, config=config)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1587, in get_signature_vendor_for_signature
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_config_passed_to_vendor (tests.test_signature.GetSignatureVendorTests.test_config_passed_to_vendor)
+Test that config is passed to the vendor.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 574, in test_config_passed_to_vendor
+    vendor = get_signature_vendor(format="openpgp", config=config)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1505, in get_signature_vendor
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_default_format (tests.test_signature.GetSignatureVendorTests.test_default_format)
+Test that default format is openpgp.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 531, in test_default_format
+    vendor = get_signature_vendor()
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1505, in get_signature_vendor
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_explicit_openpgp_format (tests.test_signature.GetSignatureVendorTests.test_explicit_openpgp_format)
+Test explicitly requesting openpgp format.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 536, in test_explicit_openpgp_format
+    vendor = get_signature_vendor(format="openpgp")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1505, in get_signature_vendor
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_format_case_insensitive (tests.test_signature.GetSignatureVendorTests.test_format_case_insensitive)
+Test that format is case-insensitive.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 549, in test_format_case_insensitive
+    vendor = get_signature_vendor(format="OpenPGP")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1505, in get_signature_vendor
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_format_from_config (tests.test_signature.GetSignatureVendorTests.test_format_from_config)
+Test reading format from config.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 544, in test_format_from_config
+    vendor = get_signature_vendor(config=config)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1505, in get_signature_vendor
+    raise ValueError(
+ValueError: No GPG vendor available (neither gpg package nor gpg command)
+
+======================================================================
+ERROR: test_ssh_format (tests.test_signature.GetSignatureVendorTests.test_ssh_format)
+Test requesting SSH format.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 581, in test_ssh_format
+    vendor = get_signature_vendor(format="ssh")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1518, in get_signature_vendor
+    raise ValueError("ssh-keygen command not available for SSH signatures")
+ValueError: ssh-keygen command not available for SSH signatures
+
+======================================================================
+ERROR: test_ssh_format_supported (tests.test_signature.GetSignatureVendorTests.test_ssh_format_supported)
+Test that ssh format is now supported.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 559, in test_ssh_format_supported
+    vendor = get_signature_vendor(format="ssh")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1518, in get_signature_vendor
+    raise ValueError("ssh-keygen command not available for SSH signatures")
+ValueError: ssh-keygen command not available for SSH signatures
+
+======================================================================
+ERROR: test_x509_format (tests.test_signature.GetSignatureVendorTests.test_x509_format)
+Test requesting X.509 format.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 587, in test_x509_format
+    vendor = get_signature_vendor(format="x509")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1512, in get_signature_vendor
+    raise ValueError("gpgsm command not available for X.509 signatures")
+ValueError: gpgsm command not available for X.509 signatures
+
+======================================================================
+ERROR: test_x509_format_supported (tests.test_signature.GetSignatureVendorTests.test_x509_format_supported)
+Test that x509 format is now supported.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_signature.py", line 554, in test_x509_format_supported
+    vendor = get_signature_vendor(format="x509")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/signature.py", line 1512, in get_signature_vendor
+    raise ValueError("gpgsm command not available for X.509 signatures")
+ValueError: gpgsm command not available for X.509 signatures
+
+======================================================================
+ERROR: test_pull (tests.porcelain.ServerTests.test_pull)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/__init__.py", line 11094, in test_pull
+    porcelain.pull(self.repo, url, "master")
+  File "/r/dulwich/dulwich/porcelain/__init__.py", line 3886, in pull
+    client, path = get_transport_and_path(
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push (tests.porcelain.ServerTests.test_push)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/__init__.py", line 11101, in test_push
+    porcelain.push(self.repo, url, "master")
+  File "/r/dulwich/dulwich/porcelain/__init__.py", line 3632, in push
+    client, path = get_transport_and_path(
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5766, in get_transport_and_path
+    return _get_transport_and_path_from_url(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 5671, in _get_transport_and_path_from_url
+    HttpGitClient.from_parsedurl(
+  File "/r/dulwich/dulwich/client.py", line 5326, in from_parsedurl
+    client: AbstractHttpGitClient = cls(
+                                    ^^^^
+  File "/r/dulwich/dulwich/client.py", line 5421, in __init__
+    self.pool_manager = default_urllib3_manager(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/client.py", line 4523, in default_urllib3_manager
+    import urllib3
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch (tests.porcelain.test_lfs.LFSTransferTests.test_fetch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 639, in test_fetch
+    self.assertEqual(1, porcelain.lfs_fetch(self.repo))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_all (tests.porcelain.test_lfs.LFSTransferTests.test_fetch_all)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 700, in test_fetch_all
+    self.assertEqual(4, porcelain.lfs_fetch(self.repo, all=True))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_all_ref (tests.porcelain.test_lfs.LFSTransferTests.test_fetch_all_ref)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 712, in test_fetch_all_ref
+    self.assertEqual(2, porcelain.lfs_fetch(self.repo, refs=[b"HEAD"], all=True))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_annotated_tag (tests.porcelain.test_lfs.LFSTransferTests.test_fetch_annotated_tag)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 669, in test_fetch_annotated_tag
+    self.assertEqual(1, porcelain.lfs_fetch(self.repo, refs=[b"refs/tags/v1"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_creates_store (tests.porcelain.test_lfs.LFSTransferTests.test_fetch_creates_store)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 650, in test_fetch_creates_store
+    self.assertEqual(1, porcelain.lfs_fetch(self.repo))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_ref (tests.porcelain.test_lfs.LFSTransferTests.test_fetch_ref)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 659, in test_fetch_ref
+    self.assertEqual(1, porcelain.lfs_fetch(self.repo, refs=[b"refs/heads/other"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_fetch_tree_ref (tests.porcelain.test_lfs.LFSTransferTests.test_fetch_tree_ref)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 677, in test_fetch_tree_ref
+    self.assertEqual(1, porcelain.lfs_fetch(self.repo, refs=[b"refs/tags/tree"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 599, in lfs_fetch
+    content = client.download(oid, size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_pull (tests.porcelain.test_lfs.LFSTransferTests.test_pull)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpycp9_z7x/.git/lfs/objects/09/d1/09d1965eeb3317cc73c40ec1df6b780710f249a2e4c5aa76b449a981fe56f229'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 653, in lfs_pull
+    with store.open_object(pointer.oid) as lfs_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: '09d1965eeb3317cc73c40ec1df6b780710f249a2e4c5aa76b449a981fe56f229'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 779, in test_pull
+    self.assertEqual(4, porcelain.lfs_pull(self.repo))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 656, in lfs_pull
+    content = client.download(pointer.oid, pointer.size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_pull_ignores_skip_smudge (tests.porcelain.test_lfs.LFSTransferTests.test_pull_ignores_skip_smudge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmp6cosieoh/.git/lfs/objects/13/08/130850d466fa1c9f5e29116aac0c96bef5e620cb5e136e0f5d70d8cd3e5548c4'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 653, in lfs_pull
+    with store.open_object(pointer.oid) as lfs_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: '130850d466fa1c9f5e29116aac0c96bef5e620cb5e136e0f5d70d8cd3e5548c4'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 831, in test_pull_ignores_skip_smudge
+    self.assertEqual(1, porcelain.lfs_pull(self.repo))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 656, in lfs_pull
+    content = client.download(pointer.oid, pointer.size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_pull_symlink (tests.porcelain.test_lfs.LFSTransferTests.test_pull_symlink)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpcgue1r6m/.git/lfs/objects/ed/70/ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 653, in lfs_pull
+    with store.open_object(pointer.oid) as lfs_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: 'ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 855, in test_pull_symlink
+    self.assertEqual(1, porcelain.lfs_pull(self.repo))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 656, in lfs_pull
+    content = client.download(pointer.oid, pointer.size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_pull_updates_index (tests.porcelain.test_lfs.LFSTransferTests.test_pull_updates_index)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmplu_4uocm/.git/lfs/objects/13/08/130850d466fa1c9f5e29116aac0c96bef5e620cb5e136e0f5d70d8cd3e5548c4'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 653, in lfs_pull
+    with store.open_object(pointer.oid) as lfs_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: '130850d466fa1c9f5e29116aac0c96bef5e620cb5e136e0f5d70d8cd3e5548c4'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 811, in test_pull_updates_index
+    self.assertEqual(1, porcelain.lfs_pull(self.repo))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 656, in lfs_pull
+    content = client.download(pointer.oid, pointer.size)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 804, in download
+    batch_resp = self.batch("download", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push (tests.porcelain.test_lfs.LFSTransferTests.test_push)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 871, in test_push
+    self.assertEqual(2, porcelain.lfs_push(self.repo, refs=[b"HEAD"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 765, in lfs_push
+    client.upload(oid, size, content)
+  File "/r/dulwich/dulwich/lfs.py", line 874, in upload
+    actions = self._upload_actions(oid, size, ref)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 842, in _upload_actions
+    batch_resp = self.batch("upload", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push_all (tests.porcelain.test_lfs.LFSTransferTests.test_push_all)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 911, in test_push_all
+    self.assertEqual(3, porcelain.lfs_push(self.repo, all=True))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 765, in lfs_push
+    client.upload(oid, size, content)
+  File "/r/dulwich/dulwich/lfs.py", line 874, in upload
+    actions = self._upload_actions(oid, size, ref)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 842, in _upload_actions
+    batch_resp = self.batch("upload", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push_missing_object (tests.porcelain.test_lfs.LFSTransferTests.test_push_missing_object)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpp1bhwn34/.git/lfs/objects/ff/a6/ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 747, in lfs_push
+    with store.open_object(oid):
+         ^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: 'ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 929, in test_push_missing_object
+    porcelain.lfs_push(self.repo, refs=[b"HEAD"])
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 750, in lfs_push
+    if not client.has_object(oid, size):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 861, in has_object
+    return self._upload_actions(oid, size, ref) is None
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 842, in _upload_actions
+    batch_resp = self.batch("upload", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push_missing_object_allow_incomplete (tests.porcelain.test_lfs.LFSTransferTests.test_push_missing_object_allow_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpkgrk85l0/.git/lfs/objects/ff/a6/ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 747, in lfs_push
+    with store.open_object(oid):
+         ^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: 'ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 943, in test_push_missing_object_allow_incomplete
+    self.assertEqual(1, porcelain.lfs_push(self.repo, refs=[b"HEAD"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 750, in lfs_push
+    if not client.has_object(oid, size):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 861, in has_object
+    return self._upload_actions(oid, size, ref) is None
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 842, in _upload_actions
+    batch_resp = self.batch("upload", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push_missing_object_on_remote (tests.porcelain.test_lfs.LFSTransferTests.test_push_missing_object_on_remote)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/lfs.py", line 152, in open_object
+    return open(self._sha_path(sha), "rb")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpldrexfd8/.git/lfs/objects/b7/11/b71199ebd070b36beab7317920c2c2f1d777df8d05e5527d8458fda57cb17a7a'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 747, in lfs_push
+    with store.open_object(oid):
+         ^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 154, in open_object
+    raise KeyError(sha) from exc
+KeyError: 'b71199ebd070b36beab7317920c2c2f1d777df8d05e5527d8458fda57cb17a7a'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 954, in test_push_missing_object_on_remote
+    self.assertEqual(1, porcelain.lfs_push(self.repo, refs=[b"HEAD"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 750, in lfs_push
+    if not client.has_object(oid, size):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 861, in has_object
+    return self._upload_actions(oid, size, ref) is None
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 842, in _upload_actions
+    batch_resp = self.batch("upload", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+ERROR: test_push_skips_remote_tracking (tests.porcelain.test_lfs.LFSTransferTests.test_push_skips_remote_tracking)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/porcelain/test_lfs.py", line 892, in test_push_skips_remote_tracking
+    self.assertEqual(1, porcelain.lfs_push(self.repo, refs=[b"HEAD"]))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/porcelain/lfs.py", line 765, in lfs_push
+    client.upload(oid, size, content)
+  File "/r/dulwich/dulwich/lfs.py", line 874, in upload
+    actions = self._upload_actions(oid, size, ref)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 842, in _upload_actions
+    batch_resp = self.batch("upload", [{"oid": oid, "size": size}], ref)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 722, in batch
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 689, in _make_request
+    response = self._request(method, url, req_headers, data)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/r/dulwich/dulwich/lfs.py", line 661, in _request
+    import urllib3.exceptions
+ModuleNotFoundError: No module named 'urllib3'
+
+======================================================================
+FAIL: test_local_modifications_ioerror (tests.test_sparse_patterns.ApplyIncludedPathsTests.test_local_modifications_ioerror)
+Test handling of PermissionError/OSError when checking for local modifications.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/test_sparse_patterns.py", line 713, in test_local_modifications_ioerror
+    with self.assertRaises((PermissionError, OSError)):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (<class 'PermissionError'>, <class 'OSError'>) not raised
+
+======================================================================
+FAIL: test_filter_branch_index_filter (tests.cli.test_cli.FilterBranchCommandTest.test_filter_branch_index_filter)
+Test filter-branch with index filter.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/r/dulwich/tests/cli/test_cli.py", line 1691, in test_filter_branch_index_filter
+    self.assertEqual(result, 0)
+AssertionError: 1 != 0
+
+----------------------------------------------------------------------
+Ran 4995 tests in 34.019s
+
+FAILED (failures=2, errors=115, skipped=759, expected failures=1)

@@ -1,0 +1,5 @@
+== P2-py7s24 http 9.33s mem=64 iso=d671e5bb isolateRun=2 recycles=0 replays=0 synced=False saveErrors=3 memLimitLogs=9 err=Error: disk not synced: synced=false, saveErrors=3; the run's writes to /data may be lost
+    at #selftest (file:///bundle/index.js:37362:15)
+    at async _VM.selftest (file:///bundle/index.js:37182:1
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=5613 code=120 runs=[('/data/py/bin/python3', 'exit', 120, 89915392)] out=

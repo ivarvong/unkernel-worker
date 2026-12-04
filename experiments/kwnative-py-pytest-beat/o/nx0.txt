@@ -1,0 +1,26 @@
+........................................................................ [ 91%]
+..........................................................s............. [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+......ss................................................................ [ 94%]
+..........................s............................................. [ 95%]
+..............................................ssssssssssssssssssssssssss [ 96%]
+sssssssssssssss......................................................... [ 97%]
+.....................................s.................................. [ 97%]
+............................ssssss...................................... [ 98%]
+........................................sssss..ssssss................... [ 99%]
+........................................................................ [100%]
+============================= slowest 10 durations =============================
+0.98s call     algorithms/flow/tests/test_gomory_hu.py::TestGomoryHuTree::test_davis_southern_women_graph
+0.94s call     algorithms/flow/tests/test_gomory_hu.py::TestGomoryHuTree::test_karate_club_graph
+0.76s call     algorithms/isomorphism/tests/test_tree_isomorphism.py::test_tree_isomorphic_all_non_isomorphic_trees_relabeled[14]
+0.69s call     algorithms/approximation/tests/test_kcomponents.py::test_example_1_detail_3_and_4
+0.69s call     algorithms/approximation/tests/test_kcomponents.py::test_example_1
+0.67s call     algorithms/tests/test_graph_hashing.py::test_trivial_labels_isomorphism_directed
+0.66s call     algorithms/approximation/tests/test_kcomponents.py::test_torrents_and_ferraro_graph
+0.65s call     algorithms/connectivity/tests/test_connectivity.py::test_articulation_points
+0.63s call     algorithms/isomorphism/tests/test_isomorphvf2.py::TestVF2GraphDB::test_subgraph_monomorphic
+0.61s call     algorithms/isomorphism/tests/test_tree_isomorphism.py::test_tree_isomorphism_all_non_isomorphic_pairs[11]
+8665 passed, 400 skipped, 741 xfailed in 59.80s
+wall=60.915

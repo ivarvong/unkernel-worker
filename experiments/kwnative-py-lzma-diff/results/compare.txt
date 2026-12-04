@@ -1,0 +1,2 @@
+lines container=56 guest=56 ALL_EQUAL True
+cpu ['sum=be753732231f'] vs ['sum=be753732231f']

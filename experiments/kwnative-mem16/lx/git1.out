@@ -1,0 +1,36 @@
+git version 2.47.3
+aarch64
+8
+3.21.10
+hint: Using 'master' as the name for the initial branch. This default branch name
+hint: is subject to change. To configure the initial branch name to use in all
+hint: of your new repositories, which will suppress this warning, call:
+hint:
+hint: 	git config --global init.defaultBranch <name>
+hint:
+hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+hint: 'development'. The just-created branch can be renamed via this command:
+hint:
+hint: 	git branch -m <name>
+9f380873acb1c838daa78880f8ec6e8cf4179a1b
+in-pack: 37810
+LX status n=1 s=0.0381 out=4b5a5948be484138 
+LX status n=2 s=0.0318 out=4b5a5948be484138 
+LX status n=3 s=0.0314 out=4b5a5948be484138 
+LX status 	Maximum resident set size (kbytes): 5196
+LX log n=1 s=0.0032 out=023103fb588647ee 
+LX log n=2 s=0.0034 out=023103fb588647ee 
+LX log n=3 s=0.0032 out=023103fb588647ee 
+LX log 	Maximum resident set size (kbytes): 4224
+LX diff n=1 s=0.0560 out=08d411c602659b0b 
+LX diff n=2 s=0.0570 out=08d411c602659b0b 
+LX diff n=3 s=0.0548 out=08d411c602659b0b 
+LX diff 	Maximum resident set size (kbytes): 10508
+LX fsck n=1 s=17.6868 out=e3b0c44298fc1c14 
+LX fsck n=2 s=-15.4154 out=e3b0c44298fc1c14 
+LX fsck n=3 s=1.1486 out=e3b0c44298fc1c14 
+LX fsck 	Maximum resident set size (kbytes): 41044
+LX repack n=1 s=4.3717 out=in-pack: 37810 
+LX repack n=2 s=4.3219 out=in-pack: 37810 
+LX repack n=3 s=4.3429 out=in-pack: 37810 
+LX repack 	Maximum resident set size (kbytes): 48132

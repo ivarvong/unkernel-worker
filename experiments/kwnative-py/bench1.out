@@ -1,0 +1,267 @@
+== warm http 1.91s mem=64 iso=48a42b4c isolateRun=10 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== B-pass-R1-1 http 0.93s mem=64 iso=48a42b4c isolateRun=11 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+== B-pass-R11-1 http 1.38s mem=64 iso=48a42b4c isolateRun=12 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [10] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+== B-smoke-R1-1 http 0.92s mem=64 iso=48a42b4c isolateRun=13 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-smoke-R11-1 http 1.46s mem=64 iso=48a42b4c isolateRun=14 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [6] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-imports-R1-1 http 1.35s mem=64 iso=48a42b4c isolateRun=15 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=2 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+== B-imports-R11-1 http 2.63s mem=64 iso=48a42b4c isolateRun=16 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [9] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+== B-cpu-R1-1 http 2.58s mem=64 iso=48a42b4c isolateRun=17 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== B-cpu-R4-1 http 5.06s mem=64 iso=48a42b4c isolateRun=18 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [3] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== B-pass-R1-2 http 0.89s mem=64 iso=48a42b4c isolateRun=19 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+== B-pass-R11-2 http 1.57s mem=64 iso=48a42b4c isolateRun=20 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [9] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+== B-smoke-R1-2 http 0.99s mem=64 iso=48a42b4c isolateRun=21 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-smoke-R11-2 http 1.52s mem=64 iso=48a42b4c isolateRun=22 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [6] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-imports-R1-2 http 1.56s mem=64 iso=48a42b4c isolateRun=23 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+== B-imports-R11-2 http 3.06s mem=64 iso=48a42b4c isolateRun=24 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [8] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+== B-cpu-R1-2 http 2.42s mem=64 iso=48a42b4c isolateRun=25 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== B-cpu-R4-2 http 5.20s mem=64 iso=48a42b4c isolateRun=26 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [3] ms=649 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [5] ms=2670 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== B-pass-R1-3 http 0.86s mem=64 iso=48a42b4c isolateRun=27 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+== B-pass-R11-3 http 1.38s mem=64 iso=48a42b4c isolateRun=28 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [9] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=
+== B-smoke-R1-3 http 1.00s mem=64 iso=48a42b4c isolateRun=29 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-smoke-R11-3 http 1.71s mem=64 iso=48a42b4c isolateRun=30 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [6] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-imports-R1-3 http 1.36s mem=64 iso=48a42b4c isolateRun=31 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+== B-imports-R11-3 http 2.94s mem=64 iso=48a42b4c isolateRun=32 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [9] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+  [12] ms=409 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 27525120)] out=IMPORTS ok
+== B-cpu-R1-3 http 1.93s mem=64 iso=48a42b4c isolateRun=33 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== B-cpu-R4-3 http 5.91s mem=64 iso=48a42b4c isolateRun=34 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 17104896)] out=prep
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [3] ms=37 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+  [5] ms=3753 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=sum=be753732231f
+== bis-py20-1 http 2.08s mem=64 iso=48a42b4c isolateRun=35 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [13] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [14] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [15] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [16] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [17] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [18] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [19] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [20] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== bis-py20-2 http 2.77s mem=64 iso=48a42b4c isolateRun=36 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [3] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [9] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [13] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [14] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [15] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [16] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [17] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [18] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [19] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [20] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== bis-py20-3 http 2.37s mem=64 iso=48a42b4c isolateRun=37 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=0 runs=[] out=
+  [1] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [2] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [3] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [4] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [5] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [6] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [7] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [8] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [9] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [10] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [11] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [12] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [13] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [14] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [15] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [16] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [17] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [18] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [19] ms=1 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+  [20] ms=0 code=0 runs=[('/data/py/bin/python3', 'exit', 0, 19267584)] out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+== B-final http 0.81s mem=64 iso=48a42b4c isolateRun=38 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=0 code=126 runs=[] out=kwwasi: connect to the host (vsock port 1021): Connection reset by peer

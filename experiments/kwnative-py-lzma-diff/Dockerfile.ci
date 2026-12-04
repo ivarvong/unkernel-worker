@@ -1,0 +1,2 @@
+FROM ukpyci:3.21.10
+RUN apk update && apk add --no-cache diffutils=3.10-r0 patch=2.7.6-r10 xz=5.8.4-r0 && rm -rf /var/cache/apk/*
