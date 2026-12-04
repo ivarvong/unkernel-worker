@@ -1,0 +1,12 @@
+706c706
+<     EA = '(global $delta i32 (i32.const %d)) (func $ea (param $a i64) (result i32) (i32.add (i32.and (i32.wrap_i64 (local.get $a)) (i32.const 0x3fffffff)) (global.get $delta)))' % int(os.environ.get('DELTA', '0'))
+---
+>     EA = '(global $delta i32 (i32.const %d)) (func $ea (param $a i64) (result i32) (i32.add (i32.and (i32.wrap_i64 (local.get $a)) (i32.const %s)) (global.get $delta)))' % (int(os.environ.get('DELTA', '0')), os.environ.get('MASK', '0x3fffffff'))
+728c728
+<  (import "env" "mem" (memory 8192))
+---
+>  (import "env" "mem" (memory @MEMPAGES@))
+750c750
+< open(OUT, 'w').write(mod)
+---
+> open(OUT, 'w').write(mod.replace('@MEMPAGES@', os.environ.get('MEMPAGES', '8192')))

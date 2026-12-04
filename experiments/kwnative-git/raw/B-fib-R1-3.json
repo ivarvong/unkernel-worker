@@ -1,0 +1,1 @@
+{"reps":[{"code":0,"error":null,"st":{"sys":10,"mmap":0,"munmap":0,"brk":0,"enomem":0,"peakMapped":0,"mapped":0,"unknown":{}},"memBytes":33554432,"out":"fib36 ck=0000000000e3d1b0 us=0\n","dateMs":0,"perfMs":0}],"isolate":"b4aa6004","isolateRun":19,"wallMs":128,"version":"0befbf9d-fe1f-4fc0-ae78-cd81479dd696"}

@@ -1,0 +1,170 @@
+== B-fib-R1-1 http 0.375s wallMs=124 iso=c23b8c38 isolateRun=2 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+== B-fib-R4-1 http 0.627s wallMs=483 iso=c23b8c38 isolateRun=3 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+== B-nbody-R1-1 http 2.051s wallMs=1855 iso=b4aa6004 isolateRun=1 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+== B-nbody-R4-1 http 3.790s wallMs=3649 iso=b4aa6004 isolateRun=2 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [3] code=0 dateMs=1228 perfMs=1228 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+== B-qsort-R1-1 http 0.562s wallMs=400 iso=b4aa6004 isolateRun=3 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+== B-qsort-R4-1 http 2.035s wallMs=1561 iso=b4aa6004 isolateRun=4 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+== B-sha-R1-1 http 0.306s wallMs=176 iso=b4aa6004 isolateRun=5 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+== B-sha-R4-1 http 0.925s wallMs=745 iso=b4aa6004 isolateRun=6 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+== B-chase-R1-1 http 0.305s wallMs=152 iso=b4aa6004 isolateRun=7 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+== B-chase-R4-1 http 0.806s wallMs=614 iso=b4aa6004 isolateRun=8 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+== B-LF-R1-1 http 1.167s wallMs=1036 iso=d7bff603 isolateRun=1 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+== B-LF-R4-1 http 2.685s wallMs=2527 iso=d7bff603 isolateRun=2 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+== B-LT-R1-1 http 0.374s wallMs=221 iso=ccd8e8b3 isolateRun=1 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+== B-LT-R4-1 http 0.471s wallMs=274 iso=ccd8e8b3 isolateRun=2 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+== B-LS-R1-1 http 0.570s wallMs=422 iso=ccd8e8b3 isolateRun=3 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+== B-LS-R4-1 http 1.482s wallMs=1334 iso=ccd8e8b3 isolateRun=4 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+== B-fib-R1-2 http 0.295s wallMs=129 iso=b4aa6004 isolateRun=9 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+== B-fib-R4-2 http 0.615s wallMs=489 iso=b4aa6004 isolateRun=10 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+== B-nbody-R1-2 http 1.178s wallMs=963 iso=b4aa6004 isolateRun=11 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+== B-nbody-R4-2 http 3.795s wallMs=3660 iso=b4aa6004 isolateRun=12 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [3] code=0 dateMs=1032 perfMs=1032 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+== B-qsort-R1-2 http 0.588s wallMs=377 iso=b4aa6004 isolateRun=13 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+== B-qsort-R4-2 http 1.548s wallMs=1411 iso=b4aa6004 isolateRun=14 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+== B-sha-R1-2 http 0.408s wallMs=156 iso=b4aa6004 isolateRun=15 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+== B-sha-R4-2 http 0.848s wallMs=679 iso=b4aa6004 isolateRun=16 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+== B-chase-R1-2 http 0.263s wallMs=128 iso=b4aa6004 isolateRun=17 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+== B-chase-R4-2 http 0.669s wallMs=530 iso=b4aa6004 isolateRun=18 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+== B-LF-R1-2 http 0.976s wallMs=754 iso=ccd8e8b3 isolateRun=5 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+== B-LF-R4-2 http 3.245s wallMs=3046 iso=ccd8e8b3 isolateRun=6 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [3] code=0 dateMs=720 perfMs=720 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+== B-LT-R1-2 http 0.213s wallMs=79 iso=ccd8e8b3 isolateRun=7 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+== B-LT-R4-2 http 0.394s wallMs=269 iso=ccd8e8b3 isolateRun=8 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+== B-LS-R1-2 http 0.439s wallMs=301 iso=ccd8e8b3 isolateRun=9 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+== B-LS-R4-2 http 1.465s wallMs=1215 iso=ccd8e8b3 isolateRun=10 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+== B-fib-R1-3 http 0.314s wallMs=128 iso=b4aa6004 isolateRun=19 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+== B-fib-R4-3 http 0.675s wallMs=479 iso=b4aa6004 isolateRun=20 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'
+== B-nbody-R1-3 http 1.039s wallMs=881 iso=b4aa6004 isolateRun=21 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+== B-nbody-R4-3 http 3.587s wallMs=3399 iso=b4aa6004 isolateRun=22 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+  [3] code=0 dateMs=1161 perfMs=1161 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='nbody5M ck=0000000fd58ba296 us=0'
+== B-qsort-R1-3 http 0.491s wallMs=363 iso=b4aa6004 isolateRun=23 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+== B-qsort-R4-3 http 1.550s wallMs=1426 iso=b4aa6004 isolateRun=24 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8003584, "mapped": 0, "unknown": {}} out='qsort2M ck=4a8fb86a49cabe9b us=0'
+== B-sha-R1-3 http 0.331s wallMs=165 iso=b4aa6004 isolateRun=25 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+== B-sha-R4-3 http 0.912s wallMs=626 iso=b4aa6004 isolateRun=26 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 1, "munmap": 1, "brk": 0, "enomem": 0, "peakMapped": 8392704, "mapped": 0, "unknown": {}} out='sha256_8M ck=f5c3b8c94787740e us=0'
+== B-chase-R1-3 http 0.290s wallMs=133 iso=b4aa6004 isolateRun=27 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+== B-chase-R4-3 http 0.691s wallMs=527 iso=b4aa6004 isolateRun=28 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 12, "mmap": 2, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 12591104, "mapped": 12591104, "unknown": {}} out='chase5M ck=0000013fffd80000 us=0'
+== B-LF-R1-3 http 0.912s wallMs=771 iso=ccd8e8b3 isolateRun=11 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+== B-LF-R4-3 http 3.506s wallMs=3161 iso=ccd8e8b3 isolateRun=12 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+  [3] code=0 dateMs=1093 perfMs=1093 err=None st={"sys": 233, "mmap": 111, "munmap": 111, "brk": 0, "enomem": 0, "peakMapped": 7335936, "mapped": 7274496, "unknown": {"123": 1}} out='luafib32\t2178309'
+== B-LT-R1-3 http 0.308s wallMs=76 iso=ccd8e8b3 isolateRun=13 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+== B-LT-R4-3 http 0.489s wallMs=274 iso=ccd8e8b3 isolateRun=14 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 277, "mmap": 130, "munmap": 130, "brk": 0, "enomem": 0, "peakMapped": 14098432, "mapped": 7995392, "unknown": {"123": 1}} out='luatab250k\t124875000'
+== B-LS-R1-3 http 0.515s wallMs=346 iso=ccd8e8b3 isolateRun=15 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+== B-LS-R4-3 http 1.581s wallMs=1366 iso=ccd8e8b3 isolateRun=16 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [1] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [2] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+  [3] code=0 dateMs=0 perfMs=0 err=None st={"sys": 466, "mmap": 216, "munmap": 222, "brk": 0, "enomem": 0, "peakMapped": 17195008, "mapped": 12713984, "unknown": {"123": 1}} out='luastr100k\t588894'
+== B-final http 0.262s wallMs=125 iso=b4aa6004 isolateRun=29 err=None
+  [0] code=0 dateMs=0 perfMs=0 err=None st={"sys": 10, "mmap": 0, "munmap": 0, "brk": 0, "enomem": 0, "peakMapped": 0, "mapped": 0, "unknown": {}} out='fib36 ck=0000000000e3d1b0 us=0'

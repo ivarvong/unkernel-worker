@@ -35,6 +35,7 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
 export { WasmHost } from "./wasmexec.ts";
+import { aotRun, isProg } from "./aot-host.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -2815,7 +2816,7 @@ async function publicHttp(req: Request, env: Env, vm: string, path: PublicPath):
 	return { req: new Request(req.url, { method: "POST", headers: h, body }), route };
 }
 
-interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher }
+interface Env { PUBLIC_RL?: RateLimit; PUBLIC_POST_RL?: RateLimit; VM?: DurableObjectNamespace; RUN_TOKEN?: string; VM_TOKEN?: string; REDIS_VM?: string; REDIS_PORTS?: string; REDIS_REQUIREPASS?: string; REDIS_MAXMEMORY?: string; GOLDEN?: R2Bucket; ASSETS?: Fetcher; LOADER?: Parameters<typeof aotRun>[0]; VERSION?: { id: string } }
 
 /** Forced telemetry's sample period (KPROF_PERIOD, user instructions; unset, 0 or invalid: off). */
 function kprofPeriod(env: unknown): number | undefined {
@@ -3075,6 +3076,18 @@ export default {
 			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+		}
+		// POST /aot {"prog": "bench32"|"lua", "args": [...], "reps": n}: an AOT-translated aarch64 ELF in a Loader isolate (src/aot-host.ts).
+		if (url.pathname === "/aot" && req.method === "POST") {
+			if (!env.RUN_TOKEN || !env.LOADER) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const b: unknown = await req.json().catch(() => null);
+			const o = typeof b === "object" && b !== null ? (b as Record<string, unknown>) : {};
+			const args = Array.isArray(o.args) && o.args.every((x) => typeof x === "string") ? (o.args as string[]) : [];
+			if (!isProg(o.prog)) return Response.json({ error: "prog: bench32 | lua" }, { status: 400 });
+			const t0 = Date.now();
+			try { return Response.json({ ...(await aotRun(env.LOADER, o.prog, args, typeof o.reps === "number" ? o.reps : 1)), wallMs: Date.now() - t0, version: env.VERSION?.id ?? null }); }
+			catch (e) { return Response.json({ error: String(e), wallMs: Date.now() - t0 }, { status: 500 }); }
 		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);

@@ -62,3 +62,5 @@ dev/provision-*.log
 dev/node_modules
 dev/env.prod
 dev/deploy.log
+# AOT bench modules and ELFs (experiments/kwnative-git/aot/build.sh)
+src/aot/*.bin

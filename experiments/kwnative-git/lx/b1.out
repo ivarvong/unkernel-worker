@@ -1,0 +1,27 @@
+aarch64
+LXB n=1 fib36 ck=0000000000e3d1b0 us=42398
+LXB n=1 nbody5M ck=0000000fd58ba296 us=318651
+LXB n=1 qsort2M ck=4a8fb86a49cabe9b us=189498
+LXB n=1 sha256_8M ck=f5c3b8c94787740e us=52853
+LXB n=1 chase5M ck=0000013fffd80000 us=595177
+LXL n=1 luafib32	2178309	134674
+LXL n=1 luatab250k	124875000	6932
+LXL n=1 luastr100k	588894	55923
+LXB n=2 fib36 ck=0000000000e3d1b0 us=38491
+LXB n=2 nbody5M ck=0000000fd58ba296 us=297818
+LXB n=2 qsort2M ck=4a8fb86a49cabe9b us=197457
+LXB n=2 sha256_8M ck=f5c3b8c94787740e us=51320
+LXB n=2 chase5M ck=0000013fffd80000 us=418518
+LXL n=2 luafib32	2178309	121001
+LXL n=2 luatab250k	124875000	13678
+LXL n=2 luastr100k	588894	76059
+LXB n=3 fib36 ck=0000000000e3d1b0 us=39202
+LXB n=3 nbody5M ck=0000000fd58ba296 us=287994
+LXB n=3 qsort2M ck=4a8fb86a49cabe9b us=190949
+LXB n=3 sha256_8M ck=f5c3b8c94787740e us=45570
+LXB n=3 chase5M ck=0000013fffd80000 us=294130
+LXL n=3 luafib32	2178309	112287
+LXL n=3 luatab250k	124875000	5735
+LXL n=3 luastr100k	588894	52030
+RSS bench32 	Maximum resident set size (kbytes): 12304
+RSS lua 	Maximum resident set size (kbytes): 15104

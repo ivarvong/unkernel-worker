@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// aotrun.js: the syscall host for an AOT-translated aarch64 static ELF (aot3.py ABI3, MODEL=M, MASK=0x01ffffff,
+// memory 512 512 = 32 MiB). Pure JS (no Node or Workers APIs), so the same text runs under node and inside a
+// Worker Loader isolate. Every guest VA lives below 32 MiB, so the translated code's `va & mask` is the identity:
+//   0x00100000 + text   dispatch table (aot3.py)      0x00800000 + text   indirect map (aot3.py)
+//   0x01000000 ...      the ELF's PT_LOADs, then brk (up to BRK_MAX)
+//   mmap: first fit in HOLES, munmap returns the range (coalesced)   0x01f00000..0x02000000 stack (1 MiB)
+// A request that does not fit returns -ENOMEM (the program sees malloc fail); nothing is written outside the arena.
+export const PAGES = 512, ARENA = PAGES * 65536, MASK = ARENA - 1;
+const PAGE = 4096, BRK_MAX = 0x01100000, STACK_TOP = 0x02000000, STACK = 1 << 20;
+const ENOMEM = -12, ENOSYS = -38;
+export function runAot({ mod, elf, argv, now, write, memory = null }) {
+	// memory: a 32 MiB Memory to reuse across runs (zeroed here), so repeated runs do not leave 32 MiB garbage each
+	const mem = memory ?? new WebAssembly.Memory({ initial: PAGES, maximum: PAGES });
+	if (mem.buffer.byteLength !== ARENA) throw new Error(`memory of ${mem.buffer.byteLength} B, not ${ARENA}`);
+	const M8 = new Uint8Array(mem.buffer), MV = new DataView(mem.buffer);
+	M8.fill(0);
+	const dv = new DataView(elf.buffer, elf.byteOffset, elf.byteLength);
+	const text = Number(dv.getBigUint64(0x20, true)), phnum = dv.getUint16(0x38, true);
+	let brkEnd = 0, phdrAddr = 0, lo = Infinity;
+	for (let k = 0; k < phnum; k++) {
+		const o = text + k * 56;
+		if (dv.getUint32(o, true) !== 1) continue;
+		const off = Number(dv.getBigUint64(o + 8, true)), va = Number(dv.getBigUint64(o + 16, true));
+		const fsz = Number(dv.getBigUint64(o + 32, true)), msz = Number(dv.getBigUint64(o + 40, true));
+		if (va + msz > BRK_MAX) throw new Error(`PT_LOAD 0x${va.toString(16)}+0x${msz.toString(16)} outside the arena layout`);
+		M8.set(elf.subarray(off, off + fsz), va); lo = Math.min(lo, va);
+		brkEnd = Math.max(brkEnd, va + msz); if (off === 0) phdrAddr = va + text;
+	}
+	if (lo < 0x01000000) throw new Error(`ELF linked at 0x${lo.toString(16)}, below 16 MiB`);
+	brkEnd = Math.ceil(brkEnd / PAGE) * PAGE; const brkStart = brkEnd;
+	// free ranges [start, end), sorted; the tables at 0x100000 and 0x800000 take at most 1 MiB each
+	const REGIONS = [[0x00200000, 0x00800000], [0x00900000, 0x01000000], [BRK_MAX, STACK_TOP - STACK]];
+	let holes = REGIONS.map((r) => [...r]);
+	const st = { sys: 0, mmap: 0, munmap: 0, brk: 0, enomem: 0, peakMapped: 0, mapped: 0, unknown: {} };
+	const mmap = (len) => {
+		for (let i = 0; i < holes.length; i++) {
+			const [s, e] = holes[i];
+			if (e - s < len) continue;
+			if (e - s === len) holes.splice(i, 1); else holes[i] = [s + len, e];
+			M8.fill(0, s, s + len); st.mapped += len; st.peakMapped = Math.max(st.peakMapped, st.mapped);
+			return s;
+		}
+		st.enomem++; return ENOMEM;
+	};
+	const munmap = (a, len) => {
+		if (!REGIONS.some(([s, e]) => a >= s && a + len <= e)) return -22; // not a mapping of ours: EINVAL
+		st.mapped -= len; holes.push([a, a + len]); holes.sort((x, y) => x[0] - y[0]);
+		const m = []; for (const h of holes) { const l = m[m.length - 1]; if (l && l[1] >= h[0]) l[1] = Math.max(l[1], h[1]); else m.push([...h]); }
+		holes = m; return 0;
+	};
+	const w64 = (a, v) => MV.setBigUint64(a, BigInt.asUintN(64, BigInt(v)), true);
+	const r64 = (a) => Number(MV.getBigUint64(a, true));
+	// stack: argc, argv[], 0, envp 0, auxv
+	let strp = STACK_TOP - 4096 + 1024; const argp = [];
+	const enc = new TextEncoder();
+	for (const a of argv) { const b = enc.encode(a + "\0"); M8.set(b, strp); argp.push(strp); strp += b.length; }
+	const rnd = STACK_TOP - 128;
+	const aux = [[6, PAGE], [3, phdrAddr], [4, 56], [5, phnum], [25, rnd], [9, 0], [0, 0]];
+	const sp = STACK_TOP - 4096 - 2048;
+	[argv.length, ...argp, 0, 0, ...aux.flat()].forEach((v, i) => w64(sp + 8 * i, v));
+	class Exit { constructor(c) { this.code = c; } }
+	let X = null;
+	const dec = new TextDecoder();
+	const out = (p, l) => write(dec.decode(M8.subarray(p, p + l)));
+	const ret = (v) => { X.x0.value = BigInt.asUintN(64, BigInt(v)); };
+	function svc() {
+		st.sys++;
+		const n = Number(X.x8.value), a = [X.x0.value, X.x1.value, X.x2.value].map((v) => Number(BigInt.asUintN(32, v)));
+		switch (n) {
+			case 64: if (a[0] !== 1 && a[0] !== 2) return ret(-9); out(a[1], a[2]); return ret(a[2]);
+			case 66: { let tot = 0; for (let k = 0; k < a[2]; k++) { const b = r64(a[1] + 16 * k), l = r64(a[1] + 16 * k + 8); out(b, l); tot += l; } return ret(tot); }
+			case 93: case 94: throw new Exit(Number(BigInt.asIntN(32, X.x0.value)));
+			case 96: return ret(1);
+			case 214: { st.brk++; const want = Number(X.x0.value);
+				if (want > brkEnd && want <= BRK_MAX) { M8.fill(0, brkEnd, want); brkEnd = want; }
+				return ret(want >= brkStart && want <= brkEnd ? want : brkEnd); }
+			case 222: { st.mmap++; const fl = Number(X.x3.value); if ((fl & 0x10) || !(fl & 0x20)) return ret(ENOMEM); // anonymous only, no MAP_FIXED (a hint is ignored)
+				const len = Math.ceil(Number(X.x1.value) / PAGE) * PAGE; return ret(mmap(len)); }
+			case 215: st.munmap++; return ret(munmap(Number(X.x0.value), Math.ceil(Number(X.x1.value) / PAGE) * PAGE));
+			case 226: case 233: case 135: case 134: case 99: return ret(0);
+			case 216: return ret(ENOMEM); // mremap: musl falls back to malloc + copy + free
+			case 29: return ret(-25);
+			case 113: { const ns = BigInt(Math.round(now() * 1e6)); w64(a[1], ns / 1000000000n); w64(a[1] + 8, ns % 1000000000n); return ret(0); }
+			default: st.unknown[n] = (st.unknown[n] ?? 0) + 1; return ret(ENOSYS);
+		}
+	}
+	const inst = new WebAssembly.Instance(mod, { env: { mem, svc, untr: (pc) => { throw new Error("untranslated pc 0x" + pc.toString(16)); } } });
+	X = inst.exports; X.init(); X.sp.value = BigInt(sp);
+	let code = 0, error = null;
+	try { X.run(); } catch (e) { if (e instanceof Exit) code = e.code; else { error = String(e && e.stack || e); code = 99; } }
+	return { code, error, st, memBytes: mem.buffer.byteLength };
+}
