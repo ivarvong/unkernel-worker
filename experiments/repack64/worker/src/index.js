@@ -114,9 +114,15 @@ async function runWasm(env, ex, job, argv) {
 	// plan's 256 small b*.desc files go into one R2 object + index (desc.bundle, desc.index.json) instead of 256 puts
 	// (measured 2026-12-04: plan waited 7.4 s of 14 s on puts/deletes); bounded by BUNDLE_MAX, beyond it plain puts
 	const bundleKey = keyOf("/work/desc.bundle"), bundleIdxKey = keyOf("/work/desc.index.json"), isDesc = (k) => /\/work\/b\d{3}\.desc$/.test(k);
+	let listed = false; const workPrefix = keyOf("/work") + "/";
 	const bundle = []; let bundleBytes = 0; let bidx = null;   // bidx: key -> [off, size] of a bundled desc (non-plan runs)
-	async function headSize(key) { if (pending.has(key)) await pending.get(key); if (bidx && bidx[key]) return bidx[key][1]; if (sizes.has(key)) return sizes.get(key); const h = await env.R.head(key); return h ? h.size : -1; }
-	async function listSizes(dir) { let cur; do { const l = await env.R.list({ prefix: keyOf(dir) + "/", cursor: cur }); for (const o of l.objects) sizes.set(o.key, o.size); cur = l.truncated ? l.cursor : undefined; } while (cur); }
+	async function headSize(key) { if (pending.has(key)) await pending.get(key); if (bidx && bidx[key]) return bidx[key][1]; if (sizes.has(key)) return sizes.get(key);
+		if (listed && key.startsWith(workPrefix)) return -1;   // /work was listed at run start and every write/unlink since updates sizes
+		const h = await env.R.head(key); return h ? h.size : -1; }
+	// R2 list under 64+ parallel bucket starts can fail with 10058 "Reduce your concurrent request rate" (measured
+	// 2026-12-04, z2): 4 tries, 200/800/3200 ms + jitter, then the run fails
+	async function retry(fn) { for (let i = 1; ; i++) { try { return await fn(); } catch (e) { if (i >= 4) throw e; st.retries = (st.retries ?? 0) + 1; await new Promise((r) => setTimeout(r, 200 * 4 ** (i - 1) * (0.5 + Math.random()))); } } }
+	async function listSizes(dir) { let cur; do { const l = await retry(() => env.R.list({ prefix: keyOf(dir) + "/", cursor: cur })); for (const o of l.objects) sizes.set(o.key, o.size); cur = l.truncated ? l.cursor : undefined; } while (cur); }
 	const str = (p, n) => dec.decode(u8().subarray(p, p + n));
 	const iovs = (ip, n) => { const d = dv(), a = []; for (let i = 0; i < n; i++) a.push([d.getUint32(ip + 8 * i, true), d.getUint32(ip + 8 * i + 4, true)]); return a; };
 	function gather(ip, n) { const v = iovs(ip, n); let t = 0; for (const [, l] of v) t += l; const b = new Uint8Array(t); let o = 0; const m = u8(); for (const [p, l] of v) { b.set(m.subarray(p, p + l), o); o += l; } return b; }
@@ -152,7 +158,7 @@ async function runWasm(env, ex, job, argv) {
 	// /work files are always read front to back (runs, descs, bucket parts): on open, prefetch the first blocks of this
 	// file and of the next 8 numbered siblings (b001.part -> b002..b009.part), whose sizes are known from the run's list
 	function openAhead(key, size) {
-		const m = /^(.*\D)(\d{3,4})(\.\w+)?$/.exec(key);
+		const m = /^(.*\D)(\d{3,4}|(?<=\.k)\d{2})((?:n\d{2})?\.\w+)?$/.exec(key);   // b001.part, nh0004, b164.k03n49.part
 		const files = [[key, size]];
 		if (m) for (let i = 1; i <= 8; i++) { const k2 = m[1] + String(+m[2] + i).padStart(m[2].length, "0") + (m[3] ?? ""); if (sizes.has(k2) && !pending.has(k2)) files.push([k2, sizes.get(k2)]); }   // never a sibling whose put is in flight
 		for (const [k, sz] of files) for (let b = 0; b < Math.min(4, Math.ceil(sz / BLK)); b++) pf(k, sz, b, false);
@@ -290,8 +296,12 @@ async function runWasm(env, ex, job, argv) {
 	const imports = { env: { memory: MEM }, wasi_snapshot_preview1: {} };
 	for (const im of WebAssembly.Module.imports(wasmModule)) if (im.kind === "function") imports.wasi_snapshot_preview1[im.name] = wasi[im.name] ?? (() => 52);
 	const t0 = Date.now();
-	if (argv[1] !== "plan") await listSizes("/work");   // one list instead of a head per bucket file
-	if (argv[1] !== "plan" && sizes.has(bundleIdxKey)) { const o = await env.R.get(bundleIdxKey); bidx = {}; for (const [k, off, n] of await o.json()) bidx[k] = [off, n]; }
+	if (argv[1] !== "plan") { await listSizes("/work"); listed = true; }   // one list instead of a head per bucket file
+	if (argv[1] !== "plan" && sizes.has(bundleIdxKey)) { const ix = await retry(async () => { const o = await env.R.get(bundleIdxKey); if (!o) throw new Error("desc.index.json missing"); return o.json(); }); bidx = {}; for (const [k, off, n] of ix) bidx[k] = [off, n]; }
+	if (argv[1] === "plan") {   // a reused job name would leave stale b*.part/.ent that assemble could pick up: fail closed
+		const l = await env.R.list({ prefix: keyOf("/work") + "/", limit: 1 });
+		if (l.objects.length) return { code: 73, trap: null, ms: 0, stdout: "", stderr: `plan: ${keyOf("/work")}/ is not empty (job name reused)\n`, renames: [], peakPages: 0, maxPages: MAX_PAGES, io: st, isolate: ISOLATE };
+	}
 	const inst = new WebAssembly.Instance(wasmModule, imports);
 	let code = 0, trap = null;
 	try { await WebAssembly.promising(inst.exports._start)(); }
