@@ -1,0 +1,11 @@
+# LOG Fri Dec  4 04:54:55 UTC 2026
+- 04:54:55 setup: copied pr.py/.env from kwnative-py
+- 05:00:15 candidates (alpine 3.21.10 --cpus1, py3.12.16, one run): simplejson 623 OK 0.6s; pyflakes 796 OK 0.6s; python-chess 354 OK 1.6s; pyfakefs 2573 OK 1.5s; docutils alltests 2174 1 fail; lark -m tests 1329 OK 4.0s; markdown 452 err (needs install); pyparsing 3.3.3 1917 tests 21.6s but 12 fail+7 err (pytest/jinja2/matplotlib missing); dnspython errs
+- 05:01:23 picked lark-parser/lark 70200c75 (official runner python -m tests = unittest.main, 1329 tests OK, ~4.0 s --cpus1); per-class plan o/plan-classes.json: 27 classes, 3.78 s test time, max class TestParsers 0.91 s
+- 05:02:05 16 LPT shards (29 classes, by global name) shards.txt; container per-shard runs sum Ran 1329, 16/16 OK
+- 05:04:00 container baseline o/lx-baseline.txt: 20.465(anomaly, Ran in 3.754s) / 3.987 / 3.961 s, 1329 OK; ci16s00 provisioned (kwrun dab33cc7, python3 5529ff60, pylib d8b9db27, lark.tgz 771cfd3e), import lark 1.3.1 rc=0
+- 05:06:53 15 more shard VMs provisioned (all rc=0, lark 1.3.1). F1 fanout: wall 7.279 s, 16 shards, Ran 1329, 0 fail, saveErrors 0, memLimit 0, recycles 0, 16 isolates
+- 05:07:22 F2 5.755 s, F3 5.852 s (all 1329/0 fail/0 saveErr/0 memLimit/0 recycles). Prod median 5.852 vs container 3.987 -> prod 1.47x slower; critical path shard00 TestParsers http 5.4 s
+- 05:07:53 NEGATIVE CONTROL: injected assertEqual(1,2) into tests/test_trees.py test_deepcopy on ci16s12; fanout NEG rc=1 (shard12 code 1, FAIL: test_deepcopy, Ran 1329 total); reverted (grep count 0)
+- 05:08:11 probe ci16s01 (warm isolate): import lark+tests.test_parser floor http 1.17/1.27 s; test_lexer_token_limit alone http 4.32/4.24 s (container 0.878 s for that one test) -> per-test floor > container whole suite 3.99 s
+- 05:08:42 RESULT.md written (verdict: prod 5.852 vs container 3.987 s median, 1.47x slower; correctness/neg control pass)
