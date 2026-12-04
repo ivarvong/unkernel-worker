@@ -1,0 +1,11 @@
+# LOG wave17 Fri Dec  4 08:43:46 UTC 2026
+- 08:44:25 step1: sources in kbuild cs/kw: xz-5.8.4.tar.gz 0014c788…, diffutils-3.10.tar.xz 90e5e93c…, patch-2.7.6.tar.xz ac610bda… (versions = alpine 3.21.10 apk xz-libs-5.8.4-r0, diffutils-3.10-r0, patch-2.7.6-r10); container image ukci17:3.21.10 = ukpyci + apk diffutils patch xz
+- 08:44:55 step2a: scripts experiments/kwnative-py-lzma-diff/{build-lzma,build-py}.sh, copied to cs/kw/w17 (mistakenly also copied into cs/kw/w16: restored w16/build-py.sh from repo copy, removed w16/build-lzma.sh)
+- 08:45:12 step2b: build-lzma.sh rc=0 (~1 min): liblzma.a 207,896 B sha 5598fa2c… in cs/kw/pydeps
+- 08:47:19 step2c: build-py.sh rc=0 (~2 min) -> cs/kw/py/kw3/python 11,128,282 B, gzip -9n 3,177,737 B, sha e5336468…; MODULE__LZMA_STATE=yes, config.c has PyInit__lzma. w16 module 10,981,080 / gzip -9n 3,116,708. delta +147,202 B / +61,029 gz. Setup.local not needed (LIBLZMA_CFLAGS/LIBS env, same as w16)
+- 08:47:25 correction: macOS 'gzip -9cn' gives w16 3,116,701 (w16 RESULT said 3,116,708, other gzip build) and new 3,177,717 -> gz delta +61,016 B (+1.96%); raw delta +147,202 B (+1.34%)
+- 08:49:05 step3a: diffutils build 1 failed: gnulib sigsegv.c 'no member arm_sp' (kwcc defines no CPU macro). fix: compile only lib/libdiffutils_a-sigsegv.o with -D__arm64__
+- 08:52:28 step4: tests py/{imp6,lzt}.py (+w16 bz2t sqt cpu imports fixture), diff/{mktrees,dtest}.sh; trees.tar = xz 5.6.4 vs 5.8.4 src/xz (+c/ binary pair). container run (ukci17, --cpus 1, uid 1000) -> container.out. fixes on the way: FILTER_ARM64 absent in py3.12 -> FILTER_X86; blob.bin inside a/b made patched!=b (binary hunk) -> moved to c/
+- 08:53:33 step5: slots: 09=python3 e5336468…, 13=diff fd947861…, 14=patch 4fab32dd… (orig backups slot09/13/14.orig.wasm: 96b45f66…/93a44bbb…/93a44bbb…); cf dev pid 10232 port 18927, state <work>/dev
+- 08:54:34 run1 (cf dev, VM w17a 64 MiB): imp6/lzt/bz2t/sqt/cpu/imports + dtest all rc=0, 19 wasmExec runs native (python3/diff/patch), compare.txt ALL_EQUAL True (56 lines) vs container; lzt python memEnd 104,660,992 B (wasm memory)
+- 08:55:05 neg1 (temp slot15 = w16 python 0136c256…): imp6/lzt -> ModuleNotFoundError _lzma, cpu be753732231f; busybox diff -ruN in guest -> 104,826 B b44cd34a… (≠ GNU da4df970…, so the check discriminates). cf dev stopped (kill -TERM -pgid 10232, own), slots 09/13/14/15 restored
