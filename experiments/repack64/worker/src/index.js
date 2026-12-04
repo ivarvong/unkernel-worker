@@ -68,18 +68,23 @@ export class BucketShard extends DurableObject {
 }
 export class VM extends DurableObject { async fetch() { return new Response("unkernel VM is not served by this version (repack64)\n", { status: 410 }); } }
 
+// Block fetch retry policy. A fetch can stall for minutes (measured 2026-12-04: neon plan w9n1, 79 waits on in-flight
+// blocks = 244 s of a 262 s plan; g1g assemble, /work block b163.k01n04.part#3 timed out on 4 of 4 tries). Each attempt
+// has its own timeout (3/6/12/24/24/24 s; PackBlocks fetches are aborted, R2 binding gets cannot be), then a backoff
+// of 100/400/1600/3200/3200 ms x jitter [0.5, 1.5). Worst case per block: 93 s of timeouts + at most 12.75 s of
+// backoff. After try 6 the read fails: the guest gets EIO, the run exits non-zero (fail closed, no output), and
+// io.blockFail records the key, block and error of each try, so the caller can tell a transient stall from a bug.
+const BLK_TRIES = 6, blkTimeout = (a) => 3000 * 2 ** Math.min(a - 1, 3), blkBackoff = (a) => 100 * 4 ** Math.min(a - 1, 3) * (0.5 + Math.random());
+const BLKFAIL_MAX = 8;   // failure records kept per run
 async function getBlock(env, ex, key, size, b, st, viaCache) {
 	const k = key + "#" + b, hit = cache.get(k);
 	if (hit) { cache.delete(k); cache.set(k, hit); st.blkHit++; return hit; }
 	let p = inflight.get(k);
 	if (!p) {
 		p = (async () => {
-			let d;
-			// a block fetch can stall for minutes (measured 2026-12-04, neon plan w9n1: 79 waits on in-flight blocks = 244 s
-			// of a 262 s plan, 30 retries). Each attempt has a timeout (3/6/12/24 s, aborted), 4 tries with 100/400/1600 ms
-			// backoff; at most 45 s + backoff per block, then the read fails (EIO, run exits non-zero: fail closed)
+			let d; const want = Math.min(BLK, size - b * BLK), errs = [];
 			for (let attempt = 1; ; attempt++) {
-			const ac = new AbortController(), tmo = 3000 * 2 ** (attempt - 1); let timer;
+			const ac = new AbortController(), tmo = blkTimeout(attempt); let timer;
 			try {
 			const t = new Promise((_, rej) => { timer = setTimeout(() => { ac.abort(); rej(new Error(`block timeout ${tmo} ms ${key}#${b}`)); }, tmo); });
 			d = await Promise.race([t, (async () => {
@@ -96,12 +101,21 @@ async function getBlock(env, ex, key, size, b, st, viaCache) {
 				return new Uint8Array(await o.arrayBuffer());
 			})()]);
 			clearTimeout(timer);
+			// a short or long body would shift every later byte of the file: never cache it
+			if (d.length !== want) throw new Error(`block length ${d.length} != ${want} ${key}#${b}`);
+			if (attempt > 1) st.recovered = (st.recovered ?? 0) + 1;
 			break;
 			} catch (e) {
-				clearTimeout(timer); const m = String(e && e.message || e);
+				clearTimeout(timer); const m = String(e && e.message || e).slice(0, 160);
 				if (m.startsWith("block timeout")) st.timeouts = (st.timeouts ?? 0) + 1;
-				st.retryErr = (st.retryErr ?? []).length < 5 ? [...(st.retryErr ?? []), m.slice(0, 160)] : st.retryErr;
-				if (attempt >= 4) throw e; st.retries = (st.retries ?? 0) + 1; await new Promise((r) => setTimeout(r, 100 * 4 ** (attempt - 1)));
+				if ((st.retryErr ?? []).length < 5) st.retryErr = [...(st.retryErr ?? []), m];
+				errs.push(m);
+				if (attempt >= BLK_TRIES) {
+					st.blockFailed = (st.blockFailed ?? 0) + 1;
+					if ((st.blockFail ?? []).length < BLKFAIL_MAX) st.blockFail = [...(st.blockFail ?? []), { key: key.split("/").slice(2).join("/"), b, tries: attempt, errs }];
+					throw new Error(`block failed after ${attempt} tries: ${m}`);
+				}
+				st.retries = (st.retries ?? 0) + 1; await new Promise((r) => setTimeout(r, blkBackoff(attempt)));
 			}
 			}
 			st.blkMiss++; st.blkBytes += d.length;
@@ -124,7 +138,7 @@ async function runWasm(env, ex, job, argv) {
 	const u8 = () => new Uint8Array(MEM.buffer), dv = () => new DataView(MEM.buffer);
 	const fds = new Map(); let nextFd = 4; const renames = [];
 	const keyOf = (p) => prefix + (p.startsWith("/") ? p : "/" + p);
-	const isMem = (p) => /\.idx$/.test(p) && p.startsWith("/out/") || /\/(packs|packdir)\.txt$/.test(p);
+	const isMem = (p) => p.endsWith(".idx") && p.startsWith("/out/") || /\/(packs|packdir)\.txt$/.test(p);
 	const sizes = new Map(); // key -> size of objects written in this run
 	const pending = new Map(); // key -> in-flight put of a closed file (bounded by the files the run writes)
 	// plan's 256 small b*.desc files go into one R2 object + index (desc.bundle, desc.index.json) instead of 256 puts
@@ -336,7 +350,7 @@ async function runWasm(env, ex, job, argv) {
 		for (const [k, bufs, n] of bundle) { ix.push([k, o, n]); for (const c of bufs) { all.set(c, o); o += c.length; } }
 		await env.R.put(bundleKey, all); await env.R.put(bundleIdxKey, JSON.stringify(ix)); st.r2Puts += 2; st.bundled = bundle.length;
 	} catch (e) { st.err = String(e); code = code || 74; }
-	try { await Promise.all([...pending.values()]); } catch (e) { st.err = String(e); code = code || 74; }
+	try { await Promise.all(pending.values()); } catch (e) { st.err = String(e); code = code || 74; }
 	const text = (fd) => { const all = new Uint8Array(out[fd].reduce((a, b) => a + b.length, 0)); let o = 0; for (const b of out[fd]) { all.set(b, o); o += b.length; } return dec.decode(all) + (outN[fd] > OUT_MAX ? `\n[truncated ${outN[fd] - OUT_MAX} B]` : ""); };
 	return { code, trap, ms: Date.now() - t0, stdout: text(1), stderr: text(2), renames, peakPages: MEM.buffer.byteLength / 65536, maxPages: MAX_PAGES, io: st, isolate: ISOLATE, isolateRun: ++RUNS, isolateAgeMs: Date.now() - BORN };
 }
