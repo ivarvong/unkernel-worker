@@ -12,7 +12,7 @@ export default {
 		entrypoint: "../src/dev-entry.ts",
 		assets: {},
 		limits: { cpuMs: 300000 },
-		// Workers Caching only on JobMemo, CheckoutCache and DepCache, as in deploy/unkernel-mpl.config.ts.
+		// Workers Caching only on JobMemo, CheckoutCache and DepCache; the worker entry stays uncached.
 		cache: { enabled: true },
 		exports: {
 			default: exports.worker({ cache: { enabled: false } }),
