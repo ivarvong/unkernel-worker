@@ -109,12 +109,12 @@ static void hex(const uint8_t *o, char *s) { static const char *x = "0123456789a
 /* ---------------- I/O ---------------- */
 /* REPACK64_BLKSIM=1 (native diagnostics only): count misses of an LRU of 176 x 256 KiB blocks over source pack/idx
    reads, the same shape as the Worker's 44 MiB block cache, so block fetches can be predicted locally. */
-#define SIM_N 176
-static int SIM; static uint64_t SIM_K[SIM_N], SIM_T[SIM_N], SIM_CLK, SIM_MISS, SIM_READS; static int SIM_FD[1024];
+#define SIM_MAXN 1024
+static int SIM, SIM_N = 176, SIM_SH = 18; static uint64_t SIM_K[SIM_MAXN], SIM_T[SIM_MAXN], SIM_CLK, SIM_MISS, SIM_READS; static int SIM_FD[1024];
 static void sim(int fd, size_t n, uint64_t off) {
   if (!SIM || fd < 0 || fd >= 1024 || !SIM_FD[fd] || !n) return;
   SIM_READS++;
-  for (uint64_t b = off >> 18; b <= (off + n - 1) >> 18; b++) {
+  for (uint64_t b = off >> SIM_SH; b <= (off + n - 1) >> SIM_SH; b++) {
     uint64_t k = (uint64_t)(fd + 1) << 40 | b; int lo = 0, hit = -1;
     for (int i = 0; i < SIM_N; i++) { if (SIM_K[i] == k) { hit = i; break; } if (SIM_T[i] < SIM_T[lo]) lo = i; }
     if (hit < 0) { SIM_MISS++; hit = lo; SIM_K[hit] = k; }
@@ -287,6 +287,16 @@ static int bucket_of(const desc_t *d) {
   uint64_t h = d->root * 0x9E3779B97F4A7C15ull;
   return ((d->type - 1) & 3) * 64 + (int)(d->nh ? d->nh >> 26 : h >> 58);
 }
+/* Hot-bucket split: the next 14 bits below the bucket's 6 (git's (nh) order is kept within each sub-range; unnamed
+   objects by chain-root hash). One bucket of .js blobs shares the top bits of nh (last chars of the basename). */
+#define FINE_BITS 14
+#define L_PARTS 1024              /* bucket parts (whole buckets + subs of split ones) assemble accepts */
+static uint32_t fine_of(const desc_t *d) {
+  uint64_t h = d->root * 0x9E3779B97F4A7C15ull;
+  return d->nh ? (d->nh >> 12) & ((1u << FINE_BITS) - 1) : (uint32_t)(h >> 44) & ((1u << FINE_BITS) - 1);
+}
+/* delta-search work of an object, for splitting and scheduling (bytes, objects > L_BIG are raw copies) */
+static uint64_t weight_of(const desc_t *d) { return (d->size < L_BIG ? d->size : 4096) + 512; }
 
 /* ---- name hashes: every tree entry -> (oid, pack_name_hash(name)) spilled to sorted runs, merge-joined in plan ---- */
 typedef struct { uint8_t oid[20]; uint32_t nh; } nt_t;   /* 24 B */
@@ -414,7 +424,7 @@ static void plan(const char *packdir, const char *work) {
   ntr_t *NR = xmalloc(sizeof(ntr_t) * (NTRUNS ? NTRUNS : 1));
   for (int i = 0; i < NTRUNS; i++) { snprintf(path, sizeof path, "%s/nh%04d", work, i); int fd = open(path, O_RDONLY); if (fd < 0) die("open nh run");
     rd_init(&NR[i].r, fd, 0, (uint64_t)fsize(fd), 8192); NR[i].live = rd(&NR[i].r, &NR[i].t, sizeof(nt_t)); }
-  wr_t B[NBUCKET]; uint64_t bcnt[NBUCKET] = {0}, named = 0;
+  wr_t B[NBUCKET]; uint64_t bcnt[NBUCKET] = {0}, bwt[NBUCKET] = {0}, named = 0;
   for (int b = 0; b < NBUCKET; b++) { snprintf(path, sizeof path, "%s/b%03d.desc", work, b);
     B[b].fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (B[b].fd < 0) die("open desc");
     B[b].buf = NULL; B[b].len = 0; B[b].off = 0; B[b].sha = NULL; }
@@ -432,7 +442,7 @@ static void plan(const char *packdir, const char *work) {
       NR[m].live = rd(&NR[m].r, &NR[m].t, sizeof(nt_t)); if (!NR[m].live) close(NR[m].r.fd);
     }
     named += d.nh != 0;
-    int b = bucket_of(&d); bcnt[b]++;
+    int b = bucket_of(&d); bcnt[b]++; bwt[b] += weight_of(&d);
     memcpy(bb + b * 4096 + blen[b], &d, sizeof d); blen[b] += sizeof d;
     if (blen[b] + sizeof d > 4096) { if (write(B[b].fd, bb + b * 4096, blen[b]) != (ssize_t)blen[b]) die("write desc"); blen[b] = 0; }
   }
@@ -441,6 +451,7 @@ static void plan(const char *packdir, const char *work) {
   for (int i = 0; i < NTRUNS; i++) { if (NR[i].live) close(NR[i].r.fd); afree(NR[i].r.buf); snprintf(path, sizeof path, "%s/nh%04d", work, i); unlink(path); }
   afree(NR); afree(bb);
   uint64_t bmax = 0; for (int b = 0; b < NBUCKET; b++) if (bcnt[b] > bmax) bmax = bcnt[b];
+  for (int b = 0; b < NBUCKET; b++) printf("bw\t%d\t%llu\t%llu\n", b, (unsigned long long)bcnt[b], (unsigned long long)bwt[b]);   /* for the scheduler */
   fprintf(stderr, "plan: packs=%d in_entries=%llu unique=%llu dups=%llu commits=%llu trees=%llu blobs=%llu tags=%llu max_bucket=%llu %.2fs\n",
           NP, (unsigned long long)total_in, (unsigned long long)nobj, (unsigned long long)dups, (unsigned long long)tcount[1], (unsigned long long)tcount[2],
           (unsigned long long)tcount[3], (unsigned long long)tcount[4], (unsigned long long)bmax, now() - t0);
@@ -637,21 +648,38 @@ static void raw_entry(wr_t *w, wr_t *ew, const desc_t *d, bstat_t *st) {
   put_ent(ew, d->oid, crc, start);
 }
 
-static void do_bucket(const char *work, int b, bstat_t *st, double *secs) {
-  char path[4200]; double t0 = now();
+/* sub k of nsub (nsub 1 = whole bucket): fine-key range [lo, hi) cut at equal shares of weight_of over the bucket */
+static void sub_range(int fd, uint64_t n, desc_t *D, int k, int nsub, uint32_t *lo, uint32_t *hi) {
+  *lo = 0; *hi = 1u << FINE_BITS; if (nsub == 1) return;
+  uint64_t *H = xmalloc(sizeof(uint64_t) << FINE_BITS), tot = 0; memset(H, 0, sizeof(uint64_t) << FINE_BITS);
+  for (uint64_t c0 = 0; c0 < n; c0 += L_CHUNK) {
+    uint64_t cn = n - c0 < L_CHUNK ? n - c0 : L_CHUNK; xpread(fd, D, cn * sizeof(desc_t), c0 * sizeof(desc_t));
+    for (uint64_t i = 0; i < cn; i++) { uint64_t w = weight_of(&D[i]); H[fine_of(&D[i])] += w; tot += w; }
+  }
+  /* boundary j = first bin at which the cumulative weight reaches j/nsub of the total (same on every sub) */
+  uint64_t cum = 0; uint32_t cut[65]; int j = 1; cut[0] = 0;
+  for (uint32_t f = 0; f < (1u << FINE_BITS) && j < nsub; f++) { cum += H[f]; while (j < nsub && cum * nsub >= tot * (uint64_t)j) cut[j++] = f + 1; }
+  while (j <= nsub) cut[j++] = 1u << FINE_BITS;
+  *lo = cut[k]; *hi = cut[k + 1]; afree(H);
+}
+static void do_bucket(const char *work, int b, int k, int nsub, bstat_t *st, double *secs) {
+  char path[4200], sfx[16]; double t0 = now();
+  if (nsub > 1) snprintf(sfx, sizeof sfx, ".k%02dn%02d", k, nsub); else sfx[0] = 0;
   snprintf(path, sizeof path, "%s/b%03d.desc", work, b);
   int fd = open(path, O_RDONLY); if (fd < 0) die("open desc");
   uint64_t n = (uint64_t)fsize(fd) / sizeof(desc_t);
   wr_t w, ew;
-  snprintf(path, sizeof path, "%s/b%03d.part", work, b); wr_open(&w, path, NULL);
-  snprintf(path, sizeof path, "%s/b%03d.ent", work, b); wr_open(&ew, path, NULL);
+  snprintf(path, sizeof path, "%s/b%03d%s.part", work, b, sfx); wr_open(&w, path, NULL);
+  snprintf(path, sizeof path, "%s/b%03d%s.ent", work, b, sfx); wr_open(&ew, path, NULL);
   desc_t *D = xmalloc(sizeof(desc_t) * L_CHUNK);
+  uint32_t flo, fhi; sub_range(fd, n, D, k, nsub, &flo, &fhi);
   buf_t ob = { xmalloc(L_BIG / 2), 0, L_BIG / 2 };
   buf_t best = { xmalloc(L_BIG / 2), 0, L_BIG / 2 };
   win_t W[L_WINDOW]; int wn = 0; size_t wmem = 0;
   for (uint64_t c0 = 0; c0 < n; c0 += L_CHUNK) {
     uint64_t cn = n - c0 < L_CHUNK ? n - c0 : L_CHUNK;
     xpread(fd, D, cn * sizeof(desc_t), c0 * sizeof(desc_t));
+    if (nsub > 1) { uint64_t m = 0; for (uint64_t i = 0; i < cn; i++) { uint32_t f = fine_of(&D[i]); if (f >= flo && f < fhi) D[m++] = D[i]; } cn = m; }
     qsort(D, cn, sizeof(desc_t), cmpdesc);
     for (uint64_t i = 0; i < cn; i++) {
       desc_t *d = &D[i];
@@ -699,18 +727,19 @@ static void do_bucket(const char *work, int b, bstat_t *st, double *secs) {
   *secs = now() - t0;
 }
 
-static void buckets(const char *work, int from, int to) {
+static void buckets(const char *work, int from, int to, int k, int nsub) {
   char path[4200]; snprintf(path, sizeof path, "%s/packs.txt", work);
   char dir[4200]; snprintf(path, sizeof path, "%s/packs.txt", work);
   FILE *f; snprintf(dir, sizeof dir, "%s/packdir.txt", work); f = fopen(dir, "r"); if (!f) die("packdir.txt");
   if (!fgets(dir, sizeof dir, f)) die("packdir"); fclose(f); dir[strcspn(dir, "\n")] = 0;
   open_packs(dir, path);
-  snprintf(path, sizeof path, "%s/buckets-%03d.tsv", work, from);
+  if (nsub > 1) snprintf(path, sizeof path, "%s/buckets-%03d.k%02dn%02d.tsv", work, from, k, nsub);
+  else snprintf(path, sizeof path, "%s/buckets-%03d.tsv", work, from);
   FILE *tf = fopen(path, "w"); if (!tf) die("buckets.tsv");
   bstat_t tot; memset(&tot, 0, sizeof tot); double t0 = now(), mx = 0; int mxb = -1;
   for (int b = from; b < to; b++) {
     bstat_t st; memset(&st, 0, sizeof st); double s;
-    do_bucket(work, b, &st, &s);
+    do_bucket(work, b, k, nsub, &st, &s);
     fprintf(tf, "%d\t%.3f\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\n", b, s, (unsigned long long)st.whole, (unsigned long long)st.delta,
             (unsigned long long)st.big, (unsigned long long)st.bigdelta, (unsigned long long)st.fallback, (unsigned long long)st.out_bytes);
     if (s > mx) { mx = s; mxb = b; }
@@ -728,10 +757,17 @@ static int cmpent(const void *a, const void *b) { return memcmp(a, b, 20); }
 typedef struct { rd_t r; ent_t e; int live; } run_t;
 static void assemble(const char *work, const char *outdir) {
   char path[4200]; double t0 = now();
-  uint64_t total = 0, ns[NBUCKET];
+  uint64_t total = 0; static uint64_t ns[L_PARTS]; static char sfx[L_PARTS][12]; static int16_t sb[L_PARTS]; int np = 0;   /* 22 KiB */
   for (int b = 0; b < NBUCKET; b++) {
-    snprintf(path, sizeof path, "%s/b%03d.ent", work, b); int fd = open(path, O_RDONLY); if (fd < 0) die("open ent");
-    ns[b] = (uint64_t)fsize(fd) / sizeof(ent_t); total += ns[b]; close(fd);
+    snprintf(path, sizeof path, "%s/b%03d.ent", work, b); int fd = open(path, O_RDONLY), nsub = 1;
+    for (int t = 2; fd < 0 && t <= 64; t++) { snprintf(path, sizeof path, "%s/b%03d.k00n%02d.ent", work, b, t); fd = open(path, O_RDONLY); if (fd >= 0) nsub = t; }
+    if (fd < 0) die("open ent");
+    if (np + nsub > L_PARTS) die("too many bucket parts");
+    for (int k = 0; k < nsub; k++) {   /* every sub of a split bucket must exist (fail closed) */
+      if (nsub > 1) snprintf(sfx[np], 12, ".k%02dn%02d", k, nsub); else sfx[np][0] = 0;
+      if (k) { snprintf(path, sizeof path, "%s/b%03d%s.ent", work, b, sfx[np]); fd = open(path, O_RDONLY); if (fd < 0) die("open sub ent"); }
+      ns[np] = (uint64_t)fsize(fd) / sizeof(ent_t); total += ns[np]; sb[np++] = b; close(fd);
+    }
   }
   if (total >= 0xffffffffull) die("too many objects");
   sha1_t ps; sha1_init(&ps); wr_t w;
@@ -739,13 +775,13 @@ static void assemble(const char *work, const char *outdir) {
   uint8_t h[12]; memcpy(h, "PACK", 4); put32(h + 4, 2); put32(h + 8, (uint32_t)total); wr(&w, h, 12);
   ent_t *run = xmalloc(sizeof(ent_t) * L_RUN); size_t rn = 0; int nruns = 0;
   uint32_t fan[256] = {0}; uint8_t *cp = xmalloc(IOBUF * 4);
-  for (int b = 0; b < NBUCKET; b++) {
-    uint64_t base = w.off;
-    snprintf(path, sizeof path, "%s/b%03d.part", work, b); int fd = open(path, O_RDONLY); if (fd < 0) die("open part");
+  for (int q = 0; q < np; q++) {
+    uint64_t base = w.off; int b = sb[q];
+    snprintf(path, sizeof path, "%s/b%03d%s.part", work, b, sfx[q]); int fd = open(path, O_RDONLY); if (fd < 0) die("open part");
     for (;;) { ssize_t r = read(fd, cp, IOBUF * 4); if (r < 0) die("read part"); if (!r) break; wr(&w, cp, (size_t)r); }
     close(fd);
-    snprintf(path, sizeof path, "%s/b%03d.ent", work, b); fd = open(path, O_RDONLY);
-    rd_t r; rd_init(&r, fd, 0, ns[b] * sizeof(ent_t), IOBUF); ent_t e;
+    snprintf(path, sizeof path, "%s/b%03d%s.ent", work, b, sfx[q]); fd = open(path, O_RDONLY); if (fd < 0) die("open ent");
+    rd_t r; rd_init(&r, fd, 0, ns[q] * sizeof(ent_t), IOBUF); ent_t e;
     while (rd(&r, &e, sizeof e)) {
       e.off += base; fan[e.oid[0]]++; run[rn++] = e;
       if (rn == L_RUN) {
@@ -821,15 +857,21 @@ int main(int argc, char **argv) {
     size_t got = 0; for (;;) { volatile char *p = malloc(1 << 20); if (!p) break; p[0] = 1; p[(1 << 20) - 1] = 1; got++; }
     printf("oomtest: malloc(1 MiB) succeeded %zu times, then failed\n", got); return 0;
   }
-  SIM = getenv("REPACK64_BLKSIM") != NULL;
+  SIM = getenv("REPACK64_BLKSIM") != NULL;   /* REPACK64_BLKSIM_N (<= 1024 blocks), REPACK64_BLKSIM_SH (log2 block bytes) */
+  if (getenv("REPACK64_BLKSIM_N")) { SIM_N = atoi(getenv("REPACK64_BLKSIM_N")); if (SIM_N < 1 || SIM_N > SIM_MAXN) die("BLKSIM_N"); }
+  if (getenv("REPACK64_BLKSIM_SH")) SIM_SH = atoi(getenv("REPACK64_BLKSIM_SH"));
   if (getenv("REPACK64_LEVEL")) LEVEL = atoi(getenv("REPACK64_LEVEL"));
   a_init(); zinit();
   if (argc == 4 && !strcmp(argv[1], "plan")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3]); }
-  else if (argc == 5 && !strcmp(argv[1], "bucket")) buckets(argv[2], atoi(argv[3]), atoi(argv[4]));
+  else if (argc == 5 && !strcmp(argv[1], "bucket")) buckets(argv[2], atoi(argv[3]), atoi(argv[4]), 0, 1);
+  else if (argc == 7 && !strcmp(argv[1], "bucket")) {   /* bucket <work> <b> <b+1> <k> <nsub>: sub-range k of a split bucket */
+    int b = atoi(argv[3]), k = atoi(argv[5]), nsub = atoi(argv[6]);
+    if (atoi(argv[4]) != b + 1 || nsub < 2 || nsub > 64 || k < 0 || k >= nsub) die("bucket split args");
+    buckets(argv[2], b, b + 1, k, nsub); }
   else if (argc == 4 && !strcmp(argv[1], "assemble")) assemble(argv[2], argv[3]);
-  else if (argc == 5 && !strcmp(argv[1], "all")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3]); buckets(argv[3], 0, NBUCKET); assemble(argv[3], argv[4]); }
+  else if (argc == 5 && !strcmp(argv[1], "all")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3]); buckets(argv[3], 0, NBUCKET, 0, 1); assemble(argv[3], argv[4]); }
   else { fprintf(stderr, "argc=%d a1=%s ", argc, argc > 1 ? argv[1] : "-"); fprintf(stderr, "usage: repack64 plan|bucket|assemble|all|oomtest ...\n"); return 1; }
-  if (SIM) fprintf(stderr, "blksim: src_reads=%llu block_misses=%llu (LRU %d x 256 KiB)\n", (unsigned long long)SIM_READS, (unsigned long long)SIM_MISS, SIM_N);
+  if (SIM) fprintf(stderr, "blksim: src_reads=%llu block_misses=%llu (LRU %d x %d KiB)\n", (unsigned long long)SIM_READS, (unsigned long long)SIM_MISS, SIM_N, 1 << (SIM_SH - 10));
   fprintf(stderr, "arena: peak %.2f MiB of %u MiB\n", A_PEAK / 1048576.0, ARENA_BYTES >> 20);
   return 0;
 }

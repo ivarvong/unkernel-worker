@@ -25,6 +25,7 @@ let MUTEX = Promise.resolve();
 
 const BLK = 256 << 10, CACHE_BUDGET = 36 << 20, PART = 8 << 20, RA = 16, PARTS_INFLIGHT = 2, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
 const cache = new Map(); let cacheBytes = 0; const inflight = new Map();
+const BUNDLE_MAX = 32 << 20;   // plan's desc bundle held in JS until the run ends (neon: 8.7 MB)
 const PF_MAX = 48; let pfInflight = 0;   // prefetched blocks in flight, all files (12 MiB); beyond it a prefetch is skipped
 const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0, readAhead: 0 });
 
@@ -110,7 +111,11 @@ async function runWasm(env, ex, job, argv) {
 	const isMem = (p) => /\.idx$/.test(p) && p.startsWith("/out/") || /\/(packs|packdir)\.txt$/.test(p);
 	const sizes = new Map(); // key -> size of objects written in this run
 	const pending = new Map(); // key -> in-flight put of a closed file (bounded by the files the run writes)
-	async function headSize(key) { if (pending.has(key)) await pending.get(key); if (sizes.has(key)) return sizes.get(key); const h = await env.R.head(key); return h ? h.size : -1; }
+	// plan's 256 small b*.desc files go into one R2 object + index (desc.bundle, desc.index.json) instead of 256 puts
+	// (measured 2026-12-04: plan waited 7.4 s of 14 s on puts/deletes); bounded by BUNDLE_MAX, beyond it plain puts
+	const bundleKey = keyOf("/work/desc.bundle"), bundleIdxKey = keyOf("/work/desc.index.json"), isDesc = (k) => /\/work\/b\d{3}\.desc$/.test(k);
+	const bundle = []; let bundleBytes = 0; let bidx = null;   // bidx: key -> [off, size] of a bundled desc (non-plan runs)
+	async function headSize(key) { if (pending.has(key)) await pending.get(key); if (bidx && bidx[key]) return bidx[key][1]; if (sizes.has(key)) return sizes.get(key); const h = await env.R.head(key); return h ? h.size : -1; }
 	async function listSizes(dir) { let cur; do { const l = await env.R.list({ prefix: keyOf(dir) + "/", cursor: cur }); for (const o of l.objects) sizes.set(o.key, o.size); cur = l.truncated ? l.cursor : undefined; } while (cur); }
 	const str = (p, n) => dec.decode(u8().subarray(p, p + n));
 	const iovs = (ip, n) => { const d = dv(), a = []; for (let i = 0; i < n; i++) a.push([d.getUint32(ip + 8 * i, true), d.getUint32(ip + 8 * i + 4, true)]); return a; };
@@ -121,6 +126,7 @@ async function runWasm(env, ex, job, argv) {
 	// read `len` bytes at `off` of read-file f; sync when all blocks cached, else a Promise
 	function readAt(f, off, len) {
 		len = Math.max(0, Math.min(len, f.size - off)); if (!len) return new Uint8Array(0);
+		if (f.whole) return readAt(f.whole, f.base + off, len);   // a bundled desc: a window [base, base+size) of desc.bundle
 		const b0 = Math.floor(off / BLK), b1 = Math.floor((off + len - 1) / BLK), parts = [];
 		// forward-sequential access: up to 4 read streams per file (e.g. idx oid + offset tables, pack scan + delta-base
 		// jumps); a read that starts in or right after a stream's last block continues it. Once a stream has crossed 2 block
@@ -164,6 +170,7 @@ async function runWasm(env, ex, job, argv) {
 	async function closeFile(f) {
 		if (f.kind === "w") {
 			if (f.mp) { await flushParts(f, true); await Promise.all(f.up); await f.mp.complete(f.parts); }
+			else if (argv[1] === "plan" && isDesc(f.key) && bundleBytes + f.bufLen <= BUNDLE_MAX) { bundle.push([f.key, f.buf, f.bufLen]); bundleBytes += f.bufLen; f.buf = []; }
 			else {   // single put, not awaited here: a later open of the same key awaits it (pending); the run end awaits all
 				const b = new Uint8Array(f.bufLen); let o = 0; for (const c of f.buf) { b.set(c, o); o += c.length; }
 				f.buf = []; pending.set(f.key, env.R.put(f.key, b).then(() => { pending.delete(f.key); })); st.r2Puts++;
@@ -215,6 +222,9 @@ async function runWasm(env, ex, job, argv) {
 				return done({ kind: "w", key, buf: [], bufLen: 0, pos: 0, mp: null, parts: [], up: [], pn: 0 });
 			}
 			const viaCache = path.startsWith("/src/");
+			if (bidx && bidx[key]) { const [b0, sz] = bidx[key], whole = { kind: "r", key: bundleKey, size: sizes.get(bundleKey), pos: 0, viaCache: false };
+				for (let b = Math.floor(b0 / BLK); b <= Math.floor((b0 + Math.max(sz, 1) - 1) / BLK) && b < Math.floor(b0 / BLK) + 4; b++) pf(bundleKey, whole.size, b, false);
+				return done({ kind: "r", key, size: sz, pos: 0, viaCache: false, base: b0, whole }); }
 			return headSize(key).then(async (s) => {
 				if (s < 0) return E.NOENT;
 				if (isMem(path)) { const o = await env.R.get(key); const b = new Uint8Array(await o.arrayBuffer()); memFileBytes += b.length; return done({ kind: "m", key, data: b, size: b.length, pos: 0, dirty: false }); }
@@ -281,11 +291,17 @@ async function runWasm(env, ex, job, argv) {
 	for (const im of WebAssembly.Module.imports(wasmModule)) if (im.kind === "function") imports.wasi_snapshot_preview1[im.name] = wasi[im.name] ?? (() => 52);
 	const t0 = Date.now();
 	if (argv[1] !== "plan") await listSizes("/work");   // one list instead of a head per bucket file
+	if (argv[1] !== "plan" && sizes.has(bundleIdxKey)) { const o = await env.R.get(bundleIdxKey); bidx = {}; for (const [k, off, n] of await o.json()) bidx[k] = [off, n]; }
 	const inst = new WebAssembly.Instance(wasmModule, imports);
 	let code = 0, trap = null;
 	try { await WebAssembly.promising(inst.exports._start)(); }
 	catch (e) { if (e instanceof Exit) code = e.code; else { trap = String(e && e.stack || e); code = 134; } }
 	for (const [, f] of fds) if (f.kind === "w" || f.kind === "m") { try { await closeFile(f); } catch (e) { st.err = String(e); } }
+	if (bundle.length) try {   // one object + its index; awaited, so the plan reply means both are durable
+		const all = new Uint8Array(bundleBytes), ix = []; let o = 0;
+		for (const [k, bufs, n] of bundle) { ix.push([k, o, n]); for (const c of bufs) { all.set(c, o); o += c.length; } }
+		await env.R.put(bundleKey, all); await env.R.put(bundleIdxKey, JSON.stringify(ix)); st.r2Puts += 2; st.bundled = bundle.length;
+	} catch (e) { st.err = String(e); code = code || 74; }
 	try { await Promise.all([...pending.values()]); } catch (e) { st.err = String(e); code = code || 74; }
 	const text = (fd) => { const all = new Uint8Array(out[fd].reduce((a, b) => a + b.length, 0)); let o = 0; for (const b of out[fd]) { all.set(b, o); o += b.length; } return dec.decode(all) + (outN[fd] > OUT_MAX ? `\n[truncated ${outN[fd] - OUT_MAX} B]` : ""); };
 	return { code, trap, ms: Date.now() - t0, stdout: text(1), stderr: text(2), renames, peakPages: MEM.buffer.byteLength / 65536, maxPages: MAX_PAGES, io: st, isolate: ISOLATE, isolateRun: ++RUNS, isolateAgeMs: Date.now() - BORN };
@@ -313,9 +329,10 @@ export default {
 		if (rest === "plan") argv = ["repack64", "plan", "/src", "/work"];
 		else if (rest === "assemble") argv = ["repack64", "assemble", "/work", "/out"];
 		else if ((r = /^bucket\/(\d{1,3})\/(\d{1,3})$/.exec(rest)) && +r[1] < +r[2] && +r[2] <= 256) argv = ["repack64", "bucket", "/work", r[1], r[2]];
+		else if ((r = /^bucket\/(\d{1,3})\/sub\/(\d{1,2})\/(\d{1,2})$/.exec(rest)) && +r[1] < 256 && +r[3] >= 2 && +r[3] <= 64 && +r[2] < +r[3]) argv = ["repack64", "bucket", "/work", r[1], String(+r[1] + 1), r[2], r[3]];
 		else return json({ error: "not found" }, 404);
 		if (argv[1] === "bucket") {
-			const sh = u.searchParams.get("shard"), name = sh && /^\d{1,3}$/.test(sh) ? `${job}-s${sh}` : `${job}-${argv[3]}`;
+			const sh = u.searchParams.get("shard"), name = sh && /^\d{1,3}$/.test(sh) ? `${job}-s${sh}` : argv.length > 5 ? `${job}-${argv[3]}-k${argv[5]}` : `${job}-${argv[3]}`;
 			const stub = ctx.exports.BucketShard.get(ctx.exports.BucketShard.idFromName(name));
 			const r = await stub.fetch(new Request("https://shard.internal/run", { method: "POST", body: JSON.stringify({ job, argv }), headers: { "x-shard": name } }));
 			return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
