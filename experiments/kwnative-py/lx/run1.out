@@ -1,0 +1,24 @@
+Python 3.12.16 (main, Oct 27 2026, 12:43:28) [GCC 14.2.0]
+aarch64
+8
+3.21.10
+LX pass n=1 s=0.0088 out=
+LX pass n=2 s=0.0083 out=
+LX pass n=3 s=0.0083 out=
+LX smoke n=1 s=0.0199 out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c 
+LX smoke n=2 s=0.0154 out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c 
+LX smoke n=3 s=0.0161 out=805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c 
+LX imports n=1 s=0.0550 out=IMPORTS ok 
+LX imports n=2 s=0.0576 out=IMPORTS ok 
+LX imports n=3 s=0.0650 out=IMPORTS ok 
+LX cpu n=1 s=0.2953 out=sum=be753732231f 
+LX cpu n=2 s=0.2881 out=sum=be753732231f 
+LX cpu n=3 s=0.2904 out=sum=be753732231f 
+LX smoke20 n=1 s=0.2891
+LX smoke20 n=2 s=0.2858
+LX smoke20 n=3 s=0.2862
+805e2deeb05e0c13ff4024a8dcdff78ecfde69412452391ce84e85b98a94445c
+42 754085372 ba8170ec8af5 265252859812191058636308480000000 ffffffffffffff7f182d4454fb210940
+3.12.16 linux 9223372036854775807
+CPU pystone=0.038 fib27=0.015 nbody50k=0.160 churn=0.067 in=0.280 sum=be753732231f
+	Maximum resident set size (kbytes): 10880
