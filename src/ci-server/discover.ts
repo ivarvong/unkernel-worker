@@ -13,9 +13,14 @@
 // config (.unkernel/ci.json, or `config` in the request) may declare `split`s that replace one leaf command by a range
 // of tasks. Placement: a leaf that is `node <file>` with no flags runs on knode (host V8); any other leaf runs in the
 // guest with real node after the job's dependency install.
+//
+// Python: a job with actions/setup-python (python-version 3.12, 3.12.x, 3.x or none: the runtime pack's CPython 3.12) runs
+// every task on placement "python": a 64 MiB VM with the wasm-native python3 (kwlibc, src/native-wasi.ts) and its stdlib
+// on PATH (run.ts). A single-line `python[3] [-B] -m <module> [args]` step fans out into config.pythonShards tasks, each
+// running the module through the split shim (py-split.ts) with only its share of the unittest suite.
 import { parse } from "yaml";
 
-export type Placement = "knode" | "guest";
+export type Placement = "knode" | "guest" | "python";
 export type Task = {
 	id: string; job: string; step: string; name: string;
 	/** The shell command as the guest runs it (env assignments prefixed, `node` kept; run.ts swaps in knode). */
@@ -28,19 +33,22 @@ export type Task = {
 	 * of a script named build/compile/prepare/bundle/dist (or `<name>:<x>`). GitHub runs a job's steps in one workspace. */
 	produces: boolean;
 };
-export type StepStatus = "checkout" | "setup-node" | "install" | "tasks" | "unsupported";
+export type StepStatus = "checkout" | "setup-node" | "setup-python" | "install" | "tasks" | "unsupported";
 export type StepReport = { name: string; status: StepStatus; reason: string | null; tasks: readonly string[] };
 export type Install = { cmd: string; cwd: string; lockfile: string | null };
 export type JobPlan = {
 	id: string; name: string; workflow: string; matrix: Readonly<Record<string, string>> | null;
 	steps: readonly StepReport[]; install: readonly Install[]; unsupported: readonly string[]; nodeVersion: string | null;
+	/** actions/setup-python's python-version ("default" when it names none), or null: no setup-python, not a python job. */
+	pythonVersion: string | null;
 };
 export type Plan = { jobs: readonly JobPlan[]; tasks: readonly Task[]; errors: readonly string[] };
 export type Split = { command: string; prepare: string | null; run: string; entry: string | null; from: number; to: number; step: number };
 /** skip: leaf commands (exact text) that are planned but not run (reported as "skipped", never silently passed).
  * sparseCheckout: knode shards get the checkout as small files plus size-only placeholders for large data files
  * (run.ts; a guest-side read of a placeholder sees zeros, so only for repos whose large files only knode reads). */
-export type CiConfig = { setup: string | null; split: readonly Split[]; skip: readonly string[]; sparseCheckout: boolean };
+/** pythonShards: tasks a python job's `python -m <module>` step fans out into (1..MAX_PY_SHARDS, default PY_SHARDS). */
+export type CiConfig = { setup: string | null; split: readonly Split[]; skip: readonly string[]; sparseCheckout: boolean; pythonShards: number };
 export type RepoView = { has(path: string): boolean; text(path: string): string | null; list(): readonly string[] };
 
 const INSTALL = /^(npm (ci|install|i)|pnpm (install|i)|yarn( install)?)( .*)?$/;
@@ -48,13 +56,22 @@ const NODE_EXT = /\.(m?js|cjs|m?ts|cts)$/;
 const MAX_DEPTH = 8;
 const MAX_MATRIX = 64;
 const MAX_TASKS = 2000;
+export const PY_SHARDS = 16, MAX_PY_SHARDS = 64;
+/** Where run.ts puts the split shim (py-split.ts) in a python VM. */
+export const PY_SPLIT_PATH = "/home/user/.ukpy/uksplit.py";
+/** setup-python versions the runtime pack (CPython 3.12.16) answers for. */
+const PY_VERSION_OK = /^(3|3\.x|3\.12|3\.12\.x|3\.12\.\d+)$/;
+/** `python[3] [-B] -m <module> [plain args]`: the step the split shim can fan out. */
+const PY_MODULE = /^python3?\s+(-B\s+)?-m\s+([A-Za-z_][A-Za-z0-9_.]*)((?:\s+[^\s'"`|;&$()<>\\]+)*)\s*$/;
+/** A runner that is not Linux. */
+const NOT_LINUX = /windows|macos/i;
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {});
 const str = (v: unknown): string | null => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null);
 const strMap = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(rec(v)).flatMap(([k, x]) => { const s = str(x); return s === null ? [] : [[k, s]]; }));
 
 /** .unkernel/ci.json (or the request's config): { setup?: string, split?: [{ command, run, prepare?, entry?, range: [from, to, step] }],
- * skip?: string[] (<= 64), sparseCheckout?: boolean }. */
+ * skip?: string[] (<= 64), sparseCheckout?: boolean, pythonShards?: 1..64 }. */
 export function parseConfig(v: unknown): CiConfig | string {
 	const o = rec(v);
 	const setup = o.setup === undefined ? null : str(o.setup);
@@ -72,7 +89,9 @@ export function parseConfig(v: unknown): CiConfig | string {
 	const skip = o.skip === undefined ? [] : o.skip;
 	if (!Array.isArray(skip) || skip.length > 64 || !skip.every((x) => typeof x === "string" && x.length <= 500)) return "config.skip: string[] (<= 64, each <= 500 chars)";
 	if (o.sparseCheckout !== undefined && typeof o.sparseCheckout !== "boolean") return "config.sparseCheckout: boolean";
-	return { setup, split, skip: skip as string[], sparseCheckout: o.sparseCheckout === true };
+	const ps = o.pythonShards === undefined ? PY_SHARDS : o.pythonShards;
+	if (typeof ps !== "number" || !Number.isInteger(ps) || ps < 1 || ps > MAX_PY_SHARDS) return `config.pythonShards: 1..${MAX_PY_SHARDS}`;
+	return { setup, split, skip: skip as string[], sparseCheckout: o.sparseCheckout === true, pythonShards: ps };
 }
 
 /** Every workflow file in the repo, or the one asked for. */
@@ -175,6 +194,25 @@ function knodeEntry(cmd: string, cwd: string, repo: RepoView, prepared: boolean)
 }
 const placementOf = (cmd: string, cwd: string, repo: RepoView, prepared: boolean): Placement => (knodeEntry(cmd, cwd, repo, prepared) === null ? "guest" : "knode");
 
+/** A python job's leaves: a config split as for any job, a `python -m <module>` step as `shards` split-shim tasks, any
+ * other command as it is; all on placement "python". */
+function pythonLeaves(cmd: string, cfg: CiConfig): Leaf[] {
+	const c = cmd.trim();
+	const sp = cfg.split.find((s) => s.command === c);
+	if (sp) {
+		const out: Leaf[] = [];
+		for (let a = sp.from; a < sp.to; a += sp.step) { const b = Math.min(sp.to, a + sp.step); out.push({ cmd: sp.run.replaceAll("{from}", String(a)).replaceAll("{to}", String(b)), placement: "python", entry: null, prepare: sp.prepare, name: `${c} [${a}:${b}]`, produces: false }); }
+		return out;
+	}
+	const { env, rest } = splitEnv(c);
+	const m = PY_MODULE.exec(rest);
+	if (!m || cfg.pythonShards < 2) return [{ cmd: c, placement: "python", entry: null, prepare: null, name: c, produces: false }];
+	const pre = env.length ? `${env.join(" ")} ` : "";
+	return Array.from({ length: cfg.pythonShards }, (_, k): Leaf => ({
+		cmd: `${pre}UK_SHARD=${k} UK_SHARDS=${cfg.pythonShards} python3 ${m[1] ?? ""}${PY_SPLIT_PATH} -m ${m[2]!}${m[3] ?? ""}`, placement: "python", entry: null, prepare: null, name: `${c} [${k + 1}/${cfg.pythonShards}]`, produces: false,
+	}));
+}
+
 const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"];
 
 export function plan(repo: RepoView, workflow: string | null, only: readonly string[] | null, cfg: CiConfig): Plan {
@@ -187,20 +225,25 @@ export function plan(repo: RepoView, workflow: string | null, only: readonly str
 		const wfEnv = strMap(doc.env);
 		const wfDir = str(rec(rec(doc.defaults).run)["working-directory"]);
 		for (const [jid, jv] of Object.entries(rec(doc.jobs))) {
-			if (only !== null && !only.includes(jid)) continue;
 			const j = rec(jv);
 			const mx = expandMatrix(j.strategy);
-			if (typeof mx === "string") { jobs.push({ id: jid, name: jid, workflow: wf, matrix: null, steps: [], install: [], unsupported: [mx], nodeVersion: null }); continue; }
+			// `jobs` names a job id, or one matrix combination's id (`build(3.12,ubuntu-latest)`).
+			const ids = typeof mx === "string" ? [jid] : mx.map((m) => (m === null ? jid : `${jid}(${Object.values(m).join(",")})`));
+			if (only !== null && !only.includes(jid) && !ids.some((x) => only.includes(x))) continue;
+			if (typeof mx === "string") { jobs.push({ id: jid, name: jid, workflow: wf, matrix: null, steps: [], install: [], unsupported: [mx], nodeVersion: null, pythonVersion: null }); continue; }
 			for (const matrix of mx) {
 				const id = matrix === null ? jid : `${jid}(${Object.values(matrix).join(",")})`;
+				if (only !== null && !only.includes(jid) && !only.includes(id)) continue;
 				const unsupported: string[] = [];
+				const runsOn = str(j["runs-on"]);
+				if (runsOn !== null && NOT_LINUX.test(subst(runsOn, matrix))) unsupported.push(`runs-on: ${subst(runsOn, matrix)} (Linux runners only)`);
 				if (j.uses !== undefined) unsupported.push(`job uses: ${str(j.uses)} (reusable workflows)`);
 				if (j.services !== undefined) unsupported.push(`services: ${Object.keys(rec(j.services)).join(", ")}`);
 				if (j.container !== undefined) unsupported.push("container:");
 				const jobEnv = { ...wfEnv, ...strMap(j.env) };
 				const jobDir = str(rec(rec(j.defaults).run)["working-directory"]) ?? wfDir;
 				const steps: StepReport[] = [], install: Install[] = [];
-				let nodeVersion: string | null = null;
+				let nodeVersion: string | null = null, pythonVersion: string | null = null;
 				const rawSteps = Array.isArray(j.steps) ? j.steps.map(rec) : [];
 				rawSteps.forEach((s, i) => {
 					const uses = str(s.uses), run = str(s.run);
@@ -211,7 +254,14 @@ export function plan(repo: RepoView, workflow: string | null, only: readonly str
 						const a = uses.split("@")[0];
 						if (a === "actions/checkout") { steps.push({ name: sname, status: "checkout", reason: null, tasks: [] }); return; }
 						if (a === "actions/setup-node") { { const v = str(rec(s.with)["node-version"]); nodeVersion = v === null ? null : subst(v, matrix); } steps.push({ name: sname, status: "setup-node", reason: `node-version ${nodeVersion ?? "default"} -> the image's node (knode: host V8; guest: the image's node)`, tasks: [] }); return; }
-						return bad(`uses: ${uses} (only actions/checkout and actions/setup-node)`);
+						if (a === "actions/setup-python") {
+							const v0 = str(rec(s.with)["python-version"]), v = v0 === null ? null : subst(v0, matrix);
+							if (v !== null && !PY_VERSION_OK.test(v)) return bad(`python-version ${v} (the python runtime is CPython 3.12)`);
+							pythonVersion = v ?? "default";
+							steps.push({ name: sname, status: "setup-python", reason: `python-version ${pythonVersion} -> CPython 3.12.16 on kwlibc (wasm-native, the python runtime pack)`, tasks: [] });
+							return;
+						}
+						return bad(`uses: ${uses} (only actions/checkout, actions/setup-node and actions/setup-python)`);
 					}
 					if (run === null) return bad("neither run: nor uses:");
 					if (s.shell !== undefined && s.shell !== "bash" && s.shell !== "sh") return bad(`shell: ${str(s.shell)}`);
@@ -221,25 +271,25 @@ export function plan(repo: RepoView, workflow: string | null, only: readonly str
 					if (hasExpr(body) || Object.values(env).some(hasExpr)) return bad("${{ }} expression other than matrix.*");
 					if (/\$GITHUB_(OUTPUT|ENV|PATH|STEP_SUMMARY)|\$\{GITHUB_(OUTPUT|ENV|PATH|STEP_SUMMARY)\}/.test(body)) return bad("writes $GITHUB_OUTPUT/ENV/PATH (step outputs are not supported)");
 					const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-					if (lines.length === 1 && INSTALL.test(lines[0]!)) {
+					if (pythonVersion === null && lines.length === 1 && INSTALL.test(lines[0]!)) {
 						const lock = LOCKFILES.map((f) => join(cwd, f)).find((f) => repo.has(f)) ?? null;
 						install.push({ cmd: lines[0]!, cwd, lockfile: lock });
 						steps.push({ name: sname, status: "install", reason: lock === null ? "no lockfile" : `lockfile ${lock}`, tasks: [] });
 						return;
 					}
-					const lv: Leaf[] | string = lines.length === 1 ? leaves(lines[0]!, cwd, repo, cfg, 0, false)
-						: [{ cmd: `set -e\n${lines.join("\n")}`, placement: "guest", entry: null, prepare: null, name: sname, produces: false }];
+					const multi: Leaf = { cmd: `set -e\n${lines.join("\n")}`, placement: pythonVersion === null ? "guest" : "python", entry: null, prepare: null, name: sname, produces: false };
+					const lv: Leaf[] | string = lines.length !== 1 ? [multi] : pythonVersion !== null ? pythonLeaves(lines[0]!, cfg) : leaves(lines[0]!, cwd, repo, cfg, 0, false);
 					if (typeof lv === "string") return bad(lv);
-					const ids: string[] = [];
+					const tids: string[] = [];
 					for (const l of lv) {
 						if (tasks.length >= MAX_TASKS) { errors.push(`more than ${MAX_TASKS} tasks`); break; }
-						const tid = `${id}/${i + 1}${lv.length > 1 ? `.${ids.length + 1}` : ""}`;
-						ids.push(tid);
+						const tid = `${id}/${i + 1}${lv.length > 1 ? `.${tids.length + 1}` : ""}`;
+						tids.push(tid);
 						tasks.push({ id: tid, job: id, step: sname, name: l.name, cmd: l.cmd, cwd, env, placement: l.placement, entry: l.entry, prepare: l.prepare, produces: l.produces });
 					}
-					steps.push({ name: sname, status: "tasks", reason: null, tasks: ids });
+					steps.push({ name: sname, status: "tasks", reason: null, tasks: tids });
 				});
-				jobs.push({ id, name: subst(str(j.name) ?? jid, matrix), workflow: wf, matrix, steps, install, unsupported, nodeVersion });
+				jobs.push({ id, name: subst(str(j.name) ?? jid, matrix), workflow: wf, matrix, steps, install, unsupported, nodeVersion, pythonVersion });
 			}
 		}
 	}

@@ -13,7 +13,7 @@ import { r2put } from "./golden.ts";
 // a time, each checked against its sha256: the isolate holds one part (1 MiB), never a second copy of the memory.
 
 /** The kernel bundle this Worker is built with: src/unkernel.wasm's sha256 (fetch-kernel.sh KERNEL_SHA). */
-export const KERNEL_SHA = "0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad";
+export const KERNEL_SHA = "b20ac66639fb4dca6e256b7a844a45180189dfd64e3583cf186c70278c03a74a";
 /** hygieneScript's seed: 16 bytes for the machine-id, 64 for the kernel's pool. */
 export const HYGIENE_SEED_BYTES = 80;
 /** This file's manifest format; a clone refuses another. */

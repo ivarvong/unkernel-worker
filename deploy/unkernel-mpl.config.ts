@@ -43,6 +43,9 @@ export default {
 			// knode (src/knode/host.ts): guest `knode` runs Node.js JS on the host V8 in a Worker Loader isolate.
 			LOADER: bindings.workerLoader(),
 			KNODE: bindings.text("1"),
+			// Wasm-native processes (src/native-wasi.ts, src/native-tools.ts): the kwnative kernel runs the bundled kwlibc tools
+			// (python3, git, jq, bsdtar, make, sed, gawk) in this isolate; the CI server's python placement needs it.
+			NATIVE_EXEC: bindings.text("1"),
 			// Guest egress (net.ts egressPolicy): EGRESS is deliberately not set, which is the strict allowlist
 			// (npm, github, codeload, objects.githubusercontent, dl-cdn; ports 80/443; gateway GET/HEAD only).
 			// "open" is for trusted operator Workers only, never this one.

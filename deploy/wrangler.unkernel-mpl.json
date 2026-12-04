@@ -62,7 +62,8 @@
   }
  ],
  "vars": {
-  "KNODE": "1"
+  "KNODE": "1",
+  "NATIVE_EXEC": "1"
  },
  "assets": {
   "directory": "../.cloudflare/output/v1/workers/default/assets"

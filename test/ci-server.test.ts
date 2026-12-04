@@ -2,7 +2,11 @@
 // CI server job discovery (src/ci-server/discover.ts) on a synthetic repository: no real repo is assumed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PY_SPLIT } from "../src/ci-server/py-split.ts";
 import { plan, parseConfig, expandMatrix, type RepoView } from "../src/ci-server/discover.ts";
 import knodeB64 from "../src/knode/knode-bin.gen.ts";
 
@@ -83,4 +87,54 @@ test("`node <dir>` and `node <x>` (no extension) are knode with node's entry res
 	const wf = "on: [push]\njobs:\n  t:\n    steps:\n      - run: node tests\n      - run: node bench\n      - run: node nothere\n";
 	const p = plan(view({ ".github/workflows/ci.yml": wf, "tests/index.js": "", "bench.js": "" }), null, null, cfg({}));
 	assert.deepEqual(p.tasks.map((t) => [t.placement, t.entry]), [["knode", "tests/index.js"], ["knode", "bench.js"], ["guest", null]]);
+});
+
+test("python: setup-python 3.12 jobs run on placement python; `python -m <module>` fans out into pythonShards split tasks; other versions and non-Linux runners are unsupported", () => {
+	const wf = `on: [push]
+jobs:
+  t:
+    runs-on: \${{ matrix.os }}
+    strategy: { matrix: { py: ["3.11", "3.12"], os: [ubuntu-latest], include: [{ os: windows-latest, py: "3.12" }] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "\${{ matrix.py }}" }
+      - name: deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r req.txt
+      - run: python -m tests -v
+      - run: npm ci
+`;
+	const p = plan(view({ ".github/workflows/ci.yml": wf, "tests/__main__.py": "" }), null, null, cfg({ pythonShards: 3 }));
+	assert.deepEqual(p.jobs.map((j) => [j.id, j.pythonVersion, j.unsupported.length]), [["t(3.11,ubuntu-latest)", null, 1], ["t(3.12,ubuntu-latest)", "3.12", 0], ["t(windows-latest,3.12)", "3.12", 1]]);
+	assert.match(p.jobs[0]!.unsupported[0]!, /python-version 3\.11/);
+	assert.match(p.jobs[2]!.unsupported[0]!, /runs-on: windows-latest/);
+	const ts = p.tasks.filter((t) => t.job === "t(3.12,ubuntu-latest)");
+	assert.deepEqual(ts.map((t) => [t.name, t.placement]), [["deps", "python"], ["python -m tests -v [1/3]", "python"], ["python -m tests -v [2/3]", "python"], ["python -m tests -v [3/3]", "python"], ["npm ci", "python"]]);
+	assert.equal(ts[2]!.cmd, "UK_SHARD=1 UK_SHARDS=3 python3 /home/user/.ukpy/uksplit.py -m tests -v");
+	// A matrix combination's id selects just it.
+	assert.deepEqual(plan(view({ ".github/workflows/ci.yml": wf }), null, ["t(3.12,ubuntu-latest)"], cfg({})).jobs.map((j) => j.id), ["t(3.12,ubuntu-latest)"]);
+	assert.equal(typeof parseConfig({ pythonShards: 0 }), "string");
+	assert.equal(typeof parseConfig({ pythonShards: 65 }), "string");
+});
+
+test("python split shim: shards cover every test exactly once, a failure fails only its shard, and a module without unittest.TestProgram exits 3", { skip: spawnSync("python3", ["-c", "pass"]).status !== 0 ? "no python3" : false }, () => {
+	const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "uksplit-"));
+	writeFileSync(join(dir, "uksplit.py"), PY_SPLIT);
+	mkdirSync(join(dir, "pkg"));
+	writeFileSync(join(dir, "pkg", "__init__.py"), "");
+	const cases = Array.from({ length: 7 }, (_, k) => `    def test_${k}(self): self.assertEqual(${k === 5 ? "os.environ.get('BREAK', '0')" : "'0'"}, '0')`).join("\n");
+	writeFileSync(join(dir, "pkg", "__main__.py"), `import os, unittest\nclass A(unittest.TestCase):\n${cases}\nclass B(unittest.TestCase):\n    def test_b(self): pass\nif __name__ == '__main__':\n    unittest.main()\n`);
+	writeFileSync(join(dir, "plain.py"), "print('no unittest')\n");
+	const run = (i: number, n: number, mod: string, env: Record<string, string> = {}) => spawnSync("python3", [join(dir, "uksplit.py"), "-m", mod], { cwd: dir, env: { ...process.env, UK_SHARD: String(i), UK_SHARDS: String(n), ...env }, encoding: "utf8" });
+	const shards = [0, 1, 2].map((i) => run(i, 3, "pkg"));
+	assert.deepEqual(shards.map((r) => r.status), [0, 0, 0]);
+	const ran = shards.map((r) => Number(/Ran (\d+) test/.exec(r.stderr)?.[1]));
+	assert.deepEqual(ran, [3, 3, 2]);
+	assert.ok(shards.every((r) => /uksplit: shard \d\/3: \d of 8 tests/.test(r.stderr)));
+	// test_5 is index 5 of the suite: shard 5 % 3 = 2 fails, the others pass.
+	assert.deepEqual([0, 1, 2].map((i) => run(i, 3, "pkg", { BREAK: "1" }).status), [0, 0, 1]);
+	assert.equal(run(0, 2, "plain").status, 3);
+	rmSync(dir, { recursive: true, force: true });
 });

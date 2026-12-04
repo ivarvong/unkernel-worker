@@ -6,7 +6,7 @@
 // here knows any repository: the plan is the repo's own workflows plus an optional .unkernel/ci.json (or the request's
 // `config`).
 import { DurableObject } from "cloudflare:workers";
-import { plan, parseConfig, type Install, type JobPlan, type Placement, type RepoView, type Task } from "./discover.ts";
+import { plan, parseConfig, PY_SPLIT_PATH, type Install, type JobPlan, type Placement, type RepoView, type Task } from "./discover.ts";
 import { summarize } from "../bench-api.ts";
 import knodeB64 from "../knode/knode-bin.gen.ts";
 import { cacheKey, materialize, type InstallScript, type Report } from "./materialize.ts";
@@ -15,6 +15,19 @@ import { binOnKnode, binsOf, GUEST_PLATFORM, type Bin } from "./bins.ts";
 import { CACHE_VERSION } from "./cache-version.ts";
 import { CODE_EXT, importGraph } from "./deps-graph.ts";
 import { TarWriter } from "./materialize.ts";
+import { PY_SPLIT } from "./py-split.ts";
+
+/** The python runtime pack (tools/ci-runtime/pack.py): R2 ci/runtime/python3.json names the tar at deps/<depKey>.tar
+ * (DepCache) and the sha256 of its data/py/bin/python3, which must be a bundled native slot's (src/native-tools.ts). */
+export type PyRuntime = { depKey: string; python3: string };
+const PY_RUNTIME_KEY = "ci/runtime/python3.json";
+async function pyRuntime(r2: R2Bucket): Promise<PyRuntime | string> {
+	const o = await r2.get(PY_RUNTIME_KEY);
+	if (!o) return `no python runtime pack (R2 ${PY_RUNTIME_KEY}; tools/ci-runtime/pack.py)`;
+	const v = await o.json<Record<string, unknown>>().catch(() => null);
+	const ok = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
+	return v !== null && ok(v.depKey) && ok(v.python3) ? { depKey: v.depKey, python3: v.python3 } : `${PY_RUNTIME_KEY}: not {depKey, python3} (64 hex each)`;
+}
 
 export type RunRequest = { repo: string; owner: string; name: string; sha: string; workflow: string | null; jobs: readonly string[] | null; salt: string; config: unknown; maxVMs: number; patch: readonly Patch[] };
 /** An append to one repo file after checkout (a test edit or an injected failure), applied in every VM. */
@@ -36,6 +49,8 @@ type Run = {
 	versions: { start: string | null; end: string | null }; ingest: { ms: number; files: number; packed: boolean; bytes: number } | null;
 	jobs: readonly (JobPlan & { state: RunState | "not-run" })[]; tasks: TaskRow[]; installs: InstallRow[]; shards: ShardRow[]; planErrors: readonly string[];
 	knodeSha256: string; memo: MemoStats;
+	/** The python runtime pack and split shim a python task ran with (null: the run has no python task). */
+	python: { depKey: string; python3: string; splitSha256: string } | null;
 	/** Where the run was submitted (the Worker's request.cf.colo) and where this object ran (its cdn-cgi/trace colo). */
 	colo: { submit: string | null; run: string | null };
 	/** Phase wall times (ms) before the shards: ingest, host deps, plan (placement, graphs, keys), memo lookups. */
@@ -346,7 +361,7 @@ export class CIRunBase extends DurableObject<Env> {
 	}
 
 	async start(runId: string, req: RunRequest, submitColo: string | null = null): Promise<{ runId: string }> {
-		const r: Run = { runId, req, state: "queued", error: null, createdAt: Date.now(), startedAt: null, finishedAt: null, versions: { start: this.env.VERSION?.id ?? null, end: null }, ingest: null, jobs: [], tasks: [], installs: [], shards: [], planErrors: [], knodeSha256: "", memo: { lookups: 0, hits: 0, cacheHits: 0, r2Hits: 0, fills: 0, fillErrors: 0 }, colo: { submit: submitColo, run: null }, phases: null };
+		const r: Run = { runId, req, state: "queued", error: null, createdAt: Date.now(), startedAt: null, finishedAt: null, versions: { start: this.env.VERSION?.id ?? null, end: null }, ingest: null, jobs: [], tasks: [], installs: [], shards: [], planErrors: [], knodeSha256: "", python: null, memo: { lookups: 0, hits: 0, cacheHits: 0, r2Hits: 0, fills: 0, fillErrors: 0 }, colo: { submit: submitColo, run: null }, phases: null };
 		await this.#put(r);
 		await this.#event("queued", { repo: req.repo, sha: req.sha });
 		await this.ctx.storage.setAlarm(Date.now());
@@ -362,18 +377,18 @@ export class CIRunBase extends DurableObject<Env> {
 		for (const [, d] of r.shards.flatMap((s) => [[s.startMs, 1], [s.endMs ?? now, -1]] as [number, number][]).sort((a, b) => a[0] - b[0] || a[1] - b[1])) { cur += d; peak = Math.max(peak, cur); }
 		return {
 			runId: r.runId, repo: r.req.repo, sha: r.req.sha, workflow: r.req.workflow, state: r.state, error: r.error, versions: r.versions,
-			wallMs: r.startedAt === null ? null : now - r.startedAt, colo: r.colo ?? null, phases: r.phases ?? null, ingest: r.ingest, knodeSha256: r.knodeSha256, planErrors: r.planErrors,
+			wallMs: r.startedAt === null ? null : now - r.startedAt, colo: r.colo ?? null, phases: r.phases ?? null, ingest: r.ingest, knodeSha256: r.knodeSha256, python: r.python ?? null, planErrors: r.planErrors,
 			totals: {
 				jobs: r.jobs.length, tasks: t.length, passed: t.filter((x) => x.state === "passed").length, cached: t.filter((x) => x.cached).length,
 				failed: t.filter((x) => x.state === "failed").length, notRun: t.filter((x) => x.state === "not-run").length, ran: t.filter((x) => x.vm !== null).length,
-				knode: t.filter((x) => x.placement === "knode").length, guest: t.filter((x) => x.placement === "guest").length,
+				knode: t.filter((x) => x.placement === "knode").length, guest: t.filter((x) => x.placement === "guest").length, python: t.filter((x) => x.placement === "python").length,
 				unsupportedSteps: r.jobs.reduce((a, j) => a + j.unsupported.length, 0), vms: r.shards.length, peakVMs: peak,
 				reroutes: r.shards.reduce((a, s) => a + s.reroutes, 0), vmResets: r.shards.reduce((a, s) => a + s.vmResets, 0), loaderResets: r.shards.reduce((a, s) => a + s.loaderResets, 0),
 				skipped: t.filter((x) => x.state === "skipped").length, saveErrors: r.shards.reduce((a, s) => a + (s.saveErrors ?? 0), 0),
 				graphKeys: t.filter((x) => x.keyScope === "graph").length, noNodeModules: t.filter((x) => x.placement === "knode" && !x.nodeModules).length,
 				recycles: r.shards.reduce((a, s) => a + s.recycles + s.replays, 0), setupFailures: r.shards.filter((s) => s.setupOk === false).length, memo: r.memo,
 			},
-			jobs: r.jobs.map((j) => ({ id: j.id, name: j.name, workflow: j.workflow, state: j.state, nodeVersion: j.nodeVersion, unsupported: j.unsupported, install: r.installs.filter((i) => i.job === j.id), steps: j.steps })),
+			jobs: r.jobs.map((j) => ({ id: j.id, name: j.name, workflow: j.workflow, state: j.state, nodeVersion: j.nodeVersion, pythonVersion: j.pythonVersion ?? null, unsupported: j.unsupported, install: r.installs.filter((i) => i.job === j.id), steps: j.steps })),
 			tasks: t.map(({ key: _k, ...x }) => x), shards: r.shards,
 		};
 	}
@@ -437,7 +452,12 @@ export class CIRunBase extends DurableObject<Env> {
 		const p = plan(repoView(index), r.req.workflow, r.req.jobs, cfg);
 		const knode = b64bytes(knodeB64);
 		r.knodeSha256 = await sha256(knode);
-		r.planErrors = p.errors;
+		// Python tasks need the runtime pack; without it they cannot run, and the run fails (planErrors), never passes.
+		const splitBytes = new TextEncoder().encode(PY_SPLIT);
+		const pyrt = p.tasks.some((t) => t.placement === "python") ? await pyRuntime(env.GOLDEN) : null;
+		r.planErrors = typeof pyrt === "string" ? [...p.errors, pyrt] : p.errors;
+		const py = pyrt !== null && typeof pyrt !== "string" ? { ...pyrt, splitSha256: await sha256(splitBytes) } : null;
+		r.python = py;
 		const lockSha = async (i: Install): Promise<string | null> => (i.lockfile === null ? null : index.files[i.lockfile] ?? null);
 		r.installs = [];
 		for (const j of p.jobs) for (const i of j.install) r.installs.push({ job: j.id, cmd: i.cmd, cwd: i.cwd, lockfile: i.lockfile, lockSha256: await lockSha(i), state: j.unsupported.length ? "not-run" : "pending", rc: null, ms: null, vm: null, deps: null });
@@ -487,11 +507,13 @@ export class CIRunBase extends DurableObject<Env> {
 			const g = t.entry === null ? null : graphOf.get(t.entry) ?? null;
 			const exact = g !== null && g.exact && t.placement === "knode";
 			const dig = await inputDigest(index, t.entry, entries, exact ? new Set(g.files) : null);
-			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, exact ? "graph" : "tree", dig.digest, ...(prods.length ? [prods.map((x) => x.key)] : [])]));
+			// A python task's key also has the runtime pack (python3 + stdlib + launcher) and the split shim it runs with.
+			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, exact ? "graph" : "tree", dig.digest, ...(prods.length ? [prods.map((x) => x.key)] : []), ...(t.placement === "python" ? [["python", py?.depKey ?? null, py?.splitSha256 ?? null]] : [])]));
 			if (t.produces) builds.set(t.job, [...prods, { id: t.id, key, placement: t.placement }]);
 			const skip = skipped.has(t.name) || skipped.has(t.cmd);
-			const state: TaskState = unsup.has(t.job) ? "not-run" : skip ? "skipped" : "pending";
-			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state, rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : skip ? "skipped by config.skip" : null, key, keyScope: exact ? "graph" : "tree", keyFiles: dig.files, nodeModules: g === null || !g.closed || g.external, producers: prods.map((x) => x.id) });
+			const noPy = t.placement === "python" && py === null;
+			const state: TaskState = unsup.has(t.job) || noPy ? "not-run" : skip ? "skipped" : "pending";
+			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state, rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : noPy ? "no python runtime pack" : skip ? "skipped by config.skip" : null, key, keyScope: exact ? "graph" : "tree", keyFiles: dig.files, nodeModules: g === null || !g.closed || g.external, producers: prods.map((x) => x.id) });
 		}
 		r.jobs = p.jobs.map((j) => ({ ...j, state: "running" as const }));
 		r.state = "running"; await this.#put(r);
@@ -524,10 +546,14 @@ export class CIRunBase extends DurableObject<Env> {
 		// one VM, after the job's node install and dependency install.
 		const todo = r.tasks.filter((t) => t.state === "pending");
 		const guestJobs = [...new Set(todo.filter((t) => t.placement === "guest").map((t) => t.job))];
-		const kn = todo.filter((t) => t.placement === "knode");
-		const nk = Math.max(1, Math.min(kn.length, r.req.maxVMs - guestJobs.length));
+		const kn = todo.filter((t) => t.placement === "knode"), pyt = todo.filter((t) => t.placement === "python");
+		// maxVMs less one per guest job (at least 2) is shared by knode and python tasks: half each when both have tasks.
+		const free = Math.max(2, r.req.maxVMs - guestJobs.length);
+		const nk = kn.length ? Math.max(1, Math.min(kn.length, pyt.length ? Math.floor(free / 2) : free)) : 0;
+		const np = pyt.length ? Math.max(1, Math.min(pyt.length, free - nk)) : 0;
 		const shards: { placement: Placement; job: string | null; tasks: TaskRow[] }[] = [];
-		for (let i = 0; i < nk && kn.length; i++) shards.push({ placement: "knode", job: null, tasks: kn.filter((_, k) => k % nk === i) });
+		for (let i = 0; i < nk; i++) shards.push({ placement: "knode", job: null, tasks: kn.filter((_, k) => k % nk === i) });
+		for (let i = 0; i < np; i++) shards.push({ placement: "python", job: null, tasks: pyt.filter((_, k) => k % np === i) });
 		for (const j of guestJobs) shards.push({ placement: "guest", job: j, tasks: todo.filter((t) => t.placement === "guest" && t.job === j) });
 		// A guest-run install (no host tree) runs only in its job's guest VM. A host tree is unpacked in every shard that
 		// has a task of its job (knode reads node_modules from the guest's disk).
@@ -553,10 +579,21 @@ export class CIRunBase extends DurableObject<Env> {
 		// Guest shards run as a /job (job.ts: hops that checkpoint before the 300 s CPU limit of one DO invocation), with no
 		// knode: the first run on /run died on "Durable Object exceeded its CPU time limit" at 370 s (apk node + npm ci).
 		const guestSetup = setup.replace(/^.*?exit 97; \}; chmod.*?\|\| exit 97; /, "").replace(checkoutCmd, fullCheckout);
+		// Python shards (/run, one invocation): the split shim from stdin (sha256-checked), the runtime pack from DepCache
+		// unpacked at / (the wasm-native launcher, python3, its stdlib), the launcher's binfmt for this boot, then the checkout.
+		const pyBin = "/home/user/.ukpy", pySplitDir = PY_SPLIT_PATH.slice(0, PY_SPLIT_PATH.lastIndexOf("/"));
+		const pySetup = py === null ? "echo no-python-runtime; exit 97" : [
+			`mkdir -p ${pySplitDir} ${pyBin} && cat > ${PY_SPLIT_PATH}.part && echo '${py.splitSha256}  ${PY_SPLIT_PATH}.part' | sha256sum -c -s && mv ${PY_SPLIT_PATH}.part ${PY_SPLIT_PATH} || { echo uksplit-sha-mismatch; exit 97; }`,
+			`cd / && wget -qO- http://192.0.2.80/ukdeps/${py.depKey} | sudo tar xf - && sudo sh /data/wasm/install.sh && ln -sf /data/py/bin/python3 ${pyBin}/python3 && ln -sf /data/py/bin/python3 ${pyBin}/python || { echo python-runtime-failed; exit 97; }`,
+			fullCheckout,
+			...r.req.patch.map((pt) => `printf %s ${q(btoa(String.fromCharCode(...new TextEncoder().encode(pt.append))))} | base64 -d >> ${q(pt.path)} || exit 98`),
+			cfg.setup === null ? "true" : `( export PATH=${pyBin}:$PATH; ${cfg.setup} )`,
+			"echo setup-ok",
+		].join("; ");
 		const wrap = (tag: string, cwd: string, envs: Readonly<Record<string, string>>, cmd: string) => {
 			const dir = cwd === "." ? ROOT : `${ROOT}/${cwd}`;
 			const ev = Object.entries(envs).map(([k, v]) => `${k}=${q(v)}`).join(" ");
-			return `cd ${q(dir)} && export CI=true PATH=${q(`${dir}/node_modules/.bin:${ROOT}/node_modules/.bin`)}:$PATH ${ev}; { ${cmd}\n} > ~/o 2>&1; rc=$?; echo "UKTASK ${tag} RC=$rc"; tail -c ${LOG_TAIL} ~/o`;
+			return `cd ${q(dir)} && export CI=true PATH=${q(`${dir}/node_modules/.bin:${ROOT}/node_modules/.bin:${pyBin}`)}:$PATH ${ev}; { ${cmd}\n} > ~/o 2>&1; rc=$?; echo "UKTASK ${tag} RC=$rc"; tail -c ${LOG_TAIL} ~/o`;
 		};
 		const ckEnv = `KNODE_CHECKOUT=${ckId}@${ROOT}`;
 		// A host tree with CheckoutCache packs is knode's overlay (KNODE_DEPS; 0 B of it on the VM's disk), else unpacked.
@@ -637,7 +674,8 @@ export class CIRunBase extends DurableObject<Env> {
 			for (let n = 0; n <= REROUTES; n++) {
 				vm = `${r.runId}-${i}${n ? `-r${n}` : ""}`; row.vm = vm;
 				if (n === 0) await this.#event("shard", { vm, placement: s.placement, tasks: s.tasks.map((t) => t.id) });
-				try { reply = await runVm(vm, [setup, ...steps.map((x) => x.cmd)], SHARD_TIMEOUT_S, { input: knode, outMax: OUT_MAX }, n < REROUTES); }
+				const [setupCmd, input] = s.placement === "python" ? [pySetup, splitBytes] : [setup, knode];
+				try { reply = await runVm(vm, [setupCmd, ...steps.map((x) => x.cmd)], SHARD_TIMEOUT_S, { input, outMax: OUT_MAX }, n < REROUTES); }
 				catch (e) { reply = { failed: String((e as Error).message ?? e) }; }
 				if (!reply.isolateBusy) break;
 				row.reroutes++;
