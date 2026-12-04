@@ -20,6 +20,8 @@ export default {
 		exports: {
 			default: exports.worker({ cache: { enabled: false } }),
 			JobMemo: exports.worker({ cache: { enabled: true } }),
+			// Batched memo lookups from CIRun (RPC); never cached itself.
+			MemoLookup: exports.worker({ cache: { enabled: false } }),
 			// Read-only checkout view (GET /checkout/<tree>/<key>, R2 behind Workers Caching): knode's Loader isolate reads it.
 			CheckoutCache: exports.worker({ cache: { enabled: true } }),
 			// Host-side node_modules trees (GET /deps/<key>, R2 behind Workers Caching): the guest reads them via the gateway.

@@ -37,7 +37,8 @@ import { nativeExec } from "./native-tools.ts";
 export { WasmHost } from "./wasmexec.ts";
 import { knodeOn, serveKnode, checkoutOf, type KnodeStat } from "./knode/host.ts";
 import { benchInfo, benchRun } from "./bench-api.ts";
-import { CIRunBase, parseRunRequest, type JobVm, type RunVm } from "./ci-server/run.ts";
+import { CIRunBase, memoLookup, parseRunRequest, type JobVm, type MemoFetcher, type MemoHit, type RunVm } from "./ci-server/run.ts";
+import { CACHE_VERSION } from "./ci-server/cache-version.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -2894,14 +2895,41 @@ export class CIRun extends CIRunBase {
 	}
 }
 
-/** Job-result memo (GET /memo/<key>): Workers Caching is enabled on this entrypoint only, so a stored result is
- * served without running it. Runs only on a miss: a fill (x-memo-put) is echoed as cacheable, a lookup is 404 no-store. */
+/** Job-result memo (GET /memo/<key>): Workers Caching is enabled on this entrypoint only, so a cached result is served
+ * without running it. On a cache miss it runs: a fill (x-memo-put) is stored in R2 (GOLDEN, memo/<CACHE_VERSION>/<key>.json)
+ * and echoed as cacheable; a lookup reads R2 and answers it cacheable (x-memo-source: r2), else 404 no-store. R2 is the
+ * store and the cache is in front of it, so a lookup from another colo or cache node still finds a pass. */
+const MEMO_PATH = /^\/memo\/([0-9a-f]{64})$/;
+const MEMO_CC = "public, max-age=86400, immutable";
 export class JobMemo extends WorkerEntrypoint<Env> {
 	async fetch(req: Request): Promise<Response> {
+		const no = (status: number, text: string) => new Response(text, { status, headers: { "cache-control": "no-store" } });
+		const m = MEMO_PATH.exec(new URL(req.url).pathname);
+		if (!m) return no(404, "GET /memo/<64 hex>\n");
+		if (!this.env.GOLDEN) return no(500, "no GOLDEN bucket\n");
+		const key = `memo/${CACHE_VERSION}/${m[1]}.json`;
+		const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");
+		const hdrs = (source: "r2" | "fill") => ({ "content-type": "application/json", "cache-control": MEMO_CC, "x-memo-source": source, "x-memo-colo": colo, "x-memo-filled": String(Date.now()) });
 		const put = req.headers.get("x-memo-put");
-		if (put === null) return new Response("miss\n", { status: 404, headers: { "cache-control": "no-store" } });
-		if (put.length > MEMO_MAX || !/^[A-Za-z0-9+/=]*$/.test(put)) return new Response("x-memo-put: base64, at most 16 KiB\n", { status: 400, headers: { "cache-control": "no-store" } });
-		return new Response(atob(put), { headers: { "content-type": "application/json", "cache-control": "public, max-age=2592000, immutable", "x-memo-filled": String(Date.now()) } });
+		if (put === null) {
+			const o = await this.env.GOLDEN.get(key);
+			return o === null ? no(404, "miss\n") : new Response(o.body, { headers: hdrs("r2") });
+		}
+		if (put.length > MEMO_MAX || !/^[A-Za-z0-9+/=]*$/.test(put)) return no(400, "x-memo-put: base64, at most 16 KiB\n");
+		const body = atob(put);
+		await this.env.GOLDEN.put(key, body, { httpMetadata: { contentType: "application/json" } });
+		return new Response(body, { headers: hdrs("fill") });
+	}
+}
+
+/** Batched memo lookups for CIRun (RPC lookup(keys)): each call is its own invocation with its own subrequests, so a
+ * run's lookups go out as a few parallel batches instead of one queue. Not cached itself; it calls JobMemo. */
+export class MemoLookup extends WorkerEntrypoint<Env> {
+	async fetch(): Promise<Response> { return new Response("RPC only: lookup(keys)\n", { status: 404, headers: { "cache-control": "no-store" } }); }
+	async lookup(keys: readonly string[]): Promise<MemoHit[]> {
+		const api = (this.ctx as unknown as { exports?: { JobMemo?: MemoFetcher } }).exports?.JobMemo;
+		if (!api) throw new Error("ctx.exports.JobMemo missing");
+		return Promise.all(keys.map((k) => memoLookup(api, k)));
 	}
 }
 
@@ -3323,7 +3351,8 @@ const main = {
 				if (typeof rr === "string") return new Response(rr + "\n", { status: 400 });
 				const rnd = new Uint8Array(4); crypto.getRandomValues(rnd);
 				const runId = `r-${Date.now().toString(36)}-${[...rnd].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-				return Response.json(await runs.get(runs.idFromName(runId)).start(runId, rr), { status: 201 });
+				const colo = (req as { cf?: { colo?: string } }).cf?.colo ?? null;
+				return Response.json(await runs.get(runs.idFromName(runId)).start(runId, rr, colo), { status: 201 });
 			}
 			if (req.method !== "GET") return new Response("GET only\n", { status: 405 });
 			const stub = runs.get(runs.idFromName(cr[1]));

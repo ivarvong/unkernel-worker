@@ -33,8 +33,25 @@ type Run = {
 	runId: string; req: RunRequest; state: RunState; error: string | null; createdAt: number; startedAt: number | null; finishedAt: number | null;
 	versions: { start: string | null; end: string | null }; ingest: { ms: number; files: number; packed: boolean; bytes: number } | null;
 	jobs: readonly (JobPlan & { state: RunState | "not-run" })[]; tasks: TaskRow[]; installs: InstallRow[]; shards: ShardRow[]; planErrors: readonly string[];
-	knodeSha256: string; memo: { lookups: number; hits: number; fills: number; fillErrors: number };
+	knodeSha256: string; memo: MemoStats;
+	/** Where the run was submitted (the Worker's request.cf.colo) and where this object ran (its cdn-cgi/trace colo). */
+	colo: { submit: string | null; run: string | null };
+	/** Phase wall times (ms) before the shards: ingest, host deps, plan (placement, graphs, keys), memo lookups. */
+	phases: { ingestMs: number; depsMs: number; planMs: number; memoMs: number } | null;
 };
+/** Memo counters. hits = cacheHits (Workers Caching served it) + r2Hits (JobMemo read R2 on a cache miss). */
+type MemoStats = { lookups: number; hits: number; cacheHits: number; r2Hits: number; fills: number; fillErrors: number };
+/** One memo lookup: where a pass came from, or a miss. */
+export type MemoHit = { key: string; source: "cache" | "r2" | "miss"; rc: number | null; ms: number | null };
+export type MemoFetcher = { fetch(r: Request): Promise<Response> };
+/** Look one key up in JobMemo. A 200 is a stored pass, from the cache (cf-cache-status HIT) or from R2 (a miss there). */
+export async function memoLookup(memo: MemoFetcher, key: string): Promise<MemoHit> {
+	const res = await memo.fetch(new Request(`https://ci-memo/memo/${key}`));
+	if (!res.ok) { await res.body?.cancel(); return { key, source: "miss", rc: null, ms: null }; }
+	const v = await res.json<{ rc?: number; ms?: number }>().catch(() => null);
+	const source = (res.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "cache" : "r2";
+	return v?.rc === 0 ? { key, source, rc: 0, ms: typeof v.ms === "number" ? v.ms : null } : { key, source: "miss", rc: null, ms: null };
+}
 /** The ingest index: every file's sha256, the texts discovery reads, the JS/TS sources the import graph reads (at most
  * CODE_MAX bytes in all; a file past it is left out, so a graph that reaches it is inexact), and the sparse checkout. */
 type Index = { sha: string; mtime: number; files: Record<string, string>; texts: Record<string, string>; code: Record<string, string>; bytes: number; skel: Skel | null };
@@ -43,7 +60,7 @@ type Index = { sha: string; mtime: number; files: Record<string, string>; texts:
  * .uksparse ("<size>\t<path>") and created as holes of that size with the tree's mtime (.ukref). */
 type Skel = { key: string; real: number; realBytes: number; sparse: number; sparseBytes: number; paths: readonly string[] };
 type Env = { GOLDEN?: R2Bucket; VERSION?: { id?: string } };
-type Exports = { JobMemo?: { fetch(r: Request): Promise<Response> } };
+type Exports = { JobMemo?: MemoFetcher; MemoLookup?: { lookup(keys: readonly string[]): Promise<MemoHit[]> } };
 export type JobVm = {
 	start(vm: string, spec: { cmds: string[]; memoryMiB: 64; timeoutSec: number; outMax: number }): Promise<{ status: number; body: Record<string, unknown> }>;
 	status(vm: string, id: string): Promise<{ status: number; body: Record<string, unknown> }>;
@@ -61,8 +78,8 @@ const SHARD_TIMEOUT_S = 780;
 const LOG_TAIL = 15000, OUT_MAX = 16000;
 /** isolateBusy: re-route a shard to a fresh VM name at most this often, then wait (the /run 180 s wait). */
 const REROUTES = 8;
-/** Concurrent memo lookups / fills. */
-const MEMO_PAR = 64;
+/** Memo lookups per MemoLookup batch (one RPC, its own invocation), and batches in flight at once: at most 160 keys. */
+const MEMO_BATCH = 10, MEMO_BATCHES = 16;
 /** A guest shard (/job) may run this long before it is cancelled; under the 15-min alarm. Its output tail (B). */
 const GUEST_MAX_MS = 11 * 60_000, GUEST_OUT_MAX = 262144;
 const SSE_MAX_MS = 14 * 60_000;
@@ -324,8 +341,8 @@ export class CIRunBase extends DurableObject<Env> {
 		return p;
 	}
 
-	async start(runId: string, req: RunRequest): Promise<{ runId: string }> {
-		const r: Run = { runId, req, state: "queued", error: null, createdAt: Date.now(), startedAt: null, finishedAt: null, versions: { start: this.env.VERSION?.id ?? null, end: null }, ingest: null, jobs: [], tasks: [], installs: [], shards: [], planErrors: [], knodeSha256: "", memo: { lookups: 0, hits: 0, fills: 0, fillErrors: 0 } };
+	async start(runId: string, req: RunRequest, submitColo: string | null = null): Promise<{ runId: string }> {
+		const r: Run = { runId, req, state: "queued", error: null, createdAt: Date.now(), startedAt: null, finishedAt: null, versions: { start: this.env.VERSION?.id ?? null, end: null }, ingest: null, jobs: [], tasks: [], installs: [], shards: [], planErrors: [], knodeSha256: "", memo: { lookups: 0, hits: 0, cacheHits: 0, r2Hits: 0, fills: 0, fillErrors: 0 }, colo: { submit: submitColo, run: null }, phases: null };
 		await this.#put(r);
 		await this.#event("queued", { repo: req.repo, sha: req.sha });
 		await this.ctx.storage.setAlarm(Date.now());
@@ -341,7 +358,7 @@ export class CIRunBase extends DurableObject<Env> {
 		for (const [, d] of r.shards.flatMap((s) => [[s.startMs, 1], [s.endMs ?? now, -1]] as [number, number][]).sort((a, b) => a[0] - b[0] || a[1] - b[1])) { cur += d; peak = Math.max(peak, cur); }
 		return {
 			runId: r.runId, repo: r.req.repo, sha: r.req.sha, workflow: r.req.workflow, state: r.state, error: r.error, versions: r.versions,
-			wallMs: r.startedAt === null ? null : now - r.startedAt, ingest: r.ingest, knodeSha256: r.knodeSha256, planErrors: r.planErrors,
+			wallMs: r.startedAt === null ? null : now - r.startedAt, colo: r.colo ?? null, phases: r.phases ?? null, ingest: r.ingest, knodeSha256: r.knodeSha256, planErrors: r.planErrors,
 			totals: {
 				jobs: r.jobs.length, tasks: t.length, passed: t.filter((x) => x.state === "passed").length, cached: t.filter((x) => x.cached).length,
 				failed: t.filter((x) => x.state === "failed").length, notRun: t.filter((x) => x.state === "not-run").length, ran: t.filter((x) => x.vm !== null).length,
@@ -399,11 +416,14 @@ export class CIRunBase extends DurableObject<Env> {
 		if (!env.GOLDEN || !ex.JobMemo || !this.runVm) throw new Error("CIRun needs GOLDEN, ctx.exports.JobMemo and runVm");
 		const memo = ex.JobMemo, runVm = this.runVm;
 		r.startedAt ??= Date.now(); r.state = "ingesting"; await this.#put(r);
+		// This object's colo, next to the ingest (one small fetch, 5 s cap; "?" on failure).
+		const coloP = fetch("https://www.cloudflare.com/cdn-cgi/trace", { signal: AbortSignal.timeout(5000) }).then((x) => x.text()).then((x) => /^colo=(.*)$/m.exec(x)?.[1]?.trim() ?? "?", () => "?");
 		const ti = Date.now();
 		const ckId = await ckIdOf(r.req.sha);
 		const { index, packed } = await ingest(env.GOLDEN, r.req, ckId);
 		r.ingest = { ms: Date.now() - ti, files: Object.keys(index.files).length, packed, bytes: index.bytes };
 		await this.#event("ingested", r.ingest);
+		const td = Date.now();
 		// Config: the request's, else the repo's .unkernel/ci.json, else none.
 		const rawCfg = r.req.config ?? (index.texts[".unkernel/ci.json"] ? JSON.parse(index.texts[".unkernel/ci.json"]) as unknown : {});
 		const cfg = parseConfig(rawCfg);
@@ -427,6 +447,7 @@ export class CIRunBase extends DurableObject<Env> {
 			ins.deps = await depMemo.get(lf)!;
 			await this.#event("deps", { job: ins.job, cwd: ins.cwd, ...ins.deps, scripts: ins.deps.scripts.map((x) => x.path) });
 		}
+		const tp = Date.now();
 		const unsup = new Set(p.jobs.filter((j) => j.unsupported.length).map((j) => j.id));
 		const entries = new Set(p.tasks.flatMap((t) => (t.entry === null ? [] : [t.entry])));
 		const byId = new Map<string, Task>(p.tasks.map((t) => [t.id, t]));
@@ -467,19 +488,27 @@ export class CIRunBase extends DurableObject<Env> {
 		await this.#event("graph", { entries: graphOf.size, exact: [...graphOf.values()].filter((g) => g.exact).length, external: [...graphOf.values()].filter((g) => g.external).length, why: [...new Set([...graphOf.values()].flatMap((g) => (g.why === null ? [] : [g.why.replace(/^[^:]*: /, "")])))].slice(0, 20) });
 		await this.#event("planned", { jobs: r.jobs.map((j) => j.id), tasks: r.tasks.length, skipped: r.tasks.filter((t) => t.state === "skipped").map((t) => t.id), unsupported: r.jobs.flatMap((j) => j.unsupported.map((u) => `${j.id}: ${u}`)) });
 
-		// Memo lookups: a HIT is served by Workers Caching in front of JobMemo (never the Cache API).
+		// Memo lookups: Workers Caching in front of JobMemo (never the Cache API), R2 behind it. Batches of MEMO_BATCH keys
+		// through MemoLookup (one invocation each, MEMO_BATCHES batches in flight); straight to JobMemo if it is not exported.
+		const tm = Date.now();
 		const pending = r.tasks.filter((t) => t.state === "pending");
-		await pool(pending, MEMO_PAR, async (t) => {
+		const byKey = new Map(pending.map((t) => [t.key, t]));
+		const batches: string[][] = [];
+		for (let i = 0; i < pending.length; i += MEMO_BATCH) batches.push(pending.slice(i, i + MEMO_BATCH).map((t) => t.key));
+		const ml = ex.MemoLookup;
+		const hits: MemoHit[] = [];
+		await pool(batches, MEMO_BATCHES, async (b) => { hits.push(...(await (ml ? ml.lookup(b) : Promise.all(b.map((k) => memoLookup(memo, k)))))); });
+		for (const h of hits) {
 			r.memo.lookups++;
-			const res = await memo.fetch(new Request(`https://ci-memo/memo/${t.key}`));
-			const hit = (res.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT" && res.ok;
-			if (!hit) { await res.body?.cancel(); return; }
-			const v = await res.json<{ rc?: number; ms?: number }>().catch(() => null);
-			if (v?.rc !== 0) return;
-			r.memo.hits++; Object.assign(t, { state: "passed", rc: 0, ms: v.ms ?? null, cached: true });
-		});
+			const t = byKey.get(h.key);
+			if (h.source === "miss" || t === undefined) continue;
+			r.memo.hits++; if (h.source === "cache") r.memo.cacheHits++; else r.memo.r2Hits++;
+			Object.assign(t, { state: "passed", rc: 0, ms: h.ms, cached: true });
+		}
+		r.colo = { ...r.colo, run: await coloP };
+		r.phases = { ingestMs: td - ti, depsMs: tp - td, planMs: tm - tp, memoMs: Date.now() - tm };
 		await this.#put(r);
-		await this.#event("memo", { lookups: r.memo.lookups, hits: r.memo.hits });
+		await this.#event("memo", { lookups: r.memo.lookups, hits: r.memo.hits, cacheHits: r.memo.cacheHits, r2Hits: r.memo.r2Hits, colo: r.colo, phases: r.phases });
 
 		// Shards: knode misses round-robin over at most maxVMs VMs (minus one per guest job); guest tasks of a job share
 		// one VM, after the job's node install and dependency install.
