@@ -353,6 +353,19 @@ export default {
 			const len = Number(req.headers.get("content-length")); if (!(len > 0)) return json({ error: "content-length required" }, 411);
 			const o = await env.R.put(`repack64/${job}/src/${r[1]}`, req.body); return json({ key: o.key, size: o.size });
 		}
+		// sources over the request body limit (git/git pack 327 MB -> 413): R2 multipart across requests, parts 5 MiB-100 MiB
+		//   POST /r64/<job>/srcmp/<file>/create -> {uploadId}; PUT .../<uploadId>/<n> (n 1..1000) -> {part}; POST .../<uploadId>/complete [parts]
+		if ((r = /^srcmp\/(pack-[0-9a-f]{40}\.(?:pack|idx))\/(create|([A-Za-z0-9._~-]{1,512})\/(complete|\d{1,4}))$/.exec(rest))) {
+			const key = `repack64/${job}/src/${r[1]}`;
+			if (req.method === "POST" && r[2] === "create") { const mp = await env.R.createMultipartUpload(key); return json({ uploadId: mp.uploadId }); }
+			const mp = r[3] ? env.R.resumeMultipartUpload(key, r[3]) : null;
+			if (mp && req.method === "POST" && r[4] === "complete") { const parts = await req.json(); const o = await mp.complete(parts); return json({ key: o.key, size: o.size }); }
+			if (mp && req.method === "PUT" && +r[4] >= 1 && +r[4] <= 1000) {
+				const len = Number(req.headers.get("content-length")); if (!(len > 0)) return json({ error: "content-length required" }, 411);
+				return json({ part: await mp.uploadPart(+r[4], req.body) });
+			}
+			return json({ error: "not found" }, 404);
+		}
 		if (req.method === "GET" && (r = /^out\/([A-Za-z0-9.-]{1,80})$/.exec(rest))) {
 			const o = await env.R.get(`repack64/${job}/out/${r[1]}`); if (!o) return json({ error: "missing" }, 404);
 			return new Response(o.body, { headers: { "content-length": String(o.size), "cache-control": "no-store" } });
