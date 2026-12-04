@@ -17,6 +17,7 @@ import { CODE_EXT, importGraph, type EdgeCache } from "./deps-graph.ts";
 import { TarWriter } from "./materialize.ts";
 import { PY_SPLIT } from "./py-split.ts";
 import { sparseCheckoutCmd } from "./sparse.ts";
+import { guestProgress } from "./guest-progress.ts";
 import { pyCacheKey, pyMaterialize } from "./py-materialize.ts";
 import { memoIndexPath, mergeMemoIndex, readMemoIndex, type IndexPut } from "./memo-index.ts";
 
@@ -332,10 +333,24 @@ export class CIRunBase extends DurableObject<Env> {
 
 	/** One guest shard as a /job: one shell script (setup, node, installs, prepares, tasks), polled every 5 s for at most
 	 * GUEST_MAX_MS (then cancelled; its tasks fail with "timeout"). Per-task results are cut from the job's output by the
-	 * UKTASK lines; setup-ok must appear or every task is rc 96. */
+	 * UKTASK lines (guest-progress.ts) on every poll, so setup, installs and tasks show in the run's status and events as
+	 * they finish, not only when the job ends (wave 12: a cold delaunator shard showed vm "", setupMs null and every step
+	 * pending for 450-530 s). setupMs is the coordinator's view: shard start to the first poll that saw setup-ok (+<= 5 s).
+	 * setup-ok must appear or every task is rc 96. */
 	async #guestShard(r: Run, row: ShardRow, vm: string, setup: string, steps: { tag: string; cmd: string; done: (rc: number | null, ms: number | null, out: string, vm: string) => Promise<void> }[]): Promise<void> {
 		row.vm = vm;
+		await this.#put(r);
 		await this.#event("shard", { vm, placement: "guest", via: "job", steps: steps.map((x) => x.tag) });
+		const tags = steps.map((x) => x.tag), reported = new Set<number>();
+		// Report what the output shows so far: setup-ok once, then each step once, in order, as its segment completes.
+		const report = async (out: string, ended: boolean): Promise<void> => {
+			const p = guestProgress(out, tags, ended);
+			const setupNow = p.setupOk && row.setupOk !== true;
+			if (setupNow) { row.setupOk = true; row.setupMs = Date.now() - row.startMs; await this.#event("setup", { vm, ok: true, ms: row.setupMs }); }
+			const fresh = p.steps.flatMap((x, k) => (x === null || reported.has(k) ? [] : [[k, x] as const]));
+			for (const [k, x] of fresh) { reported.add(k); await steps[k]!.done(x.rc, null, x.out, vm); }
+			if (setupNow || fresh.length) await this.#put(r);
+		};
 		const jv = this.jobVm;
 		let body: Record<string, unknown> = {}, err: string | null = null;
 		if (!jv) err = "jobVm missing";
@@ -343,28 +358,23 @@ export class CIRunBase extends DurableObject<Env> {
 			const st = await jv.start(vm, { cmds: [[setup, ...steps.map((x) => x.cmd)].join("\n")], memoryMiB: 64, timeoutSec: GUEST_MAX_MS / 1000, outMax: GUEST_OUT_MAX });
 			const id = typeof st.body.id === "string" ? st.body.id : null;
 			if (id === null) err = `job start: HTTP ${st.status} ${JSON.stringify(st.body).slice(0, 300)}`;
+			else await this.#event("guest-job", { vm, id });
 			for (const t0 = Date.now(); id !== null && err === null;) {
 				await new Promise((res) => setTimeout(res, 5000));
 				body = (await jv.status(vm, id)).body;
 				if (body.state !== "running") break;
+				await report(typeof body.outTail === "string" ? body.outTail : "", false);
 				if (Date.now() - t0 > GUEST_MAX_MS) { await jv.cancel(vm, id); err = `timeout: guest job still running after ${GUEST_MAX_MS / 1000} s (cancelled)`; }
 			}
 		}
 		const out = typeof body.outTail === "string" ? body.outTail : "";
 		const hops = Array.isArray(body.hopLog) ? body.hopLog.length : 0;
-		row.recycles = hops; row.setupOk = /(^|\n)setup-ok\n/.test(out); row.error = err ?? (typeof body.error === "string" ? body.error : body.state === "done" ? null : `job ${String(body.state)}`);
+		row.recycles = hops; row.error = err ?? (typeof body.error === "string" ? body.error : body.state === "done" ? null : `job ${String(body.state)}`);
 		row.vmResets = (JSON.stringify(body).match(/exceeded its CPU|exceeded its memory|was reset/g) ?? []).length;
-		for (const st of steps) {
-			// The job's output starts with the script's own text, which contains every "UKTASK <tag> RC=$rc" and "echo
-			// setup-ok": match only real result lines (digits, at a line start), the last one for the tag.
-			const marker = `\nUKTASK ${st.tag} RC=`;
-			let at = -1;
-			for (let k = out.lastIndexOf(marker); k >= 0; k = out.lastIndexOf(marker, k - 1)) if (/^\d/.test(out.slice(k + marker.length))) { at = k + 1; break; }
-			const next = at < 0 ? -1 : out.indexOf("\nUKTASK ", at);
-			const seg = at < 0 ? "" : out.slice(at, next < 0 ? undefined : next);
-			const m = /^UKTASK \S+ RC=(\d+)/.exec(seg);
-			await st.done(!row.setupOk ? 96 : m ? Number(m[1]) : null, null, row.setupOk ? seg : `setup failed (rc 96): ${row.error ?? ""} ${out.slice(-1500)}`, vm);
-		}
+		await report(out, true);
+		if (row.setupOk !== true) row.setupOk = false;
+		// The steps the output never completed: rc 96 without setup-ok, else no RC line (null).
+		for (const [k, st] of steps.entries()) if (!reported.has(k)) await st.done(row.setupOk ? null : 96, null, row.setupOk ? "" : `setup failed (rc 96): ${row.error ?? ""} ${out.slice(-1500)}`, vm);
 		row.endMs = Date.now();
 		await this.#put(r);
 	}
