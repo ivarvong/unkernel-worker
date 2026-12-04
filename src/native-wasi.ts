@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import type { NativeHost, NativeModule, NativeTask } from "../unkernel/js/core/native.ts";
 import { wasiRun } from "./wasi-shim.ts";
-import { wasmExecStats } from "./wasmexec.ts";
+import { wasmExecStats } from "./wasmexec-stats.ts";
 
 /** tools/wasmexec/kwrun.c linked with -Wl,--build-id=0x... ("kwrun-native-v1\0"). */
 export const KWRUN_BUILD_ID = "6b7772756e2d6e61746976652d763100";
@@ -237,7 +237,7 @@ interface SpawnRole {
  * and wait on a close-on-exec pipe for the child's exec (EOF) or its errno. The child is a new task of the
  * kernel with a copy of this task's mm (the launcher's ELF image, small); it runs spawnChild(), not this program.
  */
-async function spawnParent(task: NativeTask, host: NativeHost, um: () => Uint8Array, p: number): Promise<bigint> {
+async function spawnParent(task: LinuxTask, host: LinuxHost, um: () => Uint8Array, p: number): Promise<bigint> {
 	let u8 = um(), v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
 	const ptr = (o: number) => Number(v.getBigUint64(o, true)), i32 = (o: number) => v.getInt32(o, true);
 	const cstr = (a: number) => { let e = a; while (u8[e]) e++; return dec.decode(u8.subarray(a, e)); };
@@ -317,47 +317,94 @@ async function spawnChild(k: Sys, r: SpawnRole): Promise<number> {
 	return fail(await k.execve(r.path, r.argv, r.envp));
 }
 
+/** What runLinux and posix_spawn use of the task: its syscalls, its user memory, its fork role, its release hook. */
+export type LinuxTask = Pick<NativeTask, "sys" | "umem" | "onRelease" | "forkRole">;
+/** What posix_spawn uses of the host. */
+export type LinuxHost = Pick<NativeHost, "noteChild">;
+
+/**
+ * Thrown into a Linux program's suspended stack when the kernel drops its instance (exit_group, exit, a successful
+ * execve, a fatal signal): the pending syscall rejects, the exception unwinds the wasm frames and _start_c's promise
+ * rejects with it, so runLinux returns and nothing holds the Instance, its Memory or the JSPI stack any more.
+ * `code`: exit_group's or exit's status; 0 for any other end (the kernel has the real status, and ignores this one).
+ */
+export class NativeExit extends Error {
+	readonly code: number;
+	constructor(code: number) { super(`native exit ${code}`); this.name = "NativeExit"; this.code = code; }
+}
+const NR_EXIT = 93, NR_EXIT_GROUP = 94;
+
 /**
  * Run a Linux program (wasm64, kwlibc) as this task. Its memory becomes the task's user memory; argc, argv, envp
  * and auxv go at its __heap_base, as the kernel would put them on a stack, with the address after them in the auxv
  * entry AT_KW_BRK (0x6b77), where libc starts its heap; then _start_c(that address).
- * It ends by exit_group (or exec), which never returns, so neither does this: a trap rejects.
+ * It ends by exit_group (or exec), whose syscall never returns: the kernel then releases the instance, and that
+ * release rejects the pending syscall with NativeExit (task.onRelease), which settles this. A trap rejects.
  */
-async function runLinux(task: NativeTask, host: NativeHost, mod: WebAssembly.Module, argv: string[], environ: string[]): Promise<number> {
-	const syscall = new WebAssembly.Suspending((n: bigint, a: bigint, b: bigint, c: bigint, d: bigint, e: bigint, f: bigint) => {
-		const nr = Number(n);
-		return nr === KW_SYS_SPAWN ? spawnParent(task, host, task.umem!, Number(a)) : task.sys(nr, a, b, c, d, e, f);
+export async function runLinux(task: LinuxTask, host: LinuxHost, mod: WebAssembly.Module, argv: string[], environ: string[]): Promise<number> {
+	// The pending syscall's reject: every syscall is wrapped so that a release, whichever syscall it comes in, can end the program.
+	let abort: ((e: NativeExit) => void) | null = null, code = 0, released = false;
+	// This run's record in wasmExecStats.runs (the /run reply): how it ended and its memory's size then.
+	const rec: { argv0: string | undefined; native: true; abi: "linux"; memBytes: number; end: "running" | "exit" | "return" | "trap"; code: number; memEnd: number } =
+		{ argv0: argv[0], native: true, abi: "linux", memBytes: 0, end: "running", code: 0, memEnd: 0 };
+	let memory: WebAssembly.Memory | null = null;
+	const settle = (p: Promise<bigint>): Promise<bigint> => new Promise<bigint>((res, rej) => {
+		if (released) { rej(new NativeExit(code)); return; } // released inside the call itself
+		abort = rej; p.then(res, rej);
 	});
-	const inst = new WebAssembly.Instance(mod, { kw: { syscall: syscall as unknown as WebAssembly.ImportValue } });
-	const memory = inst.exports.memory as WebAssembly.Memory;
-	const strs = [...argv, ...environ].map((x) => enc.encode(x));
-	const words = 1 + argv.length + 1 + environ.length + 1 + 2 * 9, need = words * 8 + 16 + strs.reduce((a, x) => a + x.length + 1, 0);
-	const base = (Number((inst.exports.__heap_base as WebAssembly.Global).value) + 15) & -16, brk = (base + need + 4095) & -4096;
-	const pages = Math.ceil(Math.max(0, brk - memory.buffer.byteLength) / 65536);
-	if (pages) try { (memory.grow as (n: unknown) => unknown)(BigInt(pages)); } catch (e) { if (!(e instanceof TypeError)) throw e; memory.grow(pages); } // a 64-bit memory takes a BigInt
-	let u8 = new Uint8Array(memory.buffer);
-	const v = new DataView(memory.buffer);
-	let w = base, so = base + words * 8 + 16;
-	const word = (x: number) => { v.setBigUint64(w, BigInt(x), true); w += 8; };
-	const str = (x: Uint8Array) => { const at = so; u8.set(x, so); so += x.length + 1; return at; };
-	word(argv.length);
-	const arg0 = so;
-	for (let i = 0; i < argv.length; i++) word(str(strs[i]!));
-	word(0);
-	for (let i = argv.length; i < strs.length; i++) word(str(strs[i]!));
-	word(0);
-	const rnd = base + words * 8;
-	crypto.getRandomValues(u8.subarray(rnd, rnd + 16));
-	// auxv: AT_PAGESZ, AT_RANDOM, AT_EXECFN, equal ids so that libc does not take the program for setuid, AT_KW_BRK.
-	for (const [k, x] of [[6, 4096], [25, rnd], [31, arg0], [11, 0], [12, 0], [13, 0], [14, 0], [0x6b77, brk], [0, 0]] as const) { word(k); word(x); }
-	task.umem = () => (u8.buffer === memory.buffer ? u8 : (u8 = new Uint8Array(memory.buffer)));
-	nativeExecStats.execs++;
-	nativeExecStats.linux++;
-	wasmExecStats.conns++;
-	wasmExecStats.runs.push({ argv0: argv[0], native: true, abi: "linux", memBytes: base });
-	if (wasmExecStats.runs.length > 20) wasmExecStats.runs.shift();
-	await WebAssembly.promising(inst.exports._start_c as (p: bigint) => void)(BigInt(base));
-	return 0; // _start_c returned: libc's exit did not
+	task.onRelease = () => { released = true; const a = abort; abort = null; a?.(new NativeExit(code)); };
+	const syscall = new WebAssembly.Suspending((n: bigint, a: bigint, b: bigint, c: bigint, d: bigint, e: bigint, f: bigint) => {
+		if (released) return Promise.reject(new NativeExit(code));
+		const nr = Number(n);
+		if (nr === NR_EXIT_GROUP || nr === NR_EXIT) code = Number(a) & 255;
+		return settle(nr === KW_SYS_SPAWN ? spawnParent(task, host, () => task.umem?.() ?? new Uint8Array(0), Number(a)) : task.sys(nr, a, b, c, d, e, f));
+	});
+	try {
+		const inst = new WebAssembly.Instance(mod, { kw: { syscall: syscall as unknown as WebAssembly.ImportValue } });
+		const mem = memory = inst.exports.memory as WebAssembly.Memory;
+		const strs = [...argv, ...environ].map((x) => enc.encode(x));
+		const words = 1 + argv.length + 1 + environ.length + 1 + 2 * 9, need = words * 8 + 16 + strs.reduce((a, x) => a + x.length + 1, 0);
+		const base = (Number((inst.exports.__heap_base as WebAssembly.Global).value) + 15) & -16, brk = (base + need + 4095) & -4096;
+		const pages = Math.ceil(Math.max(0, brk - mem.buffer.byteLength) / 65536);
+		if (pages) try { (mem.grow as (n: unknown) => unknown)(BigInt(pages)); } catch (e) { if (!(e instanceof TypeError)) throw e; mem.grow(pages); } // a 64-bit memory takes a BigInt
+		let u8 = new Uint8Array(mem.buffer);
+		const v = new DataView(mem.buffer);
+		let w = base, so = base + words * 8 + 16;
+		const word = (x: number) => { v.setBigUint64(w, BigInt(x), true); w += 8; };
+		const str = (x: Uint8Array) => { const at = so; u8.set(x, so); so += x.length + 1; return at; };
+		word(argv.length);
+		const arg0 = so;
+		for (let i = 0; i < argv.length; i++) word(str(strs[i]!));
+		word(0);
+		for (let i = argv.length; i < strs.length; i++) word(str(strs[i]!));
+		word(0);
+		const rnd = base + words * 8;
+		crypto.getRandomValues(u8.subarray(rnd, rnd + 16));
+		// auxv: AT_PAGESZ, AT_RANDOM, AT_EXECFN, equal ids so that libc does not take the program for setuid, AT_KW_BRK.
+		for (const [k, x] of [[6, 4096], [25, rnd], [31, arg0], [11, 0], [12, 0], [13, 0], [14, 0], [0x6b77, brk], [0, 0]] as const) { word(k); word(x); }
+		task.umem = () => (u8.buffer === mem.buffer ? u8 : (u8 = new Uint8Array(mem.buffer)));
+		nativeExecStats.execs++;
+		nativeExecStats.linux++;
+		wasmExecStats.conns++;
+		rec.memBytes = base;
+		wasmExecStats.runs.push(rec);
+		if (wasmExecStats.runs.length > 20) wasmExecStats.runs.shift();
+		await WebAssembly.promising(inst.exports._start_c as (p: bigint) => void)(BigInt(base));
+		rec.end = "return";
+		return 0; // _start_c returned: libc's exit did not
+	} catch (e) {
+		if (!(e instanceof NativeExit)) { rec.end = "trap"; throw e; }
+		nativeExecStats.exits++;
+		rec.end = "exit"; rec.code = e.code;
+		return e.code;
+	} finally {
+		rec.memEnd = memory?.buffer.byteLength ?? 0;
+		memory = null;
+		// Nothing of this program outlives it: the kernel's copy hook, the release hook, the pending reject.
+		task.umem = null;
+		task.onRelease = undefined;
+		abort = null;
+	}
 }
 
 /** The launcher for kwrun's build-id. `tools`: the modules this Worker was bundled with, by sha256 (hex) of their bytes. */
@@ -419,4 +466,4 @@ export function kwrunNative(tools: Map<string, WebAssembly.Module>): NativeModul
 }
 
 /** Per-isolate counters. */
-export const nativeExecStats = { execs: 0, linux: 0, spawns: 0, fallbacks: 0 };
+export const nativeExecStats = { execs: 0, linux: 0, spawns: 0, fallbacks: 0, exits: 0 };

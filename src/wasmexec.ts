@@ -24,8 +24,8 @@ const MAX_WASM = 64 << 20;
 interface Loader { get(id: string, cb: () => unknown): { getEntrypoint(): { run(a: unknown): Promise<RunResult> } } }
 interface RunResult { code: number; trap: string | null; calls: number; deferred: number; frames: number; memBytes: number; ms: { total: number; sys: number } }
 
-/** Per-isolate counters; index.ts may report the per-command difference. */
-export const wasmExecStats = { conns: 0, frames: 0, bytesIn: 0, bytesOut: 0, loads: 0, loadMs: 0, runs: [] as unknown[] };
+import { wasmExecStats } from "./wasmexec-stats.ts";
+export { wasmExecStats };
 
 export function serveWasmExec(vm: KernelInstance, env: unknown): boolean {
 	const e = env as { LOADER?: Loader; WASM_EXEC?: string } | undefined;
