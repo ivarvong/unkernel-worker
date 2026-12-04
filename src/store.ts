@@ -255,7 +255,8 @@ class ChunkLru {
 	#m = new Map<string, Uint8Array>();
 	bytes = 0;
 	peak = 0;
-	constructor(public cap: number) {}
+	cap: number;
+	constructor(cap: number) { this.cap = cap; }
 	has(k: string): boolean { return this.#m.has(k); }
 	get(k: string): Uint8Array | undefined {
 		const v = this.#m.get(k);
@@ -1429,6 +1430,10 @@ export class SqlStore implements OverlayStore {
  * journal open (between runs and jobs): a rollback deletes the segments after the mark, and a
  * compacted copy of older data must never be among them. The mark moves to the new top in the
  * same transaction. Rows written: new segments + segments deleted + 1.
+ *
+ * Each victim's row is read once (a substr() per block makes SQLite load the whole blob every time:
+ * 22x slower, experiments/kwnative-compact) and dropped before the next one, so the extra memory is
+ * one source segment (seg_blocks x 4 KiB: 1 MiB, 4 MiB for log4) plus the output segment being filled.
  */
 export async function compactLog(storage: DurableObjectStorage, { minDeadBytes = 64 << 20 } = {}): Promise<{ moved: number; freed: number; segs: number; rows: number } | null> {
 	const sql = storage.sql;
@@ -1462,11 +1467,10 @@ export async function compactLog(storage: DurableObjectStorage, { minDeadBytes =
 	const zeros = new Map<number, number[]>();
 	for (const [b, r] of ix) { if (r >= 0) continue; const s = -1 - r; if (!victims.has(s)) continue; let a = zeros.get(s); if (!a) zeros.set(s, a = []); a.push(b); }
 	let next = top + 1, moved = 0, freed = 0, made = 0, rows = 0;
-	let m: number[] = [], data: Uint8Array[] = [], done: number[] = [];
+	let m: number[] = [], out = new Uint8Array(segN * BLOCK), n = 0, done: number[] = [];
 	const emit = async () => {
 		if (!done.length) return;
-		const s = next++, d = new Uint8Array(data.length * BLOCK);
-		data.forEach((x, k) => d.set(x, k * BLOCK));
+		const s = next++, d = n === segN ? out : out.slice(0, n * BLOCK);
 		storage.transactionSync(() => {
 			if (m.length) { sql.exec("INSERT INTO seg (s, m, d) VALUES (?, ?, ?)", s, new Uint8Array(new Uint32Array(m).buffer), d); rows++; made++; }
 			for (const v of done) rows += sql.exec("DELETE FROM seg WHERE s = ?", v).rowsWritten;
@@ -1475,13 +1479,15 @@ export async function compactLog(storage: DurableObjectStorage, { minDeadBytes =
 		});
 		await storage.sync();
 		freed += done.length;
-		m = []; data = []; done = [];
+		m = []; out = new Uint8Array(segN * BLOCK); n = 0; done = [];
 	};
 	for (const v of victimList.sort((a, b) => a - b)) {
 		const list = (bySeg.get(v) ?? []).sort((x, y) => x[1] - y[1]);
-		if (data.length + list.length > segN) await emit();
+		if (n + list.length > segN) await emit();
+		// A victim with only zero entries left is not read.
+		const src = list.length ? new Uint8Array(sql.exec("SELECT d FROM seg WHERE s = ?", v).one().d as ArrayBuffer) : new Uint8Array(0);
 		for (const [b, slot] of list) {
-			data.push(new Uint8Array(sql.exec("SELECT substr(d, ?, ?) AS x FROM seg WHERE s = ?", slot * BLOCK + 1, BLOCK, v).one().x as ArrayBuffer));
+			out.set(src.subarray(slot * BLOCK, slot * BLOCK + BLOCK), n++ * BLOCK);
 			m.push(b);
 			moved++;
 		}

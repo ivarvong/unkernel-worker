@@ -797,24 +797,6 @@ export class VM extends DurableObject {
 		return { n, results: out, note: "performance.now() moves only at I/O in production workerd; read locally, or compare the ratios" };
 	}
 
-	/**
-	 * Write cost of this object's SQLite (diagnostics for the data disk's save path): insert `mb` MiB of random blobs
-	 * of `kib` KiB into a scratch table, in transactions of 2 MiB (as SqlStore.save), one sync at the end; or drop the
-	 * table (`drop`). Timers stand still during CPU in production, so the cost is read from the invocation's cpuTimeMs.
-	 */
-	async writeBench(mb: number, kib: number, drop: boolean): Promise<Record<string, unknown>> {
-		const sql = this.ctx.storage.sql;
-		sql.exec("CREATE TABLE IF NOT EXISTS wbench (s INTEGER PRIMARY KEY, d BLOB NOT NULL)");
-		if (drop) { sql.exec("DROP TABLE wbench"); await this.ctx.storage.sync(); return { dropped: true }; }
-		const size = kib << 10, buf = new Uint8Array(size), per = Math.max(1, Math.floor((2 << 20) / size)), rows = Math.floor((mb << 20) / size);
-		crypto.getRandomValues(buf.subarray(0, Math.min(size, 65536)));
-		for (let o = 65536; o < size; o += 65536) buf.copyWithin(o, 0, Math.min(65536, size - o));
-		let s = Number(sql.exec("SELECT COALESCE(max(s), 0) AS s FROM wbench").one().s);
-		for (let i = 0; i < rows; i += per) this.ctx.storage.transactionSync(() => { for (let k = i; k < Math.min(rows, i + per); k++) { buf[0] = k; sql.exec("INSERT INTO wbench (s, d) VALUES (?, ?)", ++s, buf); } });
-		await this.ctx.storage.sync();
-		return { mb, kib, rows, databaseSize: this.ctx.storage.sql.databaseSize };
-	}
-
 	/** CI platform GC (src/platform/gc.ts): this object's storage size and disk identity, without booting anything. */
 	async diskInfo(): Promise<Record<string, unknown>> {
 		const sql = this.ctx.storage.sql;
@@ -3080,17 +3062,6 @@ export default {
 		// PUT /run/<vm>/file?path=/abs/path (body = the file's bytes, at most UPLOAD_MAX): write one executable file into
 		// that VM's disk (a /run/ whose first command reads the body on stdin). For guest binaries built on the host
 		// (tools/nativefn/golden.sh). Behind RUN_TOKEN; no server-side fetching; path segments [A-Za-z0-9_.-] only.
-		// POST /run/<vm>/wbench?mb=N&kib=K[&drop=1]: the VM object's SQLite write cost (VM.writeBench). Behind RUN_TOKEN.
-		const wbm = /^\/run\/([A-Za-z0-9_-]{1,64})\/wbench$/.exec(url.pathname);
-		if (wbm) {
-			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
-			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			const mb = Math.min(256, Math.max(0, Math.floor(Number(url.searchParams.get("mb")) || 0)));
-			const kib = [64, 256, 1024, 2048, 4096].includes(Number(url.searchParams.get("kib"))) ? Number(url.searchParams.get("kib")) : 1024;
-			const stub = vmOf(ns, wbm[1]!) as unknown as { writeBench(mb: number, kib: number, drop: boolean): Promise<object> };
-			return Response.json(await stub.writeBench(mb, kib, url.searchParams.get("drop") === "1"));
-		}
 		const up = /^\/run\/([A-Za-z0-9_-]{1,64})\/file$/.exec(url.pathname);
 		if (up) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
