@@ -30,7 +30,7 @@ const SRC_CAP = 16 << 20;
 /**
  * Connections served at once per isolate. Each has its own wasm instance: 18,874,368 B initial, and the sum over
  * open instances reached 37,617,664 B with one, 81,330,176-102,432,768 B with three and 129,499,136 B with four open (memPeak,
- * forced repack of commander.js and mpl, measured 2026-12-01), so four alone exceed a 128 MB isolate. pack-objects
+ * forced repack of two real repos, measured 2026-12-01), so four alone exceed a 128 MB isolate. pack-objects
  * keeps its connection open while its delta threads run, so 3 serves pack.threads=2. Further connections are
  * closed at once and their threads run git's own code (kw_off in the guest).
  */
@@ -191,7 +191,7 @@ function reply(status: number, a: number, b: number | bigint, payload: Uint8Arra
 /**
  * zlib output from workerd's native code, or null when the stream is bad or its size is not the promised one.
  * The output cap is MAX_FRAME + 1 bytes, not size + 1: workerd 2026-11-23's inflateSync throws "Memory limit
- * exceeded" on valid streams with maxOutputLength = size + 1 (169 of 2,920 ivarvong/mpl entries, all >= 41,032 B;
+ * exceeded" on valid streams with maxOutputLength = size + 1 (169 of 2,920 entries of one real repo, all >= 41,032 B;
  * Node 24 accepts them all). The caller has already bounded size to MAX_FRAME.
  */
 function nativeInflate(z: Uint8Array, size: number): Uint8Array | null {

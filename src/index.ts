@@ -3,6 +3,7 @@
 // instantiated inside a Durable Object; its hvc0 console is bridged to
 // WebSockets. workerd cannot compile wasm from bytes at run time, so the
 // kernel is a module import (compiled at upload) and the aarch64 JIT is off.
+import { memClose, memKernel, memOpen } from "./memacct.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import kernelModule from "./unkernel.wasm";
 import { createKernelOn, type KernelInstance, type Platform } from "../unkernel/js/core/instance.ts";
@@ -11,9 +12,9 @@ import { bootstrapRedis, encodeResp, parseResp, DEFAULT_MAXMEMORY } from "./redi
 import { BaseDisk, CowDisk, ZeroBase, type DiskBase } from "../unkernel/js/core/block.ts";
 import { bundledBoot } from "../unkernel/js/core/kernel.ts";
 import { decodeKwsparse, gunzipIfNeeded } from "../unkernel/js/core/kwsparse.ts";
-import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
+import { SqlStore, ioPulse, journalRows, rollbackJournal, storedGen, poolOf, resetPool, poolRows, clearJournal, startLazy, compactLog, diskBlocks, fillGolden, gchkList, DiskHasher, goldenStats, goldenCacheBytes, r2GoldenSource, rpcGoldenSource, parseLayout, layoutKib, goldenKibFor, isLog, segBlocks, DEFAULT_LAYOUT, diskConfig, guestPrelude, type DiskConfig, type GoldenSource, type Layout } from "./store.ts";
 import { coreDevices } from "../unkernel/js/core/devices.ts";
-import { egressPolicy, llmGatewayConfig, socketsBackend, type LlmGatewayEnv } from "./net.ts";
+import { egressPolicy, llmGatewayConfig, socketsBackend, type DepsFetcher, type LlmGatewayEnv } from "./net.ts";
 import { llmCostUsd, type LlmLedger } from "./llm-ai.ts";
 import { fakeAi } from "./llm-fake.ts";
 import { vclock, starve } from "../unkernel/js/core/wasi.ts";
@@ -24,21 +25,34 @@ import { checkDeclaredBody, matchPublic, publicPath, publicPolicy, publicRespons
 import { WEB_PATH, parseWebAdmin, vmId, type BenchSpec, type VmId } from "./web-admin.ts";
 import { UK, UK_PREFIX } from "./headers.ts";
 import { JobRunner, type JobSpec } from "./job.ts";
-import { r2put, exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest } from "./golden.ts";
+import { r2put, exportGolden, goldenManifest, goldenVersion, goldenPrefix, rechunkGolden, goldenDigest, rangeGolden } from "./golden.ts";
+import { RANGE_DEFAULTS, RANGE_PREFIX, rangeGoldenSource, rangeStats, serveImageRange, type RangeIndex, type RangeOpts } from "./range.ts";
 import { enableSwap, swapMiB } from "./swap.ts";
 import { admit, isolateBudget, isolateInfo, IsolateBusy, release } from "./isolate.ts";
 import { Trace, guestStamps } from "./trace.ts";
+import { installSyncRead, type SyncReadStats } from "./syncread.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
+export { WasmHost } from "./wasmexec.ts";
+import { knodeOn, serveKnode, checkoutOf, type KnodeStat } from "./knode/host.ts";
+import { benchInfo, benchRun } from "./bench-api.ts";
+import { STORAGE_RESET } from "./platform-reset.ts";
+import { CIRunBase, memoLookup, parseRunRequest, type JobVm, type MemoFetcher, type MemoHit, type RunVm } from "./ci-server/run.ts";
+import { CACHE_VERSION } from "./ci-server/cache-version.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
 import type { TelDecoder } from "../unkernel/js/core/kwtel-report.ts";
 import { baseImage, type ImageHooks } from "./base-image.ts";
-import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmManifest, warmManifestKey, type WarmManifest } from "./warm.ts";
+import { PACK_LOG2, PF_DEFAULTS, cmdKey, imageId, loadProfiles, mergeProfile, pfOpts, profileKey, profileOrder, successors, type PfOpts, type PhaseKey, type Profile } from "./prefetch.ts";
+import { HYGIENE_SEED_BYTES, KERNEL_SHA, WARM_FORMAT, checkWarm, hygieneScript, readParts, uploadParts, warmGoldenName, warmHotKey, warmManifest, warmManifestKey, type WarmHot, type WarmManifest } from "./warm.ts";
 
 const MEMORY_MIB = 96;
+/** Guest RAM sizes a web kernel (and so a warm image) may have; a vm's own is meta 'web_mib' (set by a clone), else MEMORY_MIB. */
+type WebMib = 64 | 96 | 112 | 128;
+const WEB_MIBS: readonly WebMib[] = [64, 96, 112, 128];
+const webMibOf = (n: unknown): WebMib | null => WEB_MIBS.find((m) => m === Number(n)) ?? null;
 const SCROLLBACK = 64 * 1024;
 /** Most output one vm.exec collects per stream (the guest decides how much it prints; 64 MiB x 2 by default outgrew the isolate). */
 const EXEC_MAX = 1 << 20;
@@ -56,6 +70,27 @@ const UPLOAD_MAX = 32 << 20;
 function dirtyMaxBytes(env: unknown): number | null {
 	const n = Number((env as { DIRTY_MAX?: unknown } | undefined)?.DIRTY_MAX);
 	return Number.isFinite(n) && n >= 64 && n <= 16384 ? Math.floor(n) * 4096 : null;
+}
+/** /warm/<name>/clone options: a trace, an artificial part delay (E2E_HOOKS), and two measurement switches (default on): copy the image's hot list at clone time, keep fetched golden chunks in the vm's rows. */
+/** One prefetch phase in progress (prefetch.ts): its profile (if any), and what this phase does with it. */
+type PfPhase = { key: PhaseKey; image: string; prof: Profile | null; mode: "pack" | "profile" | "online" | "off"; t0: number; lookupMs: number; kib: number; early: boolean };
+type PfExec = { restore: Record<string, unknown> | null; phase: PfPhase | null; rs0: typeof rangeStats };
+type WarmCloneOpts = { trace: boolean; partDelayMs: number; fill: boolean; readThrough: boolean;
+	/** Read the disk golden's range image (range.ts, 64 KiB chunks through ImageRange) instead of its 1 MiB chunk objects; null: chunk objects. */
+	range: RangeOpts | null;
+	/** Clone only the image's disk (a source vm for a new image), its web kernel to cold-boot at this guest RAM; null: a full clone. */
+	diskOnly: WebMib | null };
+/** Range image chunk size (KiB): 64 KiB entries (rangeprobe: hit latency flat 16-256 KiB, miss near its floor). */
+const RANGE_KIB = 64;
+
+/**
+ * GET /img/<root>/<log2>/<index>, /idx/<sha> (range.ts): one range read of a content-addressed image object.
+ * Its fetch() responses are cached by Workers Cache (cloudflare.config.ts: cache on for this entrypoint only,
+ * crossVersionCache), so a VM reading through ctx.exports.ImageRange gets a shared, per-data-center block cache.
+ * Called without ctx.props (props would partition the cache key per caller).
+ */
+export class ImageRange extends WorkerEntrypoint {
+	override fetch(req: Request): Promise<Response> { return serveImageRange(req, (this.env as { GOLDEN?: R2Bucket }).GOLDEN); }
 }
 /** CowDisk readahead knobs (unkernel/js/core/block.ts statics). Defaults: RA_MIN 8, RA_MAX 128, AHEAD_MAX 1024. */
 function applyCowReadahead(env: unknown): { raMin: number; raMax: number; aheadMax: number } {
@@ -96,13 +131,9 @@ const freedReg = typeof FinalizationRegistry === "function" ? new FinalizationRe
 export function trackFree(vm: KernelInstance): void {
 	kernelsFreed.booted++;
 	freedReg?.register(vm.kernel.memory, kernelsFreed.booted);
+	memKernel(vm.kernel.memory);
 }
-/**
- * The platform resetting this object under a run ("Durable Object reset because its code was updated": it comes
- * on brand-new objects in their first minute, and on deploys). Its storage is gone for this instance: a save that
- * fails so must not be turned into EIO for the guest; the run is stopped and replayed on a fresh instance.
- */
-export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded/;
+export { STORAGE_RESET } from "./platform-reset.ts";
 const RUN_REPLAYS = 3;
 
 // workerd's clocks stand still while JavaScript runs and move only at some I/O, so the
@@ -196,6 +227,21 @@ function hopPct(xs: number[], p: number): number | null {
 	return Math.round((s[lo]! * (1 - f) + s[hi]! * f) * 1000) / 1000;
 }
 
+/**
+ * Allowlisted root scripts a web exec may run before its command ({guestPre}), for memory-pressure experiments.
+ * zswap0: zswap off (swap-outs go straight to the swap device). drop: write back and drop the page cache.
+ * sw10 / sw100: vm.swappiness. warm: read every swapped page of the pi processes back in (a touch pass over
+ * /proc/<pid>/mem of their mapped anonymous ranges; FIX C at exec time).
+ */
+const GUEST_PRE = {
+	zswap0: "z=/sys/module/zswap/parameters/enabled; [ -e $z ] && echo 0 > $z",
+	drop: "sync; echo 3 > /proc/sys/vm/drop_caches",
+	sw10: "echo 10 > /proc/sys/vm/swappiness",
+	sw100: "echo 100 > /proc/sys/vm/swappiness",
+	warm: "for p in $(pidof pi); do grep -E '^[0-9a-f]+-[0-9a-f]+ rw' /proc/$p/maps | while read r rest; do s=$((0x${r%-*})); e=$((0x${r#*-})); dd if=/proc/$p/mem bs=4096 skip=$((s/4096)) count=$(((e-s)/4096)) of=/dev/null 2>/dev/null; done; done",
+} as const;
+type GuestPre = keyof typeof GUEST_PRE;
+
 export class VM extends DurableObject {
 	/** What guests of this object may reach (net.ts): the EGRESS var, strict when unset. */
 	#egress() { return egressPolicy((this.env as { EGRESS?: string }).EGRESS); }
@@ -235,10 +281,14 @@ export class VM extends DurableObject {
 		const tpl = decodeKwsparse(await gunzipIfNeeded(gz));
 		const base = new ZeroBase(tpl.size);
 		base.identity = `kwdata:${tpl.size}`;
-		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB });
+		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB, readThrough: !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'gchk_off'").toArray().length });
+		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'segcache_off'").toArray().length) store.segCacheCap = 0;
+		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'nogate'").toArray().length) store.gateGuest = false;
+		store.deferSync = !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'defer_off'").toArray().length;
 		const hooks = this.env as { E2E_HOOKS?: string; E2E_SAVE_DELAY_MS?: string };
 		if (hooks.E2E_HOOKS === "1" && Number(hooks.E2E_SAVE_DELAY_MS) > 0) store.delayMs = Number(hooks.E2E_SAVE_DELAY_MS);
 		const disk = await new CowDisk(base, { store, log, onError: (e) => { log(`[disk] save failed: ${e}`); onSaveError?.(e); } }).open({ onMismatch });
+		this.#syncReadStats = this.#syncRead ? installSyncRead(disk, store) : null;
 		// CowDisk keeps written blocks in JS memory until a save to SQLite has committed, and a
 		// guest that writes a lot without flushing (its clock, and so ext4's commit timer, stands
 		// still while it computes; swap-out never flushes) grew that without bound. A write that
@@ -255,6 +305,9 @@ export class VM extends DurableObject {
 			if (h > this.#diskStats.maxDirtyBytes) this.#diskStats.maxDirtyBytes = h;
 			if (all > this.#diskStats.maxHostBytes) this.#diskStats.maxHostBytes = all;
 		};
+		// Each flush (a save to SQLite that the guest waits for) is a point in the open trace: why (the guest's
+		// flush/fsync, or forced: dirty blocks reached `cap`, e.g. swap-out), how many blocks, their range, and its sync time.
+		let forced = false;
 		disk.write = (off, views) => {
 			if (held() < cap) {
 				const r = write(off, views);
@@ -264,18 +317,37 @@ export class VM extends DurableObject {
 			}
 			this.#diskStats.forcedFlushes++;
 			return (async () => {
-				while (held() >= cap) { peak(); await flushNow(); }
+				while (held() >= cap) { peak(); forced = true; await flushNow(); }
 				await write(off, views);
 				peak();
 			})();
 		};
 		const flush = disk.flush.bind(disk);
 		const flushNow = () => disk.flush();
+		// Deferred durability (SqlStore.deferSync): a flush's completion (flushes.done: its promise, whenFlushed) waits
+		// for a sync of everything committed so far, except a forced flush's (the dirty cap; nobody waits on it for durability).
+		const forcedSeqs = new Set<number>(), flushDone = disk.flushes.done.bind(disk.flushes);
+		disk.flushes.done = (seq: number) => {
+			if (forcedSeqs.delete(seq) || !store.deferSync) return flushDone(seq);
+			return store.syncNow().then(() => flushDone(seq));
+		};
 		disk.flush = () => {
 			this.#diskStats.flushes++;
-			const t = Date.now();
-			const r = flush();
-			const done = () => { this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs; };
+			const t = Date.now(), why = forced ? "forced" : "guest", tr = this.#trace;
+			forced = false;
+			const s0 = { saves: store.stats.saves, syncMs: store.stats.syncMs, bytes: store.stats.bytes };
+			let lo = -1, hi = -1;
+			if (tr) for (const b of disk.dirty) { if (lo < 0 || b < lo) lo = b; if (b > hi) hi = b; }
+			const blocks = disk.dirty.size;
+			// A guest flush (not a forced one) is acknowledged only once everything committed so far is durable; so is
+			// every flush that vm.sync() (Kernel.requestSync -> whenFlushed) waits for (flushDone below).
+			const r0 = flush();
+			if (why === "forced" && r0 instanceof Promise) forcedSeqs.add(disk.flushes.flushSeq);
+			const r = why === "guest" && store.deferSync ? Promise.resolve(r0).then((v) => store.syncNow().then(() => v)) : r0;
+			const done = () => {
+				this.#diskStats.lastFlushMs = Date.now() - t; this.#diskStats.flushMsTotal += this.#diskStats.lastFlushMs;
+				if (tr && (blocks > 0 || store.stats.saves > s0.saves)) tr.t.point("disk.flush", tr.parent, { why, blocks, lo, hi, ms: this.#diskStats.lastFlushMs, saves: store.stats.saves - s0.saves, syncMs: store.stats.syncMs - s0.syncMs, bytes: store.stats.bytes - s0.bytes });
+			};
 			if (r && typeof (r as Promise<unknown>).then === "function") return (r as Promise<unknown>).then((v) => { done(); return v; }, (e) => { done(); throw e; });
 			done();
 			return r;
@@ -290,6 +362,124 @@ export class VM extends DurableObject {
 
 	#diskStore: SqlStore | undefined;
 	#cowDisk: CowDisk | undefined;
+
+	// Predictive prefetch (prefetch.ts): this exec's switches, the restore phase in progress (if any) and its summary.
+	#pf: PfOpts = PF_DEFAULTS;
+	#pfRestore: Promise<PfPhase | null> | null = null;
+
+	/** The command the exec that is booting this kernel will run (PfOpts.early: its profile is prefetched during the restore). */
+	#pfNext: PhaseKey | null = null;
+	/** Profiles whose prefetch already started early (key -> the profile loaded, or null: none exists). */
+	#pfEarly = new Map<PhaseKey, Promise<Profile | null>>();
+	/** Later commands' profiles to prefetch now too (web exec {pfAlso: [key text]}): at the restore if this exec boots, else at its start. */
+	#pfAlso: PhaseKey[] = [];
+	#pfStartAlso(): void {
+		for (const k of this.#pfAlso) if (!this.#pfEarly.has(k)) this.#pfEarly.set(k, this.#pfStart(k).catch(() => null));
+		this.#pfAlso = [];
+	}
+
+	/** Load profile `key` of the lazy data disk's image and start prefetching it (pack, then the chunks not in it). */
+	async #pfStart(key: PhaseKey): Promise<Profile | null> {
+		const store = this.#diskStore, lazy = store?.lazy, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN, o = this.#pf;
+		if (!store || !lazy || !bucket || !o.profile) return null;
+		const prof = await bucket.get(profileKey(await imageId(lazy.version), key)).then((r) => r ? r.json<Profile>() : null).catch(() => null);
+		if (prof && o.pack && prof.pack) void store.prefetchPack(prof.pack).then(() => store.prefetchChunks(profileOrder(prof)));
+		else if (prof) store.prefetchChunks(profileOrder(prof));
+		return prof;
+	}
+
+	/** Begin a prefetch phase on the lazy data disk: start recording, prefetch its profile (or arm the online predictor). */
+	async #pfBegin(key: PhaseKey): Promise<PfPhase | null> {
+		const store = this.#diskStore, lazy = store?.lazy, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN, o = this.#pf;
+		if (!store || !lazy || !bucket) return null;
+		const t0 = Date.now(), image = await imageId(lazy.version);
+		if (o.record) store.startRecording();
+		store.pfPar = o.par;
+		const early = this.#pfEarly.get(key);
+		this.#pfEarly.delete(key);
+		const prof = await (early ?? this.#pfStart(key));
+		const mode = o.profile && prof ? (o.pack && prof.pack ? "pack" : "profile") : o.online ? "online" : "off";
+		store.raOverride = prof && mode !== "online" ? o.ra : -1;
+		store.successors = mode === "online" ? successors(await loadProfiles(bucket, image).catch(() => [])) : null;
+		return { key, image, prof, mode, t0, lookupMs: Date.now() - t0, kib: lazy.kib, early: early !== undefined };
+	}
+
+	/** Synchronous local reads on the data disk (syncread.ts): set by the booting web exec's {syncRead: true}. */
+	#syncRead = false;
+	#syncReadStats: SyncReadStats | null = null;
+	/** vm.page-cluster to set before the next exec's command (web exec {pageCluster}); null: leave it. */
+	#pageCluster: number | null = null;
+	/** Root scripts to run before the next exec's command (web exec {guestPre: [...]}, GUEST_PRE names only). */
+	#guestPre: GuestPre[] = [];
+	async #tuneGuest(vm: KernelInstance): Promise<void> {
+		const pc = this.#pageCluster, pre = this.#guestPre;
+		this.#pageCluster = null;
+		this.#guestPre = [];
+		const lines = [...(pc === null ? [] : [`echo ${pc} > /proc/sys/vm/page-cluster`]), ...pre.map((n) => GUEST_PRE[n])];
+		if (!lines.length) return;
+		await vm.exec("/bin/sh", ["-c", `if command -v sudo >/dev/null; then exec sudo sh -c "$0"; else exec sh -c "$0"; fi`, lines.join("\n")]).catch(() => null);
+	}
+
+	/** Around one web exec (both exec paths): end the restore phase (if this exec booted), begin the command's. */
+	async #pfExecBegin(cmd: string): Promise<PfExec> {
+		const restore = this.#pfRestore ? await this.#pfEnd(await this.#pfRestore) : null;
+		this.#pfRestore = null;
+		this.#pfNext = null;
+		const phase = await this.#pfBegin(await cmdKey(cmd)).catch(() => null);
+		this.#pfStartAlso();
+		return { restore, phase, rs0: { ...rangeStats } };
+	}
+	/** The exec's prefetch summary: both phases, store counters, ImageRange fetches and bytes, rows written. */
+	async #pfExecEnd(x: PfExec, r0: number): Promise<Record<string, unknown>> {
+		const cmdPf = await this.#pfEnd(x.phase), st = this.#diskStore;
+		if (st) st.raOverride = -1;
+		return { restore: x.restore, cmd: cmdPf, counters: st ? { ...st.pf } : null, waste: st ? (({ touched: _t, ...w }) => w)(st.pfWaste()) : null, store: st ? { r2Chunks: st.stats.r2Chunks, gchkRows: st.stats.gchkRows, gchkReads: st.stats.gchkReads, goldenReads: st.stats.goldenReads, raChunks: st.stats.raChunks, syncMs: st.stats.syncMs } : null, range: { fetches: rangeStats.fetches - x.rs0.fetches, bytes: rangeStats.bytes - x.rs0.bytes, ms: rangeStats.ms - x.rs0.ms }, rowsWritten: this.#acct.rows - r0, opts: this.#pf };
+	}
+
+	/** End a phase: its touches merged into the profile (R2 put, not awaited by the guest), and what the prediction got right. */
+	async #pfEnd(p: PfPhase | null): Promise<Record<string, unknown> | null> {
+		const store = this.#diskStore, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!p || !store || !bucket) return null;
+		const run = store.takeRecording(), inProf = new Set(p.prof ? profileOrder(p.prof) : []);
+		const count = (h: string) => run.filter((t) => t.how === h).length;
+		const sum = { key: p.key, mode: p.mode, early: p.early, lookupMs: p.lookupMs, ms: Date.now() - p.t0, touches: run.length, local: count("local"), wait: count("wait"), fetch: count("fetch"), profRuns: p.prof?.runs ?? 0, profChunks: inProf.size, inProfile: run.filter((t) => inProf.has(t.c)).length, chunks: run.map((t) => t.c) };
+		if (this.#pf.record && run.length) {
+			const put = bucket.get(profileKey(p.image, p.key)).then((r) => r ? r.json<Profile>() : null).then((old) => bucket.put(profileKey(p.image, p.key), JSON.stringify(mergeProfile(old, p.image, p.key, p.kib, run)), { httpMetadata: { contentType: "application/json" } })).catch((e) => console.log(`[pf] profile put failed: ${String(e).slice(0, 200)}`));
+			this.ctx.waitUntil(put);
+		}
+		return sum;
+	}
+
+	/**
+	 * Build the pack of profile `key` from this vm's read-through rows: the profile's chunks this vm holds, in profile
+	 * order, back to back in 1 MiB blocks (last one zero padded), as `img/sha256/<root>` (multipart, 8 MiB parts, so at
+	 * most one part in memory); recorded in the profile. Root: sha256 over the golden prefix and the chunk list.
+	 */
+	async #pfPack(key: PhaseKey): Promise<Record<string, unknown>> {
+		const store = this.#diskStore ?? null, sql = this.ctx.storage.sql, bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		const lazy = store?.lazy ?? poolOf(sql)?.lazy ?? null;
+		if (!lazy || !bucket) return { failed: "no lazy disk or bucket" };
+		const image = await imageId(lazy.version), prof = await bucket.get(profileKey(image, key)).then((r) => r ? r.json<Profile>() : null);
+		if (!prof) return { failed: `no profile ${key}` };
+		const held = new Set(gchkList(sql)), chunks = profileOrder(prof).filter((c) => held.has(c));
+		const size = lazy.kib * 1024, per = (1 << PACK_LOG2) / size, blocksPerPart = 8, t0 = Date.now();
+		const root = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`pack1:${lazy.prefix}:${lazy.kib}:${chunks.join(",")}`)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+		const nb = Math.ceil(chunks.length / per), up = await bucket.createMultipartUpload(`img/sha256/${root}`);
+		const parts: R2UploadedPart[] = [];
+		for (let b0 = 0, n = 1; b0 < nb; b0 += blocksPerPart, n++) {
+			const bs = Math.min(blocksPerPart, nb - b0), buf = new Uint8Array(bs << PACK_LOG2);
+			const cs = chunks.slice(b0 * per, (b0 + bs) * per);
+			for (let i = 0; i < cs.length; i += 32) {
+				const part = cs.slice(i, i + 32);
+				for (const r of sql.exec(`SELECT c, d FROM gchk WHERE c IN (${part.map(() => "?").join(",")})`, ...part)) buf.set(new Uint8Array(r.d as ArrayBuffer), (cs.indexOf(r.c as number)) * size);
+			}
+			parts.push(await up.uploadPart(n, buf));
+		}
+		await up.complete(parts);
+		const np: Profile = { ...prof, pack: { root, log2: PACK_LOG2, chunks, bytes: nb << PACK_LOG2 } };
+		await bucket.put(profileKey(image, key), JSON.stringify(np), { httpMetadata: { contentType: "application/json" } });
+		return { ok: true, key, root, chunks: chunks.length, of: prof.chunks.length, blocks: nb, ms: Date.now() - t0 };
+	}
 	#diskStats = { forcedFlushes: 0, maxDirty: 0, maxDirtyBytes: 0, maxHostBytes: 0, dirtyBytes: 4 << 20, saveBytes: 2 << 20, cowRa: { raMin: 8, raMax: 128, aheadMax: 1024 }, flushes: 0, lastFlushMs: 0, flushMsTotal: 0 };
 
 	/** The layout of a disk this object creates: DISK_LAYOUT (c64, c128, c256, c1024, log, log4), else DEFAULT_LAYOUT. */
@@ -307,8 +497,50 @@ export class VM extends DurableObject {
 	 */
 	#goldenSource(): GoldenSource | null {
 		const env = this.env as { GOLDEN_RPC?: Parameters<typeof rpcGoldenSource>[0]; GOLDEN?: R2Bucket; GOLDEN_READ?: string };
-		if (env.GOLDEN_RPC && env.GOLDEN_READ !== "r2") return rpcGoldenSource(env.GOLDEN_RPC);
-		return env.GOLDEN ? r2GoldenSource(env.GOLDEN) : null;
+		const base = env.GOLDEN_RPC && env.GOLDEN_READ !== "r2" ? rpcGoldenSource(env.GOLDEN_RPC) : env.GOLDEN ? r2GoldenSource(env.GOLDEN) : null;
+		const img = (this.ctx.exports as { ImageRange?: Fetcher } | undefined)?.ImageRange;
+		if (!img) return base;
+		const sql = this.ctx.storage.sql, hasMeta = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
+		const o = hasMeta ? sql.exec("SELECT v FROM meta WHERE k = 'range_opts'").toArray()[0]?.v : null;
+		return rangeGoldenSource(img, base, typeof o === "string" ? { ...RANGE_DEFAULTS, ...(JSON.parse(o) as Partial<RangeOpts>) } : RANGE_DEFAULTS);
+	}
+
+	/**
+	 * Make warm image `name`'s range image (golden.ts rangeGolden; once) and walk it through ImageRange from this
+	 * object, `par` in flight, so later clones in this data center hit Workers Cache: every chunk, or only the image's
+	 * hot list. At most 9,000 fetches per call (10,000 subrequests per invocation).
+	 */
+	async rangeWarm(name: string, which: "all" | "hot", par: number): Promise<Record<string, unknown>> {
+		const w = memOpen();
+		let memRange: ReturnType<typeof memClose> | null = null;
+		const r = await this.#rangeWarm(name, which, par).finally(() => { memRange = memClose(w); });
+		return { ...r, memRange, isolate: isolateInfo() };
+	}
+	async #rangeWarm(name: string, which: "all" | "hot", par: number): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		const img = (this.ctx.exports as { ImageRange?: Fetcher } | undefined)?.ImageRange;
+		if (!bucket || !img) return { failed: "no GOLDEN bucket or ImageRange entrypoint" };
+		const m = await warmManifest(bucket, name);
+		if (!m) return { failed: `no warm image ${name}` };
+		const t0 = Date.now(), rg = await rangeGolden(bucket, m.disk.golden, RANGE_KIB), tw = Date.now();
+		const ixr = await img.fetch(`https://img/idx/${rg.index}`);
+		if (ixr.status !== 200) return { failed: `index ${rg.index}: HTTP ${ixr.status}` };
+		const ix = await ixr.json<RangeIndex>();
+		const hot = which === "hot" ? await bucket.get(warmHotKey(name)).then((o) => o ? o.json<WarmHot>() : null) : null;
+		const hotSet = hot ? new Set(hotChunks(hot, RANGE_KIB)) : null;
+		const pos = ix.chunks.map((c, i) => [c, i] as const).filter(([c]) => !hotSet || hotSet.has(c)).map(([, i]) => i).slice(0, 9000);
+		const st: Record<string, number> = {};
+		let next = 0, bytes = 0;
+		const worker = async () => {
+			for (let k = next++; k < pos.length; k = next++) {
+				const r = await img.fetch(`https://img/img/${ix.image}/16/${pos[k]}`);
+				const s = r.headers.get("cf-cache-status") ?? "none";
+				st[s] = (st[s] ?? 0) + 1;
+				bytes += (await r.arrayBuffer()).byteLength;
+			}
+		};
+		await Promise.all(Array.from({ length: Math.max(1, Math.min(128, par)) }, worker));
+		return { ok: true, name, range: rg, makeMs: tw - t0, warmed: pos.length, of: ix.chunks.length, which, par, bytes, cacheStatus: st, warmMs: Date.now() - tw, colo: null };
 	}
 
 	#vm: Promise<KernelInstance> | undefined;
@@ -389,13 +621,14 @@ export class VM extends DurableObject {
 			return new BaseDisk(new BytesBase(e.bytes, e.identity));
 		},
 		dataDisk: (log, opts) => this.#dataDisk(log, { ...opts, cfg: this.#cfg(opts.disk) }),
-		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats }),
+		diskStats: () => ({ store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), layout: this.#diskStore?.layout, golden: { ...goldenStats, cache: goldenCacheBytes(), range: { ...rangeStats } }, ...this.#diskStats }),
 		diskConfig: (over) => this.#cfg(over) as unknown as Record<string, unknown> & { memoryMiB: number },
 		egress: () => this.#egress(),
 		llm: () => this.#llm(),
+		deps: () => depsOf(this.ctx),
 		kernels: () => isolateRuns,
 		addKernel: () => { isolateRuns++; },
-		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env); },
+		onKernel: (vm) => { trackFree(vm); serveNativeFn(vm, this.env); serveWasmExec(vm, this.env, this.ctx); const kl = knodeOn(this.env); if (kl) serveKnode(vm, kl, (m) => console.log(m), () => {}, checkoutOf(this.ctx)); },
 		admit: (vm, mib) => admit("job", vm, mib, { force: true, budget: isolateBudget(this.env) }),
 		release: (t) => release(t),
 		kernelsFreed: () => kernelsFreed.n,
@@ -459,11 +692,11 @@ export class VM extends DurableObject {
 	 * ~ the blocks earlier jobs dirtied); else import it from R2 (~64k rows), unless `noImport`, which
 	 * answers {needImport: true} instead (the CI limits how many imports run at once).
 	 */
-	async diskPrepare(name: string, noImport = false, opts: { layout?: string; disk?: Partial<DiskConfig> } = {}): Promise<Record<string, unknown>> {
+	async diskPrepare(name: string, noImport = false, opts: { layout?: string; disk?: Partial<DiskConfig>; range?: boolean } = {}): Promise<Record<string, unknown>> {
 		void noImport; // a lazy shard copies nothing: there is no import to hold back
 		const r0 = this.#acct.rows, t0 = Date.now();
 		const cfg = this.#cfg({ ...opts.disk, ...(opts.layout ? { layout: opts.layout } : {}) });
-		const layout = cfg.layout, kib = goldenKibFor(cfg);
+		const layout = cfg.layout, kib = opts.range ? RANGE_KIB : goldenKibFor(cfg);
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		const m = bucket ? await goldenManifest(bucket, name).catch(() => undefined) : undefined;
 		if (!m) return { failed: `no golden ${name}` };
@@ -485,9 +718,10 @@ export class VM extends DurableObject {
 				const copy = cfg.overlay ? null : await this.#copyGolden(cfg);
 				return { reused: true, lazy: cfg.overlay, layout, golden: want, dirtyRows: dirty, resetRows: r.chunks, resetMs: r.ms, copy, config: cfg, rowsWritten: this.#acct.rows - r0 };
 			}
-			// The golden's chunk layout for this size: made once per export (the first shard to need it).
-			const rc = await rechunkGolden(bucket!, name, kib);
-			const st = await startLazy(this.ctx.storage, { version: want, name, prefix: goldenPrefix(m), kib, identity: m.identity, gen: m.gen }, layout);
+			// The golden's chunk layout for this size: made once per export (the first shard to need it); or its range image.
+			const rg = opts.range ? await rangeGolden(bucket!, name, kib) : null;
+			const rc = rg ? { made: rg.made, ms: rg.ms, chunks: { length: rg.chunks } } : await rechunkGolden(bucket!, name, kib);
+			const st = await startLazy(this.ctx.storage, { version: want, name, prefix: rg ? `${RANGE_PREFIX}${rg.index}/` : goldenPrefix(m), kib, identity: m.identity, gen: m.gen }, layout);
 			if (cfg.overlay) sql.exec("DELETE FROM meta WHERE k = 'eager'"); else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('eager', '1')");
 			const copy = cfg.overlay ? null : await this.#copyGolden(cfg);
 			return { reused: false, lazy: cfg.overlay, copy, config: cfg, layout, golden: want, rechunked: rc.made, rechunkMs: rc.ms, goldenChunks: rc.chunks.length, droppedLegacyRowsWritten: st.dropped, deletedChunkRows: st.chunks, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0 };
@@ -522,12 +756,12 @@ export class VM extends DurableObject {
 		const h = new DiskHasher();
 		for await (const part of diskBlocks(this.ctx.storage, this.#goldenSource())) for (const [n, d] of part) await h.add(n, d);
 		return { blocks: h.blocks, sha256: await h.hex(), gen: meta.gen ?? null, identity: meta.identity ?? null, golden: meta.golden ?? null, pool: meta.pool ?? null, fmt: meta.fmt ?? null, chunkKiB: meta.chunk_kib ?? null,
-			poolRows: poolRows(sql), chunkRows: sql.exec("SELECT count(*) AS c FROM chk").one().c, segRows: sql.exec("SELECT count(*) AS c FROM seg").one().c, legacyRows: sql.exec("SELECT count(*) AS c FROM blk").one().c, ms: Date.now() - t0 };
+			poolRows: poolRows(sql), chunkRows: sql.exec("SELECT count(*) AS c FROM chk").one().c, segRows: sql.exec("SELECT count(*) AS c FROM seg").one().c, gchkRows: sql.exec("SELECT count(*) AS c FROM gchk").one().c, legacyRows: sql.exec("SELECT count(*) AS c FROM blk").one().c, ms: Date.now() - t0 };
 	}
 	/** Rows written by this instance so far, and the pool journal's size. */
 	async acct(): Promise<Record<string, unknown>> {
 		const pool = poolOf(this.ctx.storage.sql) ?? null, rows = poolRows(this.ctx.storage.sql);
-		return { ...this.#acct, pool, poolRows: rows, golden: { ...goldenStats, cache: goldenCacheBytes() } };
+		return { ...this.#acct, pool, poolRows: rows, golden: { ...goldenStats, cache: goldenCacheBytes(), range: { ...rangeStats } } };
 	}
 	/**
 	 * Read amplification of a 4 KiB read from a big row: for rows of 64 KiB .. 4 MiB, the time of `n` random
@@ -708,7 +942,7 @@ export class VM extends DurableObject {
 			out.isolate = adm.isolate;
 			if (adm.evicted.length) out.evicted = adm.evicted;
 			if (adm.mib !== memoryMiB) { out.memoryAsked = memoryMiB; out.memoryMiB = memoryMiB = adm.mib; }
-			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm);
+			const llm = this.#llm(), net = socketsBackend((m) => { if (logs.length < 40) logs.push(m.slice(0, 200)); }, this.#egress(), llm, undefined, depsOf(this.ctx));
 			// The gateway's counters in the reply: this boot's, and (binding mode) the VM's ledger with its cost.
 			if (llm) Object.defineProperty(out, "llm", { enumerable: true, get: () => {
 				const boot = { ...net.llmStats, costUsd: llmCostUsd({ input: net.llmStats.inputTokens, output: net.llmStats.outputTokens }) };
@@ -730,7 +964,10 @@ export class VM extends DurableObject {
 			vmRef = vm;
 			trackFree(vm);
 			out.nativeFn = serveNativeFn(vm, this.env);
-			out.wasmExec = serveWasmExec(vm, this.env);
+			out.wasmExec = serveWasmExec(vm, this.env, this.ctx);
+			// knode (src/knode/host.ts): guest `knode` runs its JS on the host V8 in a Worker Loader isolate. Off unless KNODE=1.
+			const kl = knodeOn(this.env);
+			if (kl) { const ks: KnodeStat[] = []; out.knode = ks; serveKnode(vm, kl, (m) => { if (logs.length < 40) logs.push(m.slice(0, 400)); }, (s) => { if (ks.length < 50) ks.push(s); }, checkoutOf(this.ctx)); }
 			// Keep workerd's clock (and the run's timeouts, and storage confirmations) moving under a CPU-bound guest.
 			unpulse = ioPulse(this.ctx.storage, { onPulse: (p) => { out.ioPulses = p; } });
 			out.bootMs = Date.now() - t0;
@@ -747,7 +984,7 @@ export class VM extends DurableObject {
 				const stdin = (out.results as unknown[]).length === 1 ? input : undefined, nf0 = { ...nativeFnStats }, wx0 = { ...wasmExecStats };
 				const res = left > 0 ? await within(vm.exec("/bin/sh", ["-c", cmd], { maxBuffer: EXEC_MAX, ...(env ? { env } : {}), ...(stdin ? { input: stdin } : {}) }), left) : undefined;
 				if (nativeFnStats.frames !== nf0.frames || nativeFnStats.conns !== nf0.conns) entry.nativeFn = Object.fromEntries(Object.entries(nativeFnStats).map(([k, v]) => [k, NATIVEFN_PEAKS.has(k) ? v : +(v - nf0[k as keyof typeof nf0]).toFixed(1)]));
-				if (wasmExecStats.conns !== wx0.conns) entry.wasmExec = { conns: wasmExecStats.conns - wx0.conns, frames: wasmExecStats.frames - wx0.frames, bytesIn: wasmExecStats.bytesIn - wx0.bytesIn, bytesOut: wasmExecStats.bytesOut - wx0.bytesOut, loads: wasmExecStats.loads - wx0.loads, runs: wasmExecStats.runs.slice(-(wasmExecStats.conns - wx0.conns)) };
+				if (wasmExecStats.conns !== wx0.conns) entry.wasmExec = { conns: wasmExecStats.conns - wx0.conns, frames: wasmExecStats.frames - wx0.frames, bytesIn: wasmExecStats.bytesIn - wx0.bytesIn, bytesOut: wasmExecStats.bytesOut - wx0.bytesOut, loads: wasmExecStats.loads - wx0.loads, uploads: wasmExecStats.uploads - wx0.uploads, uploadBytes: wasmExecStats.uploadBytes - wx0.uploadBytes, refusals: wasmExecStats.refusals - wx0.refusals, frameBufMax: wasmExecStats.frameBufMax, runs: wasmExecStats.runs.slice(-(wasmExecStats.conns - wx0.conns)) };
 				if (!res) {
 					const ps = await within(vm.exec("/bin/sh", ["-c", "ps -o pid,stat,time,args | tail -15"], { maxBuffer: EXEC_MAX }), 20000);
 					let k: unknown;
@@ -778,7 +1015,7 @@ export class VM extends DurableObject {
 			await within(vm.exec("/bin/sync"), 60000);
 			if (reset) throw new Error(`storage reset: ${reset}`);
 			out.synced = await vm.sync();
-			out.disk = { ...data.stats, memBytes: data.memBytes, layout: this.#diskStore?.layout, store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), prefetch: this.#diskStore?.prefetch, golden: { ...goldenStats, cache: goldenCacheBytes() }, ...this.#diskStats };
+			out.disk = { ...data.stats, memBytes: data.memBytes, layout: this.#diskStore?.layout, store: this.#diskStore?.stats, sync: this.#diskStore?.syncPct(), read: this.#diskStore?.readPct(), prefetch: this.#diskStore?.prefetch, golden: { ...goldenStats, cache: goldenCacheBytes(), range: { ...rangeStats } }, ...this.#diskStats };
 			// The commands ran but their disk writes are not all durable (a save failed, or the sync
 			// timed out): the run is NOT done. Its reply used to say done with synced:false, and a
 			// caller that did not look lost the writes silently (the golden scripts had to check).
@@ -1071,6 +1308,8 @@ export class VM extends DurableObject {
 	#webBootInfo: Record<string, unknown> = {};
 	/** The traced request on this VM (trace.ts), while one runs: the gateway and the boot add spans under `parent`. */
 	#trace: { t: Trace; parent: string } | null = null;
+	/** The next RAM snapshot drops the guest's file caches (false only for a warm image asked to keep them). */
+	#snapDropCaches = true;
 	#webData: CowDisk | null = null;
 	/** E2E_HOOKS injections for a traced request (trace e2e stage): a sleep in the hygiene script. */
 	#traceInject = { hygieneSleepS: 0 };
@@ -1080,8 +1319,9 @@ export class VM extends DurableObject {
 		const ds = d instanceof SqlStore ? d.stats : null;
 		return {
 			switches: s.switches, idles: s.idles, yields: s.yields, uptimeMs: Math.round(s.uptimeMs),
-			blkReads: s.block.reads, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
-			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs } : {}),
+			blkReads: s.block.reads, blkAsync: s.block.async, blkBytesRead: s.block.bytesRead, blkWrites: s.block.writes, blkFlushes: s.block.flushes,
+			...(ds ? { goldenReads: ds.goldenReads, r2Chunks: ds.r2Chunks, r2Bytes: ds.r2Bytes, rowReads: ds.rowReads, cacheHits: ds.cacheHits, zeroReads: ds.zeroReads, saves: ds.saves, syncMs: ds.syncMs, segHits: ds.segHits, segLoads: ds.segLoads, storeReads: ds.reads, readMs: Math.round(ds.readMsTotal), gchkReads: ds.gchkReads, gchkRows: ds.gchkRows, bytes: ds.bytes, rows: ds.rows, deferred: ds.deferred, capSyncs: ds.capSyncs, flushSyncs: ds.flushSyncs, syncReads: ds.syncReads, syncReadMs: Math.round(ds.syncReadMs) } : {}),
+			...(this.#syncReadStats ? { srReads: this.#syncReadStats.reads, srBlocks: this.#syncReadStats.blocks, srFallbacks: this.#syncReadStats.fallbacks } : {}),
 			...(tel ? { kprofSamples: tel.samples, kprofPeriod: tel.period, userInsns: tel.samples * tel.period } : {}),
 			isolateKernels: Number(isolateInfo().kernels), wasmMiB: Number(isolateInfo().wasmMiB),
 			// Host wall time (Date.now) the guest spent in idle waits (poll_oneoff), per isolate, and its suspensions by kind.
@@ -1132,6 +1372,7 @@ export class VM extends DurableObject {
 		const t0 = Date.now();
 		await vm.snapshot({
 			liveMemory: true,
+			dropCaches: this.#snapDropCaches,
 			commitTimeoutMs: 180000,
 			commit: async (s: KernelSnapshot) => {
 				out.parkMs = Date.now() - t0;
@@ -1197,10 +1438,18 @@ export class VM extends DurableObject {
 		this.#webData = data;
 		// Each read that waits on golden chunks (lazy disk, R2) is a point in the open trace, if any.
 		if (data.store instanceof SqlStore) data.store.onGoldenRead = (r) => { const t = this.#trace; if (t) t.t.point("disk.golden.read", t.parent, r); };
+		if (data.store instanceof SqlStore) data.store.onSave = (r) => { const t = this.#trace; if (t) t.t.point("disk.save", t.parent, r); };
 		mark("dataDiskMs");
+		// A restore (RAM snapshot present): its golden reads are the "restore" prefetch phase (ended by the exec that asked).
+		if (this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'redissnap'").toArray().length && this.ctx.storage.sql.exec("SELECT 1 FROM redissnap LIMIT 1").toArray().length) {
+			this.#pfRestore = this.#pfBegin("restore").catch(() => null);
+			const next = this.#pfNext;
+			if (next && this.#pf.early) this.#pfEarly.set(next, this.#pfStart(next).catch(() => null));
+			this.#pfStartAlso();
+		}
 		log(`dataDisk ${this.#webBootInfo.dataDiskMs}ms`);
 		const kp = kprofPeriod(this.env);
-		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), MEMORY_MIB, { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
+		const adm = await admit("web", this.ctx.id.toString().slice(0, 8), this.#webMib(), { canShrink: true, budget: isolateBudget(this.env), idleMs: () => this.#webInflight > 0 ? -1 : Date.now() - this.#webLast, stop: this.#evictVia() });
 		mark("admitMs");
 		log(`admit ${adm.mib} MiB, isolate ${JSON.stringify(adm.isolate)} t=${this.#webBootInfo.admitMs}ms`);
 		// Forced telemetry (kprof.ts) with KPROF_PERIOD; live traces (kotel.ts) with KOTEL=1, or per VM with POST
@@ -1416,12 +1665,33 @@ export class VM extends DurableObject {
 	 * kernel is then disposed), export the data disk as golden warm-<name> at the snapshot's generation, upload the
 	 * snapshot's parts. E2E_HOOKS=1 only: `tamperKernelSha` writes a manifest with another kernel sha (the refusal test).
 	 */
-	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean } = {}): Promise<Record<string, unknown>> {
+	/** This vm's web kernel guest RAM (meta 'web_mib', set by a clone), else MEMORY_MIB. */
+	#webMib(): WebMib {
+		const sql = this.ctx.storage.sql;
+		sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+		return webMibOf(sql.exec("SELECT v FROM meta WHERE k = 'web_mib'").toArray()[0]?.v) ?? MEMORY_MIB;
+	}
+	#setWebMib(mib: WebMib): void {
+		const sql = this.ctx.storage.sql;
+		sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('web_mib', ?)", String(mib));
+	}
+
+	async warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean; dropCaches?: boolean } = {}): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		if (!this.#web) return { failed: "no web kernel is running on this vm (start one with POST /vm/<vm>/web/exec)" };
-		const t0 = Date.now(), r0 = this.#acct.rows;
-		if (!(await this.#webStop(`warm image ${name}`))) return { failed: "busy: the web kernel is serving a request" };
+		const t0 = Date.now(), r0 = this.#acct.rows, memW = memOpen();
+		let memWarm: ReturnType<typeof memClose> | null = null;
+		const r = await this.#warmCreate(name, from, opts, t0, r0).finally(() => { memWarm = memClose(memW); });
+		return { ...r, memWarm };
+	}
+	async #warmCreate(name: string, from: string, opts: { tamperKernelSha?: boolean; dropCaches?: boolean }, t0: number, r0: number): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		this.#snapDropCaches = opts.dropCaches !== false;
+		const stopped = await this.#webStop(`warm image ${name}`).finally(() => { this.#snapDropCaches = true; });
+		if (!stopped) return { failed: "busy: the web kernel is serving a request" };
 		if (this.#lastStopMode !== "snapshot") return { failed: `the RAM snapshot failed (stop mode ${this.#lastStopMode})` };
 		const snapMs = Date.now() - t0;
 		const sql = this.ctx.storage.sql, meta = this.#redisSnapMeta(), gen = storedGen(sql);
@@ -1440,7 +1710,7 @@ export class VM extends DurableObject {
 		const up = await uploadParts(bucket, rows());
 		const m: WarmManifest = {
 			format: WARM_FORMAT, name, kernelSha: opts.tamperKernelSha ? "0".repeat(64) : KERNEL_SHA, fingerprint: head.fingerprint, snapshotVersion: head.version,
-			memoryBytes: head.memorySource.byteLength, memoryMiB: MEMORY_MIB,
+			memoryBytes: head.memorySource.byteLength, memoryMiB: head.memorySource.byteLength / 1048576,
 			disk: { golden: warmGoldenName(name), version: goldenVersion(gm), identity: data.identity, gen: String(data.gen) },
 			parts: up.parts, bytes: up.bytes, from, at: new Date().toISOString(), createMs: Date.now() - t0,
 		};
@@ -1450,32 +1720,51 @@ export class VM extends DurableObject {
 	}
 
 	/** Start this (new) vm from warm image `name`: its disk golden under this vm's disk, the snapshot into this vm's rows; the next web request restores it. */
-	async warmClone(name: string, opt: { trace: boolean; partDelayMs: number } = { trace: false, partDelayMs: 0 }): Promise<Record<string, unknown>> {
+	async warmClone(name: string, opt: WarmCloneOpts = { trace: false, partDelayMs: 0, fill: true, readThrough: true, range: null, diskOnly: null }): Promise<Record<string, unknown>> {
 		// Traced (trace.ts): every span here ends right after an awaited R2 or storage call, so the Worker clock is valid.
 		const t = opt.trace ? new Trace(() => {}) : null, root = t ? t.begin("warm.clone", null, { name }) : "";
-		const r = await this.#warmClone(name, t ? { t, parent: root } : null, opt.partDelayMs);
+		const r = await this.#warmClone(name, t ? { t, parent: root } : null, opt);
 		if (!t) return r;
 		t.end(root, { ok: r.ok === true });
 		return { ...r, trace: t.otlp("unkernel-vm") };
 	}
 
-	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, partDelayMs: number): Promise<Record<string, unknown>> {
+	async #warmClone(name: string, tr: { t: Trace; parent: string } | null, { partDelayMs, fill, readThrough, range, diskOnly }: WarmCloneOpts): Promise<Record<string, unknown>> {
 		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
 		if (!bucket) return { failed: "no GOLDEN bucket bound" };
 		const sm = tr?.t.begin("warm.manifest", tr.parent) ?? "";
 		const m = await warmManifest(bucket, name);
 		tr?.t.end(sm, { parts: m?.parts.length ?? 0, bytes: m?.bytes ?? 0 });
 		if (!m) return { failed: `no warm image ${name}` };
-		const c = checkWarm(m, { kernelSha: KERNEL_SHA, memoryMiB: MEMORY_MIB });
+		if (diskOnly !== null) {
+			if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
+			const prep = await this.diskPrepare(m.disk.golden);
+			this.#setWebMib(diskOnly);
+			return typeof prep.failed === "string" ? { failed: `disk golden: ${prep.failed}` } : { ok: true, diskOnly, reused: prep.reused };
+		}
+		const mib = webMibOf(m.memoryMiB);
+		const c = checkWarm(m, { kernelSha: KERNEL_SHA, memoryMiB: mib ?? MEMORY_MIB });
 		if (!c.ok) return { failed: c.error, refused: true };
 		if (this.#web) return { failed: "busy: a web kernel is running on this vm" };
 		const t0 = Date.now(), r0 = this.#acct.rows;
 		const sp = tr?.t.begin("warm.diskPrepare", tr.parent) ?? "";
-		const prep = await this.diskPrepare(m.disk.golden);
+		if (range) this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+		if (range) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('range_opts', ?)", JSON.stringify(range));
+		const prep = await this.diskPrepare(m.disk.golden, false, { range: range !== null });
 		tr?.t.end(sp, { rows: this.#acct.rows - r0, lazy: JSON.stringify(prep.lazy ?? null).slice(0, 60) });
 		if (typeof prep.failed === "string") return { failed: `disk golden: ${prep.failed}` };
 		const sql = this.ctx.storage.sql, gen = storedGen(sql);
 		if (String(gen) !== m.disk.gen) return { failed: `the prepared disk is at generation ${gen}, the image at ${m.disk.gen}` };
+		// Read-through off (a measurement switch: the lazy disk as before, golden chunks only in the isolate's cache).
+		if (readThrough) sql.exec("DELETE FROM meta WHERE k = 'gchk_off'"); else sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gchk_off', '1')");
+		// The image's hot list (the golden chunks a clone's first prompts read): into this vm's rows now, so the first
+		// prompt reads them locally instead of from R2 while the guest waits.
+		const sf = tr?.t.begin("warm.fill", tr.parent) ?? "";
+		const hot = fill && readThrough ? await bucket.get(warmHotKey(name)).then((o) => o ? o.json<WarmHot>() : null) : null;
+		const src = this.#goldenSource();
+		const kib = poolOf(sql)?.lazy?.kib ?? 1024;
+		const filled = hot && src && hot.version === m.disk.version ? await fillGolden(this.ctx.storage, src, hotChunks(hot, kib)) : null;
+		tr?.t.end(sf, { hot: hot?.chunks.length ?? 0, chunks: filled?.chunks ?? 0, bytes: filled?.bytes ?? 0 });
 		const prepareMs = Date.now() - t0, tc = Date.now();
 		this.#dropRedisSnap();
 		let i = 0;
@@ -1492,10 +1781,29 @@ export class VM extends DurableObject {
 		tr?.t.end(parts);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_gen', ?)", m.disk.gen);
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('redissnap_bytes', ?)", String(m.bytes));
+		this.#setWebMib(m.memoryMiB as WebMib);
 		// The next restore is this clone's first: it runs the per-clone hygiene (#webBoot).
 		sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('warm_hygiene', ?)", name);
 		await this.ctx.storage.sync();
-		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy }, isolate: isolateInfo() };
+		return { ok: true, name, parts: i, bytes: m.bytes, prepareMs, copyMs: Date.now() - tc, ms: Date.now() - t0, rowsWritten: this.#acct.rows - r0, prepare: { reused: prep.reused, lazy: prep.lazy, golden: prep.golden, rechunkMs: prep.rechunkMs }, fill: filled ?? { hot: hot?.chunks.length ?? null }, readThrough, range, rangeStats: { ...rangeStats }, isolate: isolateInfo() };
+	}
+
+	/**
+	 * Record warm image `name`'s hot list from this vm (a clone of it that has run the prompts to warm for): the golden
+	 * chunks it holds in read-through rows, which are exactly the ones its guest has read. Later clones copy them at
+	 * clone time (#warmClone). Replaces any earlier list.
+	 */
+	async warmHot(name: string, from: string): Promise<Record<string, unknown>> {
+		const bucket = (this.env as { GOLDEN?: R2Bucket }).GOLDEN;
+		if (!bucket) return { failed: "no GOLDEN bucket bound" };
+		const m = await warmManifest(bucket, name);
+		if (!m) return { failed: `no warm image ${name}` };
+		const pool = poolOf(this.ctx.storage.sql);
+		if (pool?.lazy?.version !== m.disk.version) return { failed: `this vm's disk is not a clone of warm image ${name}` };
+		const chunks = gchkList(this.ctx.storage.sql);
+		const h: WarmHot = { version: m.disk.version, kib: pool.lazy.kib, chunks, from, at: new Date().toISOString() };
+		await bucket.put(warmHotKey(name), JSON.stringify(h), { httpMetadata: { contentType: "application/json" } });
+		return { ok: true, name, chunks: chunks.length, mib: chunks.length * pool.lazy.kib / 1024 };
 	}
 
 	/**
@@ -1506,14 +1814,52 @@ export class VM extends DurableObject {
 	async #webExec(req: Request): Promise<Response> {
 		const doIn = Date.now();
 		if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown };
+		let body: { cmd?: unknown; timeoutMs?: unknown; trace?: unknown; inject?: unknown; mib?: unknown; segCache?: unknown; noGate?: unknown; deferSync?: unknown; readThrough?: unknown };
 		try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+		// Before this vm's first boot only: its guest RAM (64/96/112/128), and store options for A/B runs: segment cache,
+		// deferred durability, read-through (all on by default), noGate (experiment: guest not held on syncs).
+		if (!this.#web && (body.mib !== undefined || body.segCache !== undefined || body.noGate !== undefined || body.deferSync !== undefined || body.readThrough !== undefined)) {
+			const sql = this.ctx.storage.sql, mib = body.mib === undefined ? null : webMibOf(body.mib);
+			if (body.mib !== undefined && mib === null) return new Response("mib: one of 64, 96, 112, 128\n", { status: 400 });
+			if (mib !== null) this.#setWebMib(mib);
+			if (body.segCache === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('segcache_off', '1')");
+			if (body.segCache === true) sql.exec("DELETE FROM meta WHERE k = 'segcache_off'");
+			if (body.noGate === true) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('nogate', '1')");
+			if (body.deferSync === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('defer_off', '1')");
+			if (body.readThrough === false) sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('gchk_off', '1')");
+		}
+		// Crash probe (durability tests): {crash: "abort"} resets this Durable Object at once with ctx.abort(): no stop,
+		// no snapshot, no sync; in-memory dirty blocks and the guest's RAM are gone. The reply says what was pending.
+		// A test hook: only under E2E_HOOKS=1.
+		if ((this.env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && (body as { crash?: unknown }).crash === "abort") {
+			const st = this.#diskStore, pending = { web: !!this.#web, unsyncedBytes: st ? st.unsyncedBytes : -1, dirtyBlocks: this.#webData ? this.#webData.dirty.size : -1 };
+			console.log(`[web] crash probe: ctx.abort ${JSON.stringify(pending)}`);
+			this.ctx.abort(`crash probe ${JSON.stringify(pending)}`);
+			return Response.json({ aborted: true, ...pending });
+		}
+		// Prefetch (prefetch.ts): pf = "off" or {record, profile, online, pack, par}; pfPack = a command (or "restore"): build its pack.
+		const bx = body as { pf?: unknown; pfPack?: unknown };
+		if (typeof bx.pfPack === "string") return Response.json(await this.#pfPack(bx.pfPack === "restore" ? "restore" : await cmdKey(bx.pfPack)));
+		this.#pf = pfOpts(bx.pf);
 		if (typeof body.cmd !== "string" || !body.cmd || body.cmd.length > 20000) return new Response("cmd: a string of 1..20000 bytes\n", { status: 400 });
 		const cmd = body.cmd, timeoutMs = Math.min(600000, Math.max(1000, Number(body.timeoutMs) || 120000));
-		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn);
-		const t0 = Date.now(), was = !!this.#web;
+		if (!this.#web) this.#pfNext = await cmdKey(cmd);
+		// Swap readahead experiment: {pageCluster: 0..6} sets the guest's vm.page-cluster (as root) before the command.
+		const pc = Number((body as { pageCluster?: unknown }).pageCluster);
+		this.#pageCluster = Number.isInteger(pc) && pc >= 0 && pc <= 6 ? pc : null;
+		if (!this.#web && (body as { syncRead?: unknown }).syncRead === true) this.#syncRead = true;
+		const gp = (body as { guestPre?: unknown }).guestPre;
+		this.#guestPre = Array.isArray(gp) ? gp.filter((n): n is GuestPre => typeof n === "string" && Object.hasOwn(GUEST_PRE, n)) : [];
+		// {pfKey}: the profile phase key comes from this text instead of the command (a probe that changes the command keeps its profile).
+		const pfKeyText = typeof (body as { pfKey?: unknown }).pfKey === "string" ? (body as { pfKey: string }).pfKey : cmd;
+		const also = (body as { pfAlso?: unknown }).pfAlso;
+		this.#pfAlso = Array.isArray(also) ? await Promise.all(also.filter((x): x is string => typeof x === "string").slice(0, 4).map((x) => x === "restore" ? "restore" as const : cmdKey(x))) : [];
+		if (body.trace === true || req.headers.get("x-trace") === "1") return this.#webExecTraced(req, cmd, timeoutMs, body.inject, doIn, pfKeyText);
+		const t0 = Date.now(), was = !!this.#web, r0 = this.#acct.rows;
 		const vm = await this.#ensureWeb();
 		const readyMs = Date.now() - t0;
+		await this.#tuneGuest(vm);
+		const pfx = await this.#pfExecBegin(pfKeyText);
 		this.#webInflight++;
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -1528,7 +1874,8 @@ export class VM extends DurableObject {
 				for (;;) { const c = await r.read(); if (c.done) break; await w.write(c.value); }
 				clearTimeout(timer);
 				const end = await p.ended;
-				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read() }) + "\n"));
+				const pf = await this.#pfExecEnd(pfx, r0);
+				await w.write(enc.encode("\n" + JSON.stringify({ event: "end", at: Date.now(), ms: Date.now() - t0, exit: end, llm: this.#llmLedger.read(), pf }) + "\n"));
 			} catch (e) {
 				try { await w.write(enc.encode("\n" + JSON.stringify({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) }) + "\n")); } catch { /* the caller went away */ }
 			} finally {
@@ -1547,7 +1894,7 @@ export class VM extends DurableObject {
 	 * written as it happens, so the caller's arrival times time the CPU-bound phases. One request at a time per VM
 	 * (a second traced request waits on the gate, and the wait is its own span).
 	 */
-	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown, doIn: number): Promise<Response> {
+	async #webExecTraced(req: Request, cmd: string, timeoutMs: number, inject: unknown, doIn: number, pfKeyText: string): Promise<Response> {
 		const enc = new TextEncoder();
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 		const w = writable.getWriter();
@@ -1562,15 +1909,21 @@ export class VM extends DurableObject {
 		const root = t.begin("vm.webExec", null, { traceId: t.traceId, cmdBytes: cmd.length, workerToDoMs: wAt > 0 ? doIn - wAt : -1, doInToTraceMs: Date.now() - doIn });
 		const done = (async () => {
 			let vm: KernelInstance | null = null;
+			let memE: ReturnType<typeof memOpen> | null = null;
 			try {
-				const was = !!this.#web;
+				const was = !!this.#web, r0 = this.#acct.rows;
+				const memR = was ? null : memOpen();
 				const wait = t.begin("vm.gate", root, { wasRunning: was });
 				this.#trace = { t, parent: wait }; // a boot nests under the wait for the web kernel
 				vm = await this.#ensureWeb();
 				t.end(wait, { path: String(was ? "running" : this.#webBootInfo.path) }, "worker-cpu");
 				this.#webInflight++;
+				await this.#tuneGuest(vm);
+				const pfx = await this.#pfExecBegin(pfKeyText);
 				t.point("counters.start", root, this.#counters(vm), "worker-cpu");
-				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo() });
+				const memRestore = memR ? memClose(memR) : null;
+				line({ event: "start", at: Date.now(), wasRunning: was, boot: was ? null : this.#webBootInfo, isolate: isolateInfo(), memRestore });
+				memE = memOpen();
 				const ex = t.begin("guest.exec", root, {}, "worker-cpu");
 				this.#trace = { t, parent: ex }; // gateway requests the command makes nest under it
 				const p = await vm.spawn("/bin/sh", ["-c", `exec 2>&1; ${cmd}`], { pty: false });
@@ -1588,12 +1941,16 @@ export class VM extends DurableObject {
 				const end = await p.ended;
 				t.end(ex, { exit: JSON.stringify(end).slice(0, 80) }, "worker-cpu");
 				t.point("counters.end", root, this.#counters(vm), "worker-cpu");
+				const pf = await this.#pfExecEnd(pfx, r0);
 				t.end(root, {}, "worker-cpu");
-				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read() });
+				const memExec = memE ? memClose(memE) : null;
+				memE = null;
+				line({ event: "end", at: Date.now(), exit: end, llm: this.#llmLedger.read(), pf, memExec });
 			} catch (e) {
 				t.end(root, { error: String((e as Error)?.message ?? e).slice(0, 200) }, "worker-cpu");
 				line({ event: "error", error: String((e as Error)?.message ?? e).slice(0, 300) });
 			} finally {
+				if (memE) memClose(memE);
 				this.#trace = null;
 				this.#traceInject = { hygieneSleepS: 0 };
 				if (vm) { this.#webLast = Date.now(); this.#webInflight--; this.#armKeep(); }
@@ -2434,6 +2791,33 @@ function redisVmId(env: Env, listenPort: number | undefined): string {
 }
 
 
+type RunJob = { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks; inputB64?: unknown; busy?: unknown };
+/** One /run job on VM <id> (POST /run/<vm> and the CI server's shards, src/ci-server/run.ts): replays a storage reset
+ * (<= RUN_REPLAYS), retries an early isolate recycle (<= 3), and on isolateBusy either answers at once (busyFail) or
+ * waits up to 180 s. */
+export async function runVm(ns: DurableObjectNamespace<VM>, id: string, job: RunJob, input: Uint8Array | null, busyFail: boolean, kprofLocal = false): Promise<Record<string, unknown>> {
+	let replays = 0;
+	const t0call = Date.now();
+	for (let attempt = 0; ; attempt++) {
+		const t = Date.now();
+		const stub = vmOf(ns, id);
+		try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(input === null ? {} : { input }), ...(job.telemetry && typeof job.telemetry === "object" && kprofLocal ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
+			// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
+			if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
+			// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
+			if (r.isolateBusy && busyFail) return { ...r, recycles: attempt, replays };
+			if (r.isolateBusy && Date.now() - t0call < 180_000) { await new Promise((res) => setTimeout(res, 3000)); continue; }
+			return { ...r, recycles: attempt, replays }; }
+		catch (e) {
+			const msg = String((e as Error).message ?? e);
+			// A memory reset within a few seconds is selftest() recycling a used isolate, before any command ran.
+			if (((msg.includes("memory limit") && Date.now() - t < 5000) || msg.includes("recycle stale run")) && attempt < 3) continue;
+			if (STORAGE_RESET.test(msg) && replays < RUN_REPLAYS) { replays++; continue; }
+			return { failed: msg, recycles: attempt, replays };
+		}
+	}
+}
+
 function vmOf(ns: DurableObjectNamespace<VM>, id: string | undefined): DurableObjectStub<VM> {
 	if (!id) throw new Error("no vm id");
 	return ns.get(ns.idFromName(`run-${id}`));
@@ -2479,6 +2863,106 @@ function kprofPeriod(env: unknown): number | undefined {
  * the default stale-if-error). caches.default does not collapse; this is Workers Caching, not
  * the Cache API, and not fetch(..., { cf: { cacheTtl: 0 } }) (that is subrequest/zone cache).
  */
+/** A /run body's inputB64: null when absent, the bytes when valid base64 of 1..UPLOAD_MAX bytes, else "bad". */
+function runInput(b64: unknown): Uint8Array | null | "bad" {
+	if (b64 === undefined) return null;
+	if (typeof b64 !== "string" || !b64.length || b64.length > Math.ceil(UPLOAD_MAX / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) return "bad";
+	const bin = atob(b64), out = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+	return out;
+}
+/** Largest memoised job result (base64 in x-memo-put): 16 KiB. */
+const MEMO_MAX = 16 << 10;
+/** The CI server's run coordinator (src/ci-server/run.ts) with this Worker's VM driver. */
+export class CIRun extends CIRunBase {
+	override runVm: RunVm = (vm, cmds, timeoutSec, opts, busyFail) => {
+		const ns = (this.ctx as unknown as { exports?: { VM?: DurableObjectNamespace<VM> } }).exports?.VM;
+		return ns ? runVm(ns, vm, { cmds, memoryMiB: 64, timeoutSec, outMax: opts.outMax }, opts.input, busyFail) : Promise.resolve({ failed: "ctx.exports.VM missing" });
+	};
+	override jobVm: JobVm = {
+		start: (vm, spec) => this.#vm(vm).jobStart(vm, spec),
+		status: (vm, id) => this.#vm(vm).jobStatus(id),
+		cancel: (vm, id) => this.#vm(vm).jobCancel(id),
+	};
+	#vm(vm: string): DurableObjectStub<VM> {
+		const ns = (this.ctx as unknown as { exports?: { VM?: DurableObjectNamespace<VM> } }).exports?.VM;
+		if (!ns) throw new Error("ctx.exports.VM missing");
+		return vmOf(ns, vm);
+	}
+}
+
+/** Job-result memo (GET /memo/<key>): Workers Caching is enabled on this entrypoint only, so a cached result is served
+ * without running it. On a cache miss it runs: a fill (x-memo-put) is stored in R2 (GOLDEN, memo/<CACHE_VERSION>/<key>.json)
+ * and echoed as cacheable; a lookup reads R2 and answers it cacheable (x-memo-source: r2), else 404 no-store. R2 is the
+ * store and the cache is in front of it, so a lookup from another colo or cache node still finds a pass. */
+const MEMO_PATH = /^\/memo\/([0-9a-f]{64})$/;
+const MEMO_CC = "public, max-age=86400, immutable";
+export class JobMemo extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const no = (status: number, text: string) => new Response(text, { status, headers: { "cache-control": "no-store" } });
+		const m = MEMO_PATH.exec(new URL(req.url).pathname);
+		if (!m) return no(404, "GET /memo/<64 hex>\n");
+		if (!this.env.GOLDEN) return no(500, "no GOLDEN bucket\n");
+		const key = `memo/${CACHE_VERSION}/${m[1]}.json`;
+		const colo = String((req as { cf?: { colo?: string } }).cf?.colo ?? "");
+		const hdrs = (source: "r2" | "fill") => ({ "content-type": "application/json", "cache-control": MEMO_CC, "x-memo-source": source, "x-memo-colo": colo, "x-memo-filled": String(Date.now()) });
+		const put = req.headers.get("x-memo-put");
+		if (put === null) {
+			const o = await this.env.GOLDEN.get(key);
+			return o === null ? no(404, "miss\n") : new Response(o.body, { headers: hdrs("r2") });
+		}
+		if (put.length > MEMO_MAX || !/^[A-Za-z0-9+/=]*$/.test(put)) return no(400, "x-memo-put: base64, at most 16 KiB\n");
+		const body = atob(put);
+		await this.env.GOLDEN.put(key, body, { httpMetadata: { contentType: "application/json" } });
+		return new Response(body, { headers: hdrs("fill") });
+	}
+}
+
+/** Batched memo lookups for CIRun (RPC lookup(keys)): each call is its own invocation with its own subrequests, so a
+ * run's lookups go out as a few parallel batches instead of one queue. Not cached itself; it calls JobMemo. */
+export class MemoLookup extends WorkerEntrypoint<Env> {
+	async fetch(): Promise<Response> { return new Response("RPC only: lookup(keys)\n", { status: 404, headers: { "cache-control": "no-store" } }); }
+	async lookup(keys: readonly string[]): Promise<MemoHit[]> {
+		const api = (this.ctx as unknown as { exports?: { JobMemo?: MemoFetcher } }).exports?.JobMemo;
+		if (!api) throw new Error("ctx.exports.JobMemo missing");
+		return Promise.all(keys.map((k) => memoLookup(api, k)));
+	}
+}
+
+/** Largest CheckoutCache object (one pack or the manifest): 8 MiB, so the Loader isolate holds a few at a time. */
+const CHECKOUT_MAX = 8 << 20;
+/** /checkout/<tree>/<manifest|pN>, or /checkout/<tree>/pN/<offset>/<length>: one file of a pack (a host-side read). */
+const CHECKOUT_KEY = /^\/checkout\/([0-9a-f]{40}|[0-9a-f]{64})\/(manifest|p[0-9]{1,5})(?:\/([0-9]{1,9})\/([0-9]{1,8}))?$/;
+/** Read-only checkout view (GET /checkout/<tree>/<key>): immutable packs of a git tree's files, stored in R2 (GOLDEN,
+ * checkout/<tree>/<key>) and served through Workers Caching, which is enabled on this entrypoint only. A hit never runs
+ * this code; a miss reads R2 and answers immutable for 30 days. knode's Loader isolate fetches packs here itself
+ * (src/knode/rt.js ckFill), so a checkout file's bytes never pass through the VM DO isolate. Not the Cache API. */
+export class CheckoutCache extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const m = CHECKOUT_KEY.exec(new URL(req.url).pathname);
+		if (!m || req.method !== "GET" || (m[3] !== undefined && (m[2] === "manifest" || Number(m[4]) > CHECKOUT_MAX))) return new Response("GET /checkout/<tree>/<manifest|pN>[/<offset>/<length <= 8 MiB>]\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const o = await this.env.GOLDEN?.get(`checkout/${m[1]}/${m[2]}`, m[3] === undefined ? {} : { range: { offset: Number(m[3]), length: Number(m[4]) } });
+		if (!o) return new Response("no such checkout object\n", { status: 404, headers: { "cache-control": "no-store" } });
+		return new Response(o.body, { headers: { "content-type": m[2] === "manifest" ? "application/json" : "application/octet-stream", "content-length": String(m[3] === undefined ? o.size : Math.max(0, Math.min(Number(m[4]), o.size - Number(m[3])))), "cache-control": "public, max-age=2592000, immutable", "x-ck-filled": String(Date.now()) } });
+	}
+}
+
+/** Host-side dependency trees (GET /deps/<64 hex>): the deterministic node_modules tar of one lockfile on the guest
+ * platform (src/ci-server/run.ts depsFor, materialize.ts), stored in R2 (GOLDEN, deps/<key>.tar) and served through
+ * Workers Caching, which is enabled on this entrypoint only (never the Cache API). The guest reads it through the
+ * gateway (net.ts /ukdeps/<key>). A miss reads R2 and answers immutable for 30 days. */
+const DEPS_KEY = /^\/deps\/([0-9a-f]{64})$/;
+export class DepCache extends WorkerEntrypoint<Env> {
+	async fetch(req: Request): Promise<Response> {
+		const m = DEPS_KEY.exec(new URL(req.url).pathname);
+		if (!m || req.method !== "GET") return new Response("GET /deps/<64 hex>\n", { status: 404, headers: { "cache-control": "no-store" } });
+		const o = await this.env.GOLDEN?.get(`deps/${m[1]}.tar`);
+		if (!o) return new Response("no such deps tree\n", { status: 404, headers: { "cache-control": "no-store" } });
+		return new Response(o.body, { headers: { "content-type": "application/x-tar", "content-length": String(o.size), "cache-control": "public, max-age=2592000, immutable", "x-deps-filled": String(Date.now()) } });
+	}
+}
+const depsOf = (ctx: unknown): DepsFetcher | null => (ctx as { exports?: { DepCache?: DepsFetcher } } | undefined)?.exports?.DepCache ?? null;
+
 export class PublicFastApi extends WorkerEntrypoint<Env> {
 	async fetch(req: Request): Promise<Response> {
 		const url = new URL(req.url);
@@ -2664,7 +3148,7 @@ async function redisWbench(env: Env, stub: DurableObjectStub<VM>, req: Request):
 	};
 }
 
-export default {
+const main = {
 	async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		const url = new URL(req.url);
 		const ns = ((ctx as unknown as { exports?: { VM?: DurableObjectNamespace } }).exports?.VM ?? env.VM) as DurableObjectNamespace<VM> | undefined;
@@ -2719,9 +3203,68 @@ export default {
 			const dir = path.slice(0, path.lastIndexOf("/")) || "/";
 			const cmd = `mkdir -p '${dir}' && cat > '${path}.part' && chmod 755 '${path}.part' && mv '${path}.part' '${path}' && sha256sum '${path}'`;
 			const stub = vmOf(ns, up[1]);
-			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
+			// ?memoryMiB= boots the upload's guest at the size the VM's runs use (a CI shard of 64 MiB guests), default MEMORY_MIB.
+			const upMiB = Number(url.searchParams.get("memoryMiB") ?? MEMORY_MIB);
+			if (!Number.isInteger(upMiB) || upMiB < 32 || upMiB > 256) return new Response("memoryMiB: 32..256\n", { status: 400 });
+			const r = await stub.selftest([cmd], upMiB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+		}
+		// GET /memo/<key>: a content-addressed job result (tools/ci-knode), stored by Workers Caching in front of the JobMemo
+		// entrypoint, never the Cache API. Behind RUN_TOKEN. A lookup is a GET with no x-memo-put: a HIT is served by the
+		// cache (JobMemo does not run); a miss reaches JobMemo, which answers 404 no-store. A fill is the same GET with
+		// x-memo-put (base64 of the result, at most MEMO_MAX): JobMemo echoes it with max-age 30 days, and the cache stores it.
+		// /bench/info, POST /bench/run (src/bench-api.ts, tools/prod-bench.mjs) and /checkout/<tree>/<key>: behind RUN_TOKEN.
+		if (url.pathname === "/bench/info" || url.pathname === "/bench/run" || url.pathname.startsWith("/checkout/")) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			if (url.pathname === "/bench/info") return Response.json(benchInfo(env as unknown as Record<string, unknown>, ctx, MEMORY_MIB));
+			if (url.pathname === "/bench/run") return req.method === "POST" ? benchRun(req, (r) => main.fetch(r, env, ctx), ctx) : new Response("POST only\n", { status: 405 });
+			const ck = CHECKOUT_KEY.exec(url.pathname);
+			if (!ck) return new Response("/checkout/<tree 40|64 hex>/<manifest|pN>\n", { status: 404 });
+			// PUT stores a pack in R2 once (immutable: an existing key is never overwritten); GET goes through Workers Caching.
+			if (req.method === "PUT") {
+				if (ck[3] !== undefined) return new Response("PUT a whole pack, not a range\n", { status: 400 });
+				if (!env.GOLDEN) return new Response("no GOLDEN bucket\n", { status: 500 });
+				const b = new Uint8Array(await req.arrayBuffer());
+				if (!b.length || b.length > CHECKOUT_MAX) return new Response(`body: 1..${CHECKOUT_MAX} B\n`, { status: 413 });
+				const key = `checkout/${ck[1]}/${ck[2]}`;
+				const had = await env.GOLDEN.head(key);
+				if (!had) await env.GOLDEN.put(key, b);
+				return Response.json({ key, bytes: b.length, stored: !had });
+			}
+			if (req.method !== "GET") return new Response("GET or PUT\n", { status: 405 });
+			const api = checkoutOf(ctx);
+			if (!api) return new Response("no CheckoutCache entrypoint\n", { status: 500 });
+			const r = await api.fetch(`${url.origin}${url.pathname}`);
+			const h = new Headers(r.headers);
+			h.set("x-ck", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
+			return new Response(r.body, { status: r.status, headers: h });
+		}
+		// GET /deps/<key>: the DepCache tree (x-deps HIT/MISS says whether Workers Caching served it). Behind RUN_TOKEN.
+		const dk = DEPS_KEY.exec(url.pathname);
+		if (dk) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "GET" && req.method !== "HEAD") return new Response("GET only\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const api = depsOf(ctx);
+			if (!api) return new Response("no DepCache entrypoint\n", { status: 500 });
+			const r = await api.fetch(`${url.origin}${url.pathname}`);
+			const h = new Headers(r.headers);
+			h.set("x-deps", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
+			return new Response(req.method === "HEAD" ? null : r.body, { status: r.status, headers: h });
+		}
+		const memo = /^\/memo\/([0-9a-f]{64})$/.exec(url.pathname);
+		if (memo) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (req.method !== "GET") return new Response("GET only\n", { status: 405 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const put = req.headers.get("x-memo-put");
+			const api = (ctx as unknown as { exports: { JobMemo: { fetch(r: Request): Promise<Response> } } }).exports.JobMemo;
+			const r = await api.fetch(new Request(`${url.origin}/memo/${memo[1]}`, { headers: put === null ? {} : { "x-memo-put": put } }));
+			const h = new Headers(r.headers);
+			h.set("x-memo", (h.get("cf-cache-status") ?? "").toUpperCase() === "HIT" ? "HIT" : "MISS");
+			return new Response(r.body, { status: r.status, headers: h });
 		}
 		// POST /run/<vm> {"cmds": [...], "memoryMiB": 72, "swap": 1024}: scripted runs on a persistent disk. Off unless the RUN_TOKEN secret is set.
 		const run = /^\/run\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
@@ -2729,30 +3272,17 @@ export default {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
-			let job: { cmds?: string[]; memoryMiB?: number; timeoutSec?: number; probeMiB?: number; swap?: number; failSaveAt?: number; budgetMiB?: number; outMax?: number; telemetry?: { period?: number; key?: string; otel?: boolean }; disk?: Partial<DiskConfig>; baseImage?: ImageHooks };
+			let job: RunJob;
 			try { job = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (job.cmds !== undefined && !(Array.isArray(job.cmds) && job.cmds.every((c) => typeof c === "string"))) return new Response("cmds: string[]\n", { status: 400 });
-			const call = async (): Promise<Record<string, unknown>> => {
-				let replays = 0;
-				const t0call = Date.now();
-				for (let attempt = 0; ; attempt++) {
-					const t = Date.now();
-					const stub = vmOf(ns, run[1]);
-					try { const r = (await stub.selftest(job.cmds, job.memoryMiB, typeof job.timeoutSec === "number" && job.timeoutSec > 0 ? Math.min(job.timeoutSec, 3600) : 600, Math.max(0, Math.min(Number(job.probeMiB) || 0, 256)), { ...(job.swap === undefined ? {} : { swap: job.swap }), ...(replays === 0 && job.failSaveAt ? { failSaveAt: job.failSaveAt } : {}), ...(job.budgetMiB ? { budgetMiB: job.budgetMiB } : {}), ...(job.disk && typeof job.disk === "object" ? { disk: job.disk } : {}), ...(typeof job.outMax === "number" ? { outMax: job.outMax } : {}), ...(job.baseImage && typeof job.baseImage === "object" ? { baseImage: job.baseImage } : {}), ...(job.telemetry && typeof job.telemetry === "object" && (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1" ? { telemetry: { period: Number(job.telemetry.period) || 100000, key: String(job.telemetry.key ?? "").slice(0, 120) || undefined, otel: job.telemetry.otel === true } } : {}) })) as Record<string, unknown>;
-						// The object was reset under the run: replay it (the next attempt rolls the disk back to where this one started).
-						if (r.storageReset && replays < RUN_REPLAYS) { replays++; continue; }
-						// Another kernel in this object's isolate holds the memory: wait for it a little (it may finish or idle out).
-						if (r.isolateBusy && Date.now() - t0call < 180_000) { await new Promise((res) => setTimeout(res, 3000)); continue; }
-						return { ...r, recycles: attempt, replays }; }
-					catch (e) {
-						const msg = String((e as Error).message ?? e);
-						// A memory reset within a few seconds is selftest() recycling a used isolate, before any command ran.
-						if (((msg.includes("memory limit") && Date.now() - t < 5000) || msg.includes("recycle stale run")) && attempt < 3) continue;
-						if (STORAGE_RESET.test(msg) && replays < RUN_REPLAYS) { replays++; continue; }
-						return { failed: msg, recycles: attempt, replays };
-					}
-				}
-			};
+			// inputB64: the first command's stdin (at most UPLOAD_MAX bytes), so a run can carry a file (a CI shard's knode)
+			// in its own boot instead of a separate PUT /file boot, which another kernel in the same isolate can refuse.
+			const input = runInput(job.inputB64);
+			if (input === "bad") return new Response(`inputB64: base64 of 1..${UPLOAD_MAX} B\n`, { status: 400 });
+			// busy: "fail" answers isolateBusy at once (the caller re-routes to another VM); "wait" (default) retries for 180 s.
+			if (job.busy !== undefined && job.busy !== "fail" && job.busy !== "wait") return new Response("busy: fail|wait\n", { status: 400 });
+			const busyFail = job.busy === "fail";
+			const call = (): Promise<Record<string, unknown>> => runVm(ns, run[1]!, job, input, busyFail, (env as { KPROF_LOCAL?: string }).KPROF_LOCAL === "1");
 			// Long runs: send the headers now and a newline every 20 s, so the connection is never idle; the JSON follows.
 			const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 			const w = writable.getWriter(), enc = new TextEncoder();
@@ -2801,6 +3331,32 @@ export default {
 			else return new Response("method not allowed\n", { status: 405 });
 			return Response.json(r.body, { status: r.status });
 		}
+		// CI server (src/ci-server/run.ts): POST /ci/runs {repo, sha, workflow?, jobs?, salt?, config?, maxVMs?} -> {runId};
+		// GET /ci/runs/<id> (status), /ci/runs/<id>/events (SSE), /ci/runs/<id>/jobs/<job or task>/log. Behind RUN_TOKEN.
+		const cr = /^\/ci\/runs(?:\/(r-[a-z0-9]{6,20}-[0-9a-f]{8})(?:\/(events|jobs\/([^/]{1,200})\/log))?)?$/.exec(url.pathname);
+		if (cr) {
+			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const runs = (ctx as unknown as { exports?: { CIRun?: DurableObjectNamespace<CIRun> } }).exports?.CIRun;
+			if (!runs) return new Response("CIRun is not exported\n", { status: 501 });
+			if (!cr[1]) {
+				if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
+				let body: unknown;
+				try { body = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
+				const rr = parseRunRequest(body);
+				if (typeof rr === "string") return new Response(rr + "\n", { status: 400 });
+				const rnd = new Uint8Array(4); crypto.getRandomValues(rnd);
+				const runId = `r-${Date.now().toString(36)}-${[...rnd].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+				const colo = (req as { cf?: { colo?: string } }).cf?.colo ?? null;
+				return Response.json(await runs.get(runs.idFromName(runId)).start(runId, rr, colo), { status: 201 });
+			}
+			if (req.method !== "GET") return new Response("GET only\n", { status: 405 });
+			const stub = runs.get(runs.idFromName(cr[1]));
+			if (cr[2] === "events") return stub.fetch(req);
+			if (cr[3] !== undefined) { const l = await stub.log(decodeURIComponent(cr[3])); return l === null ? new Response("no such run or job\n", { status: 404 }) : new Response(l, { headers: { "content-type": "text/plain; charset=utf-8" } }); }
+			const st = await stub.status();
+			return st === null ? new Response("no such run\n", { status: 404 }) : Response.json(st);
+		}
 		// /ci/...: CI runs over many VMs, served by the unkernel-ci Worker (src/ci.ts, ci-worker/). Behind RUN_TOKEN there.
 		if (url.pathname.startsWith("/ci/")) {
 			const ci = (env as { CI_WORKER?: Fetcher }).CI_WORKER;
@@ -2809,19 +3365,20 @@ export default {
 		// /vm/<id>/web/exec: a command on the web kernel, its output streamed (VM.#webExec). Behind RUN_TOKEN.
 		// /warm/<name> POST {vm}: make warm image <name> from vm's web kernel; /warm/<name>/clone POST {vm}: start vm from it (warm.ts).
 		const wx = /^\/vm\/([A-Za-z0-9_-]{1,64})\/web\/exec$/.exec(url.pathname);
-		const wm = /^\/warm\/([A-Za-z0-9_.-]{1,64})(\/clone)?$/.exec(url.pathname);
+		const wm = /^\/warm\/([A-Za-z0-9_.-]{1,64})(\/clone|\/hot|\/range)?$/.exec(url.pathname);
 		if (wx || wm) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
 			if (wx) { const h = new Headers(req.headers); h.set(UK.workerAt, String(Date.now())); return ns.get(ns.idFromName(`run-${wx[1]}`)).fetch(new Request(req, { headers: h })); }
 			if (!wm) return new Response("not found\n", { status: 404 });
 			if (req.method !== "POST") return new Response("POST only\n", { status: 405 });
-			let b: { vm?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown };
+			let b: { vm?: unknown; diskOnly?: unknown; dropCaches?: unknown; tamperKernelSha?: unknown; trace?: unknown; partDelayMs?: unknown; fill?: unknown; readThrough?: unknown; range?: unknown; which?: unknown; par?: unknown };
 			try { b = await req.json(); } catch { return new Response("bad JSON\n", { status: 400 }); }
 			if (typeof b.vm !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.vm)) return new Response("vm: [A-Za-z0-9_-]{1,64}\n", { status: 400 });
 			const stub = ns.get(ns.idFromName(`run-${b.vm}`));
 			const name = wm[1] ?? "", tamper = (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" && b.tamperKernelSha === true;
-			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] ? await stub.warmClone(name, { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0 }) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper })));
+			const cloneOpts: WarmCloneOpts = { trace: b.trace === true, partDelayMs: (env as { E2E_HOOKS?: string }).E2E_HOOKS === "1" ? Math.min(5000, Math.max(0, Number(b.partDelayMs) || 0)) : 0, fill: b.fill !== false, readThrough: b.readThrough !== false, range: rangeOpts(b.range), diskOnly: b.diskOnly === undefined ? null : webMibOf(b.diskOnly) };
+			const r: Record<string, unknown> = JSON.parse(JSON.stringify(wm[2] === "/clone" ? await stub.warmClone(name, cloneOpts) : wm[2] === "/hot" ? await stub.warmHot(name, b.vm) : wm[2] === "/range" ? await stub.rangeWarm(name, b.which === "hot" ? "hot" : "all", Number(b.par) || 64) : await stub.warmCreate(name, b.vm, { tamperKernelSha: tamper, dropCaches: b.dropCaches !== false })));
 			return Response.json(r, { status: typeof r.failed === "string" ? (r.refused === true ? 409 : 500) : 200 });
 		}
 		// /vm/<id>/web[/<op>]: any web kernel's control plane (src/web-admin.ts, docs/fastapi/README.md).
@@ -3024,3 +3581,22 @@ export default {
 		}
 	},
 };
+export default main;
+
+/** A clone's range option (POST /warm/<name>/clone {range}): true for the defaults, {par, readahead} to tune, else null. Chunks are always verified. */
+function rangeOpts(v: unknown): RangeOpts | null {
+	if (v === true) return RANGE_DEFAULTS;
+	if (typeof v !== "object" || v === null) return null;
+	const o = v as { par?: unknown; readahead?: unknown };
+	const n = (x: unknown, d: number, max: number) => (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= max ? x : d);
+	return { par: Math.max(1, n(o.par, RANGE_DEFAULTS.par, 64)), readahead: n(o.readahead, RANGE_DEFAULTS.readahead, 64), verify: true };
+}
+
+/** A hot list's chunks at chunk size `kib` (a list recorded at a larger size covers each of its sub-chunks). */
+function hotChunks(h: WarmHot, kib: number): number[] {
+	const from = h.kib ?? 1024;
+	if (from === kib) return h.chunks;
+	if (from < kib) return [...new Set(h.chunks.map((c) => Math.floor((c * from) / kib)))];
+	const k = from / kib;
+	return h.chunks.flatMap((c) => Array.from({ length: k }, (_, i) => c * k + i));
+}

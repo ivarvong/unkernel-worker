@@ -13,7 +13,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 KERNEL_REPO=${KERNEL_REPO:-ivarvong/unkernel}
 KERNEL_TAG=${KERNEL_TAG:-worker-kernel-0ae94b94}
-KERNEL_SHA=0ae94b94270eb9adf1481c8f773fee18053206ae67b24074864e6c2824df4bad
+# b20ac666: the kwnative kernel (unkernel a82fb08a2 "wasm: kwnative"); not a release asset yet, so a fresh clone copies it in.
+KERNEL_SHA=b20ac66639fb4dca6e256b7a844a45180189dfd64e3583cf186c70278c03a74a
 RELEASE_SHA=38baa567b6785619df5037fabe0c177223970afb12baf3ad52c74a4f45f21e40
 TAG=v0.3.0-261129-61519ce
 # src/warm.ts records the kernel's sha in every warm image and refuses an image of another: it must name this pin.

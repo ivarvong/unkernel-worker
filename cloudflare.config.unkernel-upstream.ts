@@ -16,7 +16,11 @@ export default {
 		limits: { cpuMs: 300000 },
 		exports: {
 			VM: exports.durableObject({ storage: "sqlite" }),
+			// Range images (src/range.ts): the only entrypoint with Workers Cache on; its fetch() responses are immutable blocks.
+			ImageRange: exports.worker({ cache: { enabled: true } }),
 		},
+		// Workers Cache off for every other entrypoint; entries survive deploys (the key is content-addressed).
+		cache: { enabled: false, crossVersionCache: true },
 		env: {
 			// CI golden disks (src/golden.ts), created with `cf r2 buckets create --name unkernel-golden`.
 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
