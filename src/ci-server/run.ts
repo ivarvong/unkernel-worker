@@ -16,6 +16,7 @@ import { CACHE_VERSION } from "./cache-version.ts";
 import { CODE_EXT, importGraph, type EdgeCache } from "./deps-graph.ts";
 import { TarWriter } from "./materialize.ts";
 import { PY_SPLIT } from "./py-split.ts";
+import { sparseCheckoutCmd } from "./sparse.ts";
 import { pyCacheKey, pyMaterialize } from "./py-materialize.ts";
 import { memoIndexPath, mergeMemoIndex, readMemoIndex, type IndexPut } from "./memo-index.ts";
 
@@ -611,8 +612,7 @@ export class CIRunBase extends DurableObject<Env> {
 		const sk = index.skel;
 		const sparse = cfg.sparseCheckout && sk !== null && !r.req.patch.some((pt) => sk.paths.includes(pt.path));
 		const fullCheckout = `rm -rf ${ROOT}; mkdir -p ${ROOT} && cd ${ROOT} && wget -qO- https://codeload.github.com/${r.req.owner}/${r.req.name}/tar.gz/${r.req.sha} | tar xz --strip-components=1 || { echo checkout-failed; exit 98; }`;
-		const up = ROOT.slice(0, ROOT.lastIndexOf("/"));
-		const checkoutCmd = !sparse ? fullCheckout : `rm -rf ${ROOT}; cd ${up} && wget -qO- http://192.0.2.80/ukdeps/${sk.key} | tar xf - && while IFS="$(printf '\\t')" read -r s p; do truncate -s "$s" "w/$p" || exit 1; done < .uksparse && cut -f2- .uksparse | sed 's#^#w/#' | tr '\\n' '\\0' | xargs -0 -r touch -c -r .ukref && cd ${ROOT} || { echo checkout-failed; exit 98; }`;
+		const checkoutCmd = !sparse ? fullCheckout : sparseCheckoutCmd(ROOT, sk.key);
 		const setup = [
 			`mkdir -p ~/.local/bin && cat > ~/.local/bin/knode.part && echo '${r.knodeSha256}  /home/user/.local/bin/knode.part' | sha256sum -c -s || { echo knode-sha-mismatch; exit 97; }`,
 			`chmod 755 ~/.local/bin/knode.part && mv ~/.local/bin/knode.part ~/.local/bin/knode && sudo cp ~/.local/bin/knode /usr/local/bin/knode || exit 97`,

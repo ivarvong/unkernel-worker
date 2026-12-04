@@ -197,7 +197,39 @@ static void request(char *in, uint32_t l) {
 	send_frame();
 }
 
+// knode --uk-sparse LIST PREFIX REF: no host session. Each LIST line "<size>\t<path>\n" becomes PREFIX<path>, sized to
+// <size> (a hole: ftruncate, no data written) with REF's atime and mtime. One process for the whole list (the CI
+// server's sparse checkout; a busybox `truncate` + `touch` per file cost ~1.8 ms of fork+exec each in the guest).
+// Fails closed: exit 1 on the first bad line (no tab, bad size, empty, absolute or `..` path) or failed call.
+static int uk_sparse(const char *list, const char *prefix, const char *ref) {
+	struct stat rs;
+	if (stat(ref, &rs)) { perror(ref); return 1; }
+	const struct timespec ts[2] = { rs.st_atim, rs.st_mtim };
+	FILE *f = fopen(list, "r");
+	if (!f) { perror(list); return 1; }
+	char line[PATH_MAX + 32], path[PATH_MAX];
+	long n = 0;
+	while (fgets(line, sizeof line, f)) {
+		char *tab = strchr(line, '\t'), *end = 0, *nl = strchr(line, '\n');
+		if (!tab || !nl || nl < tab) { fprintf(stderr, "uk-sparse: line %ld: no <size>\\t<path>\n", n + 1); fclose(f); return 1; }
+		*tab = 0; *nl = 0;
+		errno = 0; long long size = strtoll(line, &end, 10);
+		const char *p = tab + 1;
+		int dotdot = !strcmp(p, "..") || !strncmp(p, "../", 3) || strstr(p, "/../") || (strlen(p) >= 3 && !strcmp(p + strlen(p) - 3, "/.."));
+		if (errno || end == line || *end || size < 0 || !*p || *p == '/' || dotdot) { fprintf(stderr, "uk-sparse: line %ld: bad size or path\n", n + 1); fclose(f); return 1; }
+		if (snprintf(path, sizeof path, "%s%s", prefix, p) >= (int)sizeof path) { fprintf(stderr, "uk-sparse: line %ld: path too long\n", n + 1); fclose(f); return 1; }
+		int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+		if (fd < 0 || ftruncate(fd, size) || futimens(fd, ts)) { perror(path); if (fd >= 0) close(fd); fclose(f); return 1; }
+		close(fd); n++;
+	}
+	int bad = ferror(f); fclose(f);
+	if (bad) { fprintf(stderr, "uk-sparse: %s: read error\n", list); return 1; }
+	return 0;
+}
+
 int main(int argc, char **argv) {
+	if (argc == 5 && !strcmp(argv[1], "--uk-sparse")) return uk_sparse(argv[2], argv[3], argv[4]);
+	if (argc > 1 && !strcmp(argv[1], "--uk-sparse")) { fputs("usage: knode --uk-sparse LIST PREFIX REF\n", stderr); return 2; }
 	signal(SIGPIPE, SIG_IGN);
 	if (pipe2(sigpipe_, O_CLOEXEC | O_NONBLOCK)) return 70;
 	struct sigaction sa = { 0 }; sa.sa_handler = on_chld; sa.sa_flags = SA_RESTART | SA_NOCLDSTOP; sigaction(SIGCHLD, &sa, 0);
