@@ -85,6 +85,16 @@ COMP=0 ./mkbig.sh r10g 10300000000 2000 300 700  # 13.86 GB, 6 packs (~420 s)
 Run one step at a time, not in parallel. The repos in the table are bare clones from 2026-12-02; today's clones have more
 objects. `mkbig.sh` is deterministic (seed 42), but the pack layout can differ with the git version.
 
+### Parallel plan (`plan-scan` / `plan-merge`)
+
+`repack64 plan-scan <packdir> <work> <i> <K>` runs plan's pass 1 (headers, type resolution, tree names) for slice `i` of
+`K` (2 to 64): a contiguous range of the concatenated packs' offsets holding about N/K idx entries. All shards compute
+the same boundaries from a 4096-bin histogram, so each object falls in exactly one slice. `repack64 plan-merge
+<packdir> <work> <K>` then joins the K shards' runs. Its `b*.desc` files and stdout are byte-identical to `plan`
+(checked natively on neon and git/git, K=16, and in wasm on git/git, K=8). `--gc` is only supported by `plan`. The
+Worker runs each slice in its own Durable Object (`POST /r64/<job>/plan/scan/<i>/<K>`, then `/plan/merge/<K>`), and
+`drive.py` uses this when `PLANK=K`.
+
 ## Assumptions, scope and caveats
 
 - **Synthetic scale.** r10g has 227k objects at 13.86 GB, so most of its bytes are large binaries. A real monorepo of that

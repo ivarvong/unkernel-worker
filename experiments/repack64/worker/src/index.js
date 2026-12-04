@@ -7,6 +7,9 @@
 //   PUT  /r64/<job>/src/<file>           stream a source file into R2 (content-length required)
 //   PUT  /r64/<job>/src/refs.txt         ref tips for GC (40-hex oid per line, at most 8 MiB)
 //   POST /r64/<job>/plan[?gc=1]          repack64 plan /src /work [--gc /src/refs.txt]: gc=1 drops objects unreachable from refs.txt
+//   POST /r64/<job>/plan/scan/<i>/<K>    repack64 plan-scan /src /work i K (K 2..64): pass 1 of plan for slice i of K, run
+//                                        in Durable Object BucketShard "<job>-p<i>", so the K slices get separate isolates and block caches
+//   POST /r64/<job>/plan/merge/<K>       repack64 plan-merge /src /work K: pass 2 over the K slices' runs (same b*.desc as plan)
 //   POST /r64/<job>/bucket/<from>/<to>   repack64 bucket /work from to, run in Durable Object BucketShard
 //                                        "<job>-<from>" (?shard=<n> picks "<job>-s<n>") so parallel buckets get separate isolates
 //   POST /r64/<job>/assemble             repack64 assemble /work /out   (/out/tmp.pack via R2 multipart, /out/tmp.idx)
@@ -14,7 +17,8 @@
 // Bounds: block cache 36 MiB (LRU, 256 KiB blocks); a forward-sequential reader prefetches the next RA = 16 blocks
 // (4 MiB); /work files (always read front to back) prefetch on open, plus their next 8 numbered siblings; at most
 // PF_MAX = 24 prefetched blocks (6 MiB) in flight per isolate per class (source / work), so work-file streams cannot
-// starve the source scan; in plan runs, /work blocks behind a forward reader are dropped from the cache (read once); write buffers flush 8 MiB R2 multipart parts, at most
+// starve the source scan; assemble (reads /work once, front to back) gets 64 work blocks in flight, RA = 32 for /work and a
+// 24 MiB cache, so isolate memory stays about where it was (wasm 48 + cache 24 + in flight 16 + write parts 24 MiB); in plan and assemble runs, /work blocks behind a forward reader are dropped from the cache (read once); write buffers flush 8 MiB R2 multipart parts, at most
 // PARTS_INFLIGHT = 2 uploading per file; in-memory files
 // (idx, small text) 64 MiB total else EFBIG; stdout/stderr 64 KiB each (truncated).
 import { WorkerEntrypoint, DurableObject } from "cloudflare:workers";
@@ -26,9 +30,11 @@ const MAX_PAGES = 1024;
 let MUTEX = Promise.resolve();
 
 const BLK = 256 << 10, CACHE_BUDGET = 36 << 20, PART = 8 << 20, RA = 16, PARTS_INFLIGHT = 2, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
-const cache = new Map(); let cacheBytes = 0; const inflight = new Map();
+const cache = new Map(); let cacheBytes = 0;
+const inflight = new Map();
+let cacheBudget = CACHE_BUDGET, pfMaxWork = 24;   // set per run (runs are serialized per isolate by MUTEX); assemble changes both
 const BUNDLE_MAX = 32 << 20;   // plan's desc bundle held in JS until the run ends (neon: 8.7 MB)
-const PF_MAX = 24; const pfInflight = { src: 0, work: 0 };   // prefetched blocks in flight per class (6 MiB each); beyond it a prefetch is skipped
+const PF_MAX = 24, PF_MAX_ASM_WORK = 64, RA_ASM_WORK = 32, CACHE_BUDGET_ASM = 24 << 20; const pfInflight = { src: 0, work: 0 };   // prefetched blocks in flight per class (6 MiB each); beyond it a prefetch is skipped
 const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0, readAhead: 0, pfSkip: 0, evictBehind: 0,
 	// blocking block waits by class: cold = no fetch in flight, late = prefetch in flight but not yet arrived; [count, ms]
 	wSrcCold: [0, 0], wSrcLate: [0, 0], wWorkCold: [0, 0], wWorkLate: [0, 0] });
@@ -120,7 +126,7 @@ async function getBlock(env, ex, key, size, b, st, viaCache) {
 			}
 			st.blkMiss++; st.blkBytes += d.length;
 			cache.set(k, d); cacheBytes += d.length;
-			for (const [ok, ov] of cache) { if (cacheBytes <= CACHE_BUDGET) break; cache.delete(ok); cacheBytes -= ov.length; }
+			for (const [ok, ov] of cache) { if (cacheBytes <= cacheBudget) break; cache.delete(ok); cacheBytes -= ov.length; }
 			return d;
 		})().finally(() => inflight.delete(k));
 		inflight.set(k, p);
@@ -132,7 +138,7 @@ async function getBlock(env, ex, key, size, b, st, viaCache) {
 async function runWasm(env, ex, job, argv) {
 	if (!ISOLATE) { ISOLATE = crypto.randomUUID().slice(0, 8); BORN = Date.now(); }
 	const MEM = new WebAssembly.Memory({ initial: 723, maximum: MAX_PAGES });   // zeroed by construction
-	const prefix = `repack64/${job}`, st = stats(), dropBehind = argv[1] === "plan", out = { 1: [], 2: [] }, outN = { 1: 0, 2: 0 };
+	const prefix = `repack64/${job}`, st = stats(), planLike = argv[1].startsWith("plan"), asm = argv[1] === "assemble", dropBehind = planLike || asm, out = { 1: [], 2: [] }, outN = { 1: 0, 2: 0 };
 	const enc = new TextEncoder(), dec = new TextDecoder();
 	let memFileBytes = 0;
 	const u8 = () => new Uint8Array(MEM.buffer), dv = () => new DataView(MEM.buffer);
@@ -172,8 +178,9 @@ async function runWasm(env, ex, job, argv) {
 		let x; if (si >= 0) { x = sv.splice(si, 1)[0]; if (b1 > x.b) x.n += b1 - x.b; x.b = b1; } else { x = { b: b1, n: 0 }; if (sv.length >= 4) sv.shift(); }
 		sv.push(x);
 		const seq = x.n >= 2;
-		if (seq || !f.viaCache) for (let b = b1 + 1, nb = Math.ceil(f.size / BLK); b <= b1 + RA && b < nb; b++) pf(f.key, f.size, b, f.viaCache);
-		// plan's /work files (po/oi/nh runs) are read once front to back: keep one block behind the cursor, drop older ones
+		const ra = asm && !f.viaCache ? RA_ASM_WORK : RA;
+		if (seq || !f.viaCache) for (let b = b1 + 1, nb = Math.ceil(f.size / BLK); b <= b1 + ra && b < nb; b++) pf(f.key, f.size, b, f.viaCache);
+		// plan's /work files (po/oi/nh runs) and assemble's (parts, ents, runs) are read once front to back: keep one block behind the cursor, drop older ones
 		// so they do not push source blocks (delta-base back-jumps) out of the LRU. A later re-read just refetches from R2.
 		if (dropBehind && !f.viaCache && b0 - 1 > (f.ev ?? 0)) { for (let b = f.ev ?? 0; b < b0 - 1; b++) { const k = f.key + "#" + b, c = cache.get(k); if (c) { cache.delete(k); cacheBytes -= c.length; st.evictBehind++; } } f.ev = b0 - 1; }
 		let missing = false;
@@ -189,7 +196,7 @@ async function runWasm(env, ex, job, argv) {
 	// fire-and-forget block prefetch, bounded by PF_MAX blocks in flight across the isolate
 	function pf(key, size, b, viaCache) {
 		const k = key + "#" + b, cl = viaCache ? "src" : "work"; if (cache.has(k) || inflight.has(k)) return;
-		if (pfInflight[cl] >= PF_MAX) { st.pfSkip++; return; }
+		if (pfInflight[cl] >= (cl === "work" ? pfMaxWork : PF_MAX)) { st.pfSkip++; return; }
 		pfInflight[cl]++; st.readAhead++;
 		getBlock(env, ex, key, size, b, st, viaCache).catch((e) => { st.err = String(e); }).finally(() => { pfInflight[cl]--; });
 	}
@@ -214,7 +221,7 @@ async function runWasm(env, ex, job, argv) {
 	async function closeFile(f) {
 		if (f.kind === "w") {
 			if (f.mp) { await flushParts(f, true); await Promise.all(f.up); await f.mp.complete(f.parts); }
-			else if (argv[1] === "plan" && isDesc(f.key) && bundleBytes + f.bufLen <= BUNDLE_MAX) { bundle.push([f.key, f.buf, f.bufLen]); bundleBytes += f.bufLen; f.buf = []; }
+			else if (planLike && isDesc(f.key) && bundleBytes + f.bufLen <= BUNDLE_MAX) { bundle.push([f.key, f.buf, f.bufLen]); bundleBytes += f.bufLen; f.buf = []; }
 			else {   // single put, not awaited here: a later open of the same key awaits it (pending); the run end awaits all
 				const b = new Uint8Array(f.bufLen); let o = 0; for (const c of f.buf) { b.set(c, o); o += c.length; }
 				f.buf = []; pending.set(f.key, env.R.put(f.key, b).then(() => { pending.delete(f.key); })); st.r2Puts++;
@@ -336,6 +343,14 @@ async function runWasm(env, ex, job, argv) {
 	const t0 = Date.now();
 	if (argv[1] !== "plan") { await listSizes("/work"); listed = true; }   // one list instead of a head per bucket file
 	if (argv[1] !== "plan" && sizes.has(bundleIdxKey)) { const ix = await retry(async () => { const o = await env.R.get(bundleIdxKey); if (!o) throw new Error("desc.index.json missing"); return o.json(); }); bidx = {}; for (const [k, off, n] of ix) bidx[k] = [off, n]; }
+	cacheBudget = asm ? CACHE_BUDGET_ASM : CACHE_BUDGET; pfMaxWork = asm ? PF_MAX_ASM_WORK : PF_MAX;
+	for (const [ok, ov] of cache) { if (cacheBytes <= cacheBudget) break; cache.delete(ok); cacheBytes -= ov.length; }
+	// a reused job name would leave stale shard runs or b*.desc that a merge or bucket could pick up: fail closed
+	if (argv[1] === "plan-scan" || argv[1] === "plan-merge") {
+		const own = argv[1] === "plan-scan" ? keyOf(`/work/s${argv[4].padStart(2, "0")}.`) : null;
+		const stale = own ? (await env.R.list({ prefix: own, limit: 1 })).objects.length > 0 || sizes.has(bundleIdxKey) : sizes.has(bundleIdxKey) || sizes.has(keyOf("/work/packs.txt"));
+		if (stale) return { code: 73, trap: null, ms: 0, stdout: "", stderr: `${argv[1]}: ${keyOf("/work")}/ already has this step's output (job name reused)\n`, renames: [], peakPages: 0, maxPages: MAX_PAGES, io: st, isolate: ISOLATE };
+	}
 	if (argv[1] === "plan") {   // a reused job name would leave stale b*.part/.ent that assemble could pick up: fail closed
 		const l = await env.R.list({ prefix: keyOf("/work") + "/", limit: 1 });
 		if (l.objects.length) return { code: 73, trap: null, ms: 0, stdout: "", stderr: `plan: ${keyOf("/work")}/ is not empty (job name reused)\n`, renames: [], peakPages: 0, maxPages: MAX_PAGES, io: st, isolate: ISOLATE };
@@ -389,12 +404,14 @@ export default {
 		if (req.method !== "POST") return json({ error: "not found" }, 404);
 		let argv;
 		if (rest === "plan") argv = u.searchParams.get("gc") === "1" ? ["repack64", "plan", "/src", "/work", "--gc", "/src/refs.txt"] : ["repack64", "plan", "/src", "/work"];
+		else if ((r = /^plan\/scan\/(\d{1,2})\/(\d{1,2})$/.exec(rest)) && +r[2] >= 2 && +r[2] <= 64 && +r[1] < +r[2]) argv = ["repack64", "plan-scan", "/src", "/work", String(+r[1]), String(+r[2])];
+		else if ((r = /^plan\/merge\/(\d{1,2})$/.exec(rest)) && +r[1] >= 2 && +r[1] <= 64) argv = ["repack64", "plan-merge", "/src", "/work", String(+r[1])];
 		else if (rest === "assemble") argv = ["repack64", "assemble", "/work", "/out"];
 		else if ((r = /^bucket\/(\d{1,3})\/(\d{1,3})$/.exec(rest)) && +r[1] < +r[2] && +r[2] <= 256) argv = ["repack64", "bucket", "/work", r[1], r[2]];
 		else if ((r = /^bucket\/(\d{1,3})\/sub\/(\d{1,2})\/(\d{1,2})$/.exec(rest)) && +r[1] < 256 && +r[3] >= 2 && +r[3] <= 64 && +r[2] < +r[3]) argv = ["repack64", "bucket", "/work", r[1], String(+r[1] + 1), r[2], r[3]];
 		else return json({ error: "not found" }, 404);
-		if (argv[1] === "bucket") {
-			const sh = u.searchParams.get("shard"), name = sh && /^\d{1,3}$/.test(sh) ? `${job}-s${sh}` : argv.length > 5 ? `${job}-${argv[3]}-k${argv[5]}` : `${job}-${argv[3]}`;
+		if (argv[1] === "bucket" || argv[1] === "plan-scan") {
+			const sh = u.searchParams.get("shard"), name = argv[1] === "plan-scan" ? `${job}-p${argv[4]}` : sh && /^\d{1,3}$/.test(sh) ? `${job}-s${sh}` : argv.length > 5 ? `${job}-${argv[3]}-k${argv[5]}` : `${job}-${argv[3]}`;
 			const stub = ctx.exports.BucketShard.get(ctx.exports.BucketShard.idFromName(name));
 			const r = await stub.fetch(new Request("https://shard.internal/run", { method: "POST", body: JSON.stringify({ job, argv }), headers: { "x-shard": name } }));
 			return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });

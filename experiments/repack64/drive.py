@@ -4,7 +4,7 @@
 #   upload src pack/idx (multipart over 90 MiB) [+ refs.txt], plan, fan out bucket requests (worker/sched.py), assemble,
 #   download, git verify-pack -v, git fsck --full. Writes <R64_OUT>/raw/<job>/ (replies, drive.log, summary.json) and
 #   <R64_OUT>/prod/<job>/ (the pack). Exit 0 only if every step passed.
-# Env: R64_URL (worker origin, required), R64_TOKEN_FILE (file holding RUN_TOKEN, required), R64_HEADERS (optional file of
+# Env: PLANK (default 1: one plan request; 2..64: K parallel plan/scan requests + plan/merge), R64_URL (worker origin, required), R64_TOKEN_FILE (file holding RUN_TOKEN, required), R64_HEADERS (optional file of
 #   extra "name: value" request header lines), R64_OUT (default ./r64-out), REFS (refs.txt for plan?gc=1), NOFSCK=1.
 # Retries (bucket, assemble, download): at most RETRIES = 3 attempts per request, backoff 5 s / 15 s x jitter [0.5, 1.5),
 # and only for a transient failure: curl error / timeout (HTTP 000), a 5xx without a JSON run reply, or a run whose
@@ -73,8 +73,23 @@ if "noupload" not in sys.argv:
         code, s, e = curl("PUT", f"/r64/{job}/src/refs.txt", R + "/put.json", os.environ["REFS"]); P("put refs.txt", os.path.getsize(os.environ["REFS"]), code, open(R + "/put.json").read().strip()); assert code == "200"
     P(f"upload_s {time.time()-t:.1f}")
 T0 = time.time(); retried = 0
-code, s, e = curl("POST", f"/r64/{job}/plan" + ("?gc=1" if os.environ.get("REFS") else ""), R + "/plan.json"); d = reply(R + "/plan.json"); plan_s = s; plan_io = d.get("io"); peaks = [d.get("peakPages") or 0]
-P("plan", code, f"{s:.1f}s", "rc", d.get("code"), "peak", d.get("peakPages"), "isolate", d.get("isolate"), (d.get("stderr") or "")[-700:], d.get("trap") or "", d.get("raw", ""), d.get("io"))
+K = int(os.environ.get("PLANK", "1")); assert K == 1 or (2 <= K <= 64 and not os.environ.get("REFS")), "PLANK is 1 or 2..64, and not with REFS"
+peaks = []
+if K > 1:   # plan as K parallel slice scans (each in its own BucketShard isolate) + one merge; scans are not retried either
+    def scan(i):
+        fn = R + f"/plan_scan_{i}.json"; code, s, e = curl("POST", f"/r64/{job}/plan/scan/{i}/{K}", fn); return i, code, s, reply(fn), e
+    with cf.ThreadPoolExecutor(max_workers=K) as ex: sres = list(ex.map(scan, range(K)))
+    for i, code, s, d, e in sres:
+        peaks.append(d.get("peakPages") or 0)
+        P("plan-scan", i, code, f"{s:.1f}s", "rc", d.get("code"), "peak", d.get("peakPages"), "iso", d.get("isolate"), "q", d.get("queuedMs"), (d.get("stderr") or "").strip()[-300:], d.get("trap") or "", d.get("raw", ""), json.dumps(d.get("io")))
+    scan_s = time.time() - T0; isos = len(set(x[3].get("isolate") for x in sres if x[3].get("isolate")))
+    P(f"plan_scan_wall_s {scan_s:.1f} isolates {isos} max_scan_s {max(x[2] for x in sres):.1f}")
+    if any(x[1] != "200" or x[3].get("code") != 0 for x in sres): P("FAIL plan-scan (not retried; rerun with a new job name)"); sys.exit(1)
+    code, s, e = curl("POST", f"/r64/{job}/plan/merge/{K}", R + "/plan.json")
+else:
+    code, s, e = curl("POST", f"/r64/{job}/plan" + ("?gc=1" if os.environ.get("REFS") else ""), R + "/plan.json")
+d = reply(R + "/plan.json"); plan_s = time.time() - T0; plan_io = d.get("io"); peaks.append(d.get("peakPages") or 0)
+P("plan", code, f"{s:.1f}s", f"plan_total_s {plan_s:.1f}", "rc", d.get("code"), "peak", d.get("peakPages"), "isolate", d.get("isolate"), (d.get("stderr") or "")[-700:], d.get("trap") or "", d.get("raw", ""), d.get("io"))
 if code != "200": P("FAIL plan (not retried: plan refuses a non-empty /work; rerun with a new job name)", e); sys.exit(1)
 if "planonly" in sys.argv: sys.exit(0)
 ranges = [p for p, w in schedule(d["stdout"], fan)]; P("schedule", len(ranges), "requests", sum("/sub/" in p for p in ranges), "subs", ranges[:3])
@@ -114,5 +129,5 @@ open(R + "/fsck.txt", "w").write(fs.stdout + fs.stderr)
 cnt = subprocess.run(["git", "--git-dir=" + f, "count-objects", "-v"], capture_output=True, text=True).stdout
 P("fsck rc", fs.returncode, "lines", len((fs.stdout + fs.stderr).splitlines()), cnt.replace("\n", " "))
 subprocess.run(["rm", "-rf", f])
-json.dump({"job": job, "fan": fan, "prod_total_s": total, "plan_s": plan_s, "buckets_wall_s": bwall, "assemble_s": asm_s, "plan_io": plan_io, "max_peak_pages": max(peaks), "rc_nonzero": sum(1 for x in res if x[4].get("code") != 0), "retried_requests": retried, "isolates": len(isos), "pack": pk, "pack_bytes": os.path.getsize(O + f"/{pk}.pack"), "vp_rc": vp.returncode, "fsck_rc": fs.returncode}, open(R + "/summary.json", "w"))
+json.dump({"job": job, "fan": fan, "plank": K, "prod_total_s": total, "plan_s": plan_s, "buckets_wall_s": bwall, "assemble_s": asm_s, "plan_io": plan_io, "max_peak_pages": max(peaks), "rc_nonzero": sum(1 for x in res if x[4].get("code") != 0), "retried_requests": retried, "isolates": len(isos), "pack": pk, "pack_bytes": os.path.getsize(O + f"/{pk}.pack"), "vp_rc": vp.returncode, "fsck_rc": fs.returncode}, open(R + "/summary.json", "w"))
 sys.exit(0 if vp.returncode == 0 and fs.returncode == 0 else 1)
