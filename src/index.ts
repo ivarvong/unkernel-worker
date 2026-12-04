@@ -2871,6 +2871,9 @@ function runInput(b64: unknown): Uint8Array | null | "bad" {
 	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
 	return out;
 }
+/** The CI server's routes (main fetch): /ci/runs, /ci/runs/<id>, /ci/runs/<id>/events, /ci/runs/<id>/jobs/<job>/log.
+ * Its run ids end in 8 hex digits; the CI platform's (ci.ts) end in 4 base-36 characters, so the two never collide. */
+export const CI_SERVER_PATH = /^\/ci\/runs(?:\/(r-[a-z0-9]{6,20}-[0-9a-f]{8})(?:\/(events|jobs\/([^/]{1,200})\/log))?)?$/;
 /** Largest memoised job result (base64 in x-memo-put): 16 KiB. */
 const MEMO_MAX = 16 << 10;
 /** The CI server's run coordinator (src/ci-server/run.ts) with this Worker's VM driver. */
@@ -3333,7 +3336,7 @@ const main = {
 		}
 		// CI server (src/ci-server/run.ts): POST /ci/runs {repo, sha, workflow?, jobs?, salt?, config?, maxVMs?} -> {runId};
 		// GET /ci/runs/<id> (status), /ci/runs/<id>/events (SSE), /ci/runs/<id>/jobs/<job or task>/log. Behind RUN_TOKEN.
-		const cr = /^\/ci\/runs(?:\/(r-[a-z0-9]{6,20}-[0-9a-f]{8})(?:\/(events|jobs\/([^/]{1,200})\/log))?)?$/.exec(url.pathname);
+		const cr = CI_SERVER_PATH.exec(url.pathname);
 		if (cr) {
 			if (!env.RUN_TOKEN) return new Response("not found\n", { status: 404 });
 			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
