@@ -1,0 +1,33 @@
+plan: packs=1 in_entries=155412 unique=155412 dups=0 commits=18946 trees=82562 blobs=53904 tags=0 max_bucket=33794 3.45s
+names: trees_walked=82562 trees_too_big=0 entries=1799643 runs=14 named=118693 unnamed=36719 join_s=0.33
+buckets[0,256): whole=41379 delta=114032 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=2302214381 out=59908722 max_bucket_s=44.96 (b165) 73.24s
+assemble: objects=155412 pack_bytes=59908754 large_offsets=0 runs=2 pack=pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c 0.31s
+arena: peak 19.98 MiB of 44 MiB
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 77.00s
+       77.04 real        73.73 user         3.02 sys
+           103612416  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                6520  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 213  voluntary context switches
+               17193  involuntary context switches
+       1010058853543  instructions retired
+        220864670341  cycles elapsed
+            63293456  peak memory footprint
+rc=0
+total 125520
+-rw-r--r--@ 1 ivar  staff   4352608 Dec  3 22:46 pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c.idx
+-rw-r--r--@ 1 ivar  staff  59908754 Dec  3 22:46 pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c.pack
+verify-pack rc=0
+chain length = 49: 737 objects
+chain length = 50: 2039 objects
+$WORK/local/out.neondatabase_neon.wasm/pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c.pack: ok
+fsck rc=0 lines=       0

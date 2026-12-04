@@ -1,0 +1,32 @@
+plan: packs=1 in_entries=7874 unique=7874 dups=0 commits=1609 trees=2510 blobs=3700 tags=55 max_bucket=2619 0.09s
+names: trees_walked=2510 trees_too_big=0 entries=50511 runs=1 named=4763 unnamed=3111 join_s=0.02
+buckets[0,256): whole=2485 delta=5389 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=109948395 out=3013229 max_bucket_s=1.58 (b164) 2.00s
+assemble: objects=7874 pack_bytes=3013261 large_offsets=0 runs=1 pack=pack-d34d4adf657b9fdf7618d76543ecf041a3053bc8 0.06s
+arena: peak 19.23 MiB of 44 MiB
+        2.34 real         1.92 user         0.16 sys
+            29622272  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2090  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 201  voluntary context switches
+                1966  involuntary context switches
+         18925121665  instructions retired
+          6084407123  cycles elapsed
+            29180264  peak memory footprint
+rc=0
+total 6328
+-rw-r--r--@ 1 ivar  staff   221544 Dec  3 22:42 pack-d34d4adf657b9fdf7618d76543ecf041a3053bc8.idx
+-rw-r--r--@ 1 ivar  staff  3013261 Dec  3 22:42 pack-d34d4adf657b9fdf7618d76543ecf041a3053bc8.pack
+verify-pack rc=0
+chain length = 49: 21 objects
+chain length = 50: 97 objects
+$WORK/local/out.tj_commander.js.native/pack-d34d4adf657b9fdf7618d76543ecf041a3053bc8.pack: ok
+fsck rc=0 lines=       0

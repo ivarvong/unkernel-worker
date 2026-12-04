@@ -1,0 +1,7 @@
+git version 2.54.1
+aarch64
+8
+tj_commander.js 	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01.90 	Maximum resident set size (kbytes): 74968  2870277
+nodejs_undici 	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:04.69 	Maximum resident set size (kbytes): 162608  13665738
+facebook_zstd 	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:13.70 	Maximum resident set size (kbytes): 216048  26904058
+neondatabase_neon 	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:30.43 	Maximum resident set size (kbytes): 304844  51950004

@@ -1,0 +1,32 @@
+plan: packs=1 in_entries=67341 unique=67341 dups=0 commits=12286 trees=32377 blobs=22666 tags=12 max_bucket=6789 1.03s
+names: trees_walked=32377 trees_too_big=0 entries=567901 runs=5 named=43857 unnamed=23484 join_s=0.04
+buckets[0,256): whole=18431 delta=48909 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=1129409486 out=29947536 max_bucket_s=5.44 (b158) 13.60s
+assemble: objects=67341 pack_bytes=29947568 large_offsets=0 runs=1 pack=pack-f7acdce6d3e2e97e44a770faf232768c401eb944 0.17s
+arena: peak 18.55 MiB of 44 MiB
+       14.81 real        13.49 user         1.09 sys
+            34439168  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2282  page reclaims
+                   3  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                1368  voluntary context switches
+                6229  involuntary context switches
+        132399903759  instructions retired
+         42101877877  cycles elapsed
+            33997160  peak memory footprint
+rc=0
+total 62184
+-rw-r--r--@ 1 ivar  staff   1886620 Dec  3 22:43 pack-f7acdce6d3e2e97e44a770faf232768c401eb944.idx
+-rw-r--r--@ 1 ivar  staff  29947568 Dec  3 22:43 pack-f7acdce6d3e2e97e44a770faf232768c401eb944.pack
+verify-pack rc=0
+chain length = 49: 297 objects
+chain length = 50: 979 objects
+$WORK/local/out.facebook_zstd.native/pack-f7acdce6d3e2e97e44a770faf232768c401eb944.pack: ok
+fsck rc=0 lines=      29
