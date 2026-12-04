@@ -1,0 +1,51 @@
+aarch64
+4d593ca466d759d899c0dce99c48a588dae71c04c46cbb368d94cfa1746c0789  /data/t/tree.tar
+5652467207f8ed3864f7a7c1028f254b39ff72e7187321b7e2cb087406b2344d  /data/t/gftest.sh
+d6c80abb449a8d475bc46e53834cb460cfd1c0c5d9105bd599620e7131df354b  /data/wasm/bin/grep
+e59d448967951f9de4abb792718a68cb358216047c26ecf548c7b76436204808  /data/wasm/bin/find
+grep (GNU grep) 3.11
+find (GNU findutils) 4.10.0
+g_rn           rc=0 B=2625 sha=97a9494365e79ec9 raw=bdfb37424fafc7da lines=39
+g_rnE          rc=0 B=3780 sha=264ac114aa527da7 raw=2323457f98ab3c83 lines=44
+g_rnF          rc=0 B=139 sha=42489614043ba0e9 raw=42489614043ba0e9 lines=2
+g_rnF2         rc=0 B=125973 sha=5fd3e84a03692062 raw=1657db936d377de2 lines=1417
+g_rl           rc=0 B=267 sha=15e0130e12547b6d raw=dd803c4696ee9a23 lines=18
+g_rL           rc=0 B=827 sha=a67d1c966c06f893 raw=850612e3113c6290 lines=42
+g_rc           rc=0 B=6736 sha=f8764f31cb094049 raw=661220577073259a lines=360
+g_rin_inc      rc=0 B=852 sha=e52b700738ec8d34 raw=748b613f35e36137 lines=15
+g_rw_excl      rc=0 B=31530 sha=57b45ce34d9451c7 raw=14b5753f8e8c5018 lines=432
+g_rv_c         rc=0 B=241 sha=2304aefafdf0951a raw=2a6b0e27cfddd7a4 lines=14
+g_v            rc=0 B=93190 sha=db2c071480ed35c6
+g_n_ctx        rc=0 B=364 sha=4493a80b8eb4de3a
+g_o_i          rc=0 B=994 sha=a2fbf8bde2889d2d
+g_c            rc=0 B=3 sha=f1769867b0abc706
+g_x            rc=0 B=4 sha=285577568ac35d60
+g_bre          rc=0 B=75 sha=4f1ab94b19ac8563
+g_backref      rc=0 B=4289 sha=6d8e90d139cb4418
+g_m_b          rc=0 B=74 sha=af7f1b7d79c58f0f
+g_bin          rc=0 B=35 sha=044a99591a00c3eb
+g_bin_a        rc=0 B=16 sha=3ca311d0dce31ac1
+g_match        rc=0 B=0 sha=e3b0c44298fc1c14
+g_nomatch      rc=1 B=0 sha=e3b0c44298fc1c14
+g_nomatch_r    rc=1 B=0 sha=e3b0c44298fc1c14
+g_nofile       rc=2 B=46 sha=a3080358e3b7cb2b
+g_badre        rc=2 B=24 sha=7e0342684c6f997b
+g_stdin        rc=0 B=4 sha=8b0cbb7822a9d0b6
+f_name_c       rc=0 B=10846 sha=777d2828bbc45515 raw=17f18b560f1c10eb lines=429
+f_size10k      rc=0 B=4090 sha=81abb241b5bbbc5c raw=cccee667db5e3835 lines=239
+f_maxd2        rc=0 B=27322 sha=b3384f3e4a7169cb raw=b68eb73a1214d7d4 lines=1272
+f_nothidden    rc=0 B=28036 sha=f9772392956ccd78 raw=6b12243ebfba9b76 lines=1293
+f_type_d       rc=0 B=241 sha=8bbae7c289a571a3 raw=70a014077b005ca5 lines=20
+f_empty        rc=0 B=23 sha=fe6b92830b01bff6 raw=0a43d73c0c652d32 lines=2
+f_printf       rc=0 B=19898 sha=fb96b2a3961c7923 raw=eafeba932559487e lines=643
+f_iname_or     rc=0 B=4372 sha=1cc74d7e2dbf0190 raw=cb9f330388d6af95 lines=254
+f_prune        rc=0 B=2478 sha=0616bd54abeaf932 raw=5299a245b8244a9a lines=75
+f_mind_newer   rc=0 B=4448 sha=cd5c322dd9feec8a raw=98b320f00e294343 lines=258
+f_exec_grep    rc=0 B=61 sha=736b9bee73f803ff raw=79a2b72c40d54248 lines=4
+f_exec_semi    rc=0 B=7 sha=f75119dc3297b641 raw=64d91d461ed488bb lines=2
+f_execdir      rc=0 B=10 sha=4a2d047b5f1faddd raw=4a2d047b5f1faddd lines=1
+f_exec_miss    rc=0 B=50 sha=c6931e9a029cdeab
+f_exec_plusrc  rc=1 B=0 sha=e3b0c44298fc1c14
+f_nopath       rc=1 B=48 sha=834c86cd10cd4892
+rc=0
+#wasmExec {'conns': 49, 'frames': 0, 'bytesIn': 0, 'bytesOut': 0, 'loads': 0, 'uploads': 0, 'uploadBytes': 0, 'refusals': 0, 'frameBufMax': 0} runsListed 20 allNative True recycles 0 saveErrors 0
