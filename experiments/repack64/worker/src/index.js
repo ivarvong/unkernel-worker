@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: MIT
+// repack64 on Workers + R2. One repack64.wasm run per request, at most one per isolate at a time (MUTEX), in one
+// fresh WebAssembly.Memory({ maximum: 1024 }) = 64 MiB hard cap. Not reused: wasi-libc sbrk grows from the current
+// memory end, so a reused memory climbs by the heap size every run (measured: 767 -> 1024 pages, then rc 70).
+// The guest sees a virtual tree: /src (source .pack/.idx, read through the cached PackBlocks entrypoint), /work and
+// /out (R2 objects under repack64/<job>/). Routes (Bearer RUN_TOKEN, fail closed):
+//   PUT  /r64/<job>/src/<file>           stream a source file into R2 (content-length required)
+//   POST /r64/<job>/plan                 repack64 plan /src /work
+//   POST /r64/<job>/bucket/<from>/<to>   repack64 bucket /work from to
+//   POST /r64/<job>/assemble             repack64 assemble /work /out   (/out/tmp.pack via R2 multipart, /out/tmp.idx)
+//   GET  /r64/<job>/out/<file>           stream an output object
+// Bounds: block cache 24 MiB (LRU, 512 KiB blocks); write buffers flush 8 MiB R2 multipart parts; in-memory files
+// (idx, small text) 64 MiB total else EFBIG; stdout/stderr 64 KiB each (truncated).
+import { WorkerEntrypoint, DurableObject } from "cloudflare:workers";
+import wasmModule from "./repack64.wasm";
+
+let ISOLATE = ""; let BORN = 0;   // set on the first request (no random values in global scope)
+let RUNS = 0;
+const MAX_PAGES = 1024;
+let MUTEX = Promise.resolve();
+
+const BLK = 512 << 10, CACHE_BUDGET = 24 << 20, PART = 8 << 20, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
+const cache = new Map(); let cacheBytes = 0; const inflight = new Map();
+const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0 });
+
+class Exit { constructor(c) { this.code = c; } }
+const E = { BADF: 8, NOENT: 44, IO: 29, INVAL: 28, FBIG: 22, ISDIR: 31 };
+
+function auth(req, env) {
+	const t = env.RUN_TOKEN;
+	return typeof t === "string" && t.length >= 16 && req.headers.get("authorization") === `Bearer ${t}`;
+}
+const json = (o, s = 200) => new Response(JSON.stringify(o) + "\n", { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
+/** Workers Caching sits in front of this entrypoint (cloudflare.config.ts); source blocks are immutable per job. */
+export class PackBlocks extends WorkerEntrypoint {
+	async fetch(req) {
+		const u = new URL(req.url), key = decodeURIComponent(u.pathname.slice(1)), b = Number(u.searchParams.get("b"));
+		if (!key.startsWith("repack64/") || !key.includes("/src/") || !Number.isInteger(b) || b < 0) return new Response("bad\n", { status: 400, headers: { "cache-control": "no-store" } });
+		const o = await this.env.R.get(key, { range: { offset: b * BLK, length: BLK } });
+		if (!o) return new Response("missing\n", { status: 404, headers: { "cache-control": "no-store" } });
+		return new Response(o.body, { headers: { "cache-control": "public, max-age=86400, immutable", "content-type": "application/octet-stream" } });
+	}
+}
+export class VM extends DurableObject { async fetch() { return new Response("unkernel VM is not served by this version (repack64)\n", { status: 410 }); } }
+
+async function getBlock(env, ctx, key, size, b, st, viaCache) {
+	const k = key + "#" + b, hit = cache.get(k);
+	if (hit) { cache.delete(k); cache.set(k, hit); st.blkHit++; return hit; }
+	let p = inflight.get(k);
+	if (!p) {
+		p = (async () => {
+			let d;
+			if (viaCache) {
+				st.cachedFetch++;
+				const r = await ctx.exports.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}`));
+				if (!r.ok) throw new Error(`PackBlocks ${r.status} ${key}#${b}`);
+				if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.cfHit++;
+				d = new Uint8Array(await r.arrayBuffer());
+			} else {
+				st.r2Gets++;
+				const o = await env.R.get(key, { range: { offset: b * BLK, length: Math.min(BLK, size - b * BLK) } });
+				if (!o) throw new Error(`R2 missing ${key}`);
+				d = new Uint8Array(await o.arrayBuffer());
+			}
+			st.blkMiss++; st.blkBytes += d.length;
+			cache.set(k, d); cacheBytes += d.length;
+			for (const [ok, ov] of cache) { if (cacheBytes <= CACHE_BUDGET) break; cache.delete(ok); cacheBytes -= ov.length; }
+			return d;
+		})().finally(() => inflight.delete(k));
+		inflight.set(k, p);
+	}
+	return p;
+}
+
+/** Run repack64.wasm with argv under the 64 MiB memory; virtual FS over R2 for job `job`. */
+async function runWasm(env, ctx, job, argv) {
+	if (!ISOLATE) { ISOLATE = crypto.randomUUID().slice(0, 8); BORN = Date.now(); }
+	const MEM = new WebAssembly.Memory({ initial: 723, maximum: MAX_PAGES });   // zeroed by construction
+	const prefix = `repack64/${job}`, st = stats(), out = { 1: [], 2: [] }, outN = { 1: 0, 2: 0 };
+	const enc = new TextEncoder(), dec = new TextDecoder();
+	let memFileBytes = 0;
+	const u8 = () => new Uint8Array(MEM.buffer), dv = () => new DataView(MEM.buffer);
+	const fds = new Map(); let nextFd = 4; const renames = [];
+	const keyOf = (p) => prefix + (p.startsWith("/") ? p : "/" + p);
+	const isMem = (p) => /\.idx$/.test(p) && p.startsWith("/out/") || /\/(packs|packdir)\.txt$/.test(p);
+	const sizes = new Map(); // key -> size of objects written in this run
+	const pending = new Map(); // key -> in-flight put of a closed file (bounded by the files the run writes)
+	async function headSize(key) { if (pending.has(key)) await pending.get(key); if (sizes.has(key)) return sizes.get(key); const h = await env.R.head(key); return h ? h.size : -1; }
+	async function listSizes(dir) { let cur; do { const l = await env.R.list({ prefix: keyOf(dir) + "/", cursor: cur }); for (const o of l.objects) sizes.set(o.key, o.size); cur = l.truncated ? l.cursor : undefined; } while (cur); }
+	const str = (p, n) => dec.decode(u8().subarray(p, p + n));
+	const iovs = (ip, n) => { const d = dv(), a = []; for (let i = 0; i < n; i++) a.push([d.getUint32(ip + 8 * i, true), d.getUint32(ip + 8 * i + 4, true)]); return a; };
+	function gather(ip, n) { const v = iovs(ip, n); let t = 0; for (const [, l] of v) t += l; const b = new Uint8Array(t); let o = 0; const m = u8(); for (const [p, l] of v) { b.set(m.subarray(p, p + l), o); o += l; } return b; }
+	function scatter(ip, n, data) { const v = iovs(ip, n), m = u8(); let o = 0; for (const [p, l] of v) { const k = Math.min(l, data.length - o); if (k <= 0) break; m.set(data.subarray(o, o + k), p); o += k; } return o; }
+	const want = (ip, n) => iovs(ip, n).reduce((a, [, l]) => a + l, 0);
+
+	// read `len` bytes at `off` of read-file f; sync when all blocks cached, else a Promise
+	function readAt(f, off, len) {
+		len = Math.max(0, Math.min(len, f.size - off)); if (!len) return new Uint8Array(0);
+		const b0 = Math.floor(off / BLK), b1 = Math.floor((off + len - 1) / BLK), parts = [];
+		let missing = false;
+		for (let b = b0; b <= b1; b++) { const c = cache.get(f.key + "#" + b); if (!c) { missing = true; break; } parts.push(c); }
+		const assemble = (ps) => { if (ps.length === 1) { const s = off - b0 * BLK; return ps[0].subarray(s, s + len); } const r = new Uint8Array(len); let o = 0; for (let i = 0; i < ps.length; i++) { const s = i === 0 ? off - b0 * BLK : 0, e = Math.min(ps[i].length, s + len - o); r.set(ps[i].subarray(s, e), o); o += e - s; } return r; };
+		if (!missing) { st.blkHit += parts.length; return assemble(parts); }
+		return (async () => { const ps = []; for (let b = b0; b <= b1; b++) ps.push(await getBlock(env, ctx, f.key, f.size, b, st, f.viaCache)); return assemble(ps); })();
+	}
+	async function flushParts(f, final) {
+		while (f.bufLen >= PART || (final && f.bufLen > 0 && f.mp)) {
+			const n = final && f.bufLen < PART ? f.bufLen : PART, chunk = new Uint8Array(n); let o = 0;
+			while (o < n) { const c = f.buf[0], k = Math.min(c.length, n - o); chunk.set(c.subarray(0, k), o); o += k; if (k === c.length) f.buf.shift(); else f.buf[0] = c.subarray(k); }
+			f.bufLen -= n;
+			if (!f.mp) f.mp = await env.R.createMultipartUpload(f.key);
+			f.parts.push(await f.mp.uploadPart(f.parts.length + 1, chunk)); st.r2Parts++;
+		}
+	}
+	async function closeFile(f) {
+		if (f.kind === "w") {
+			if (f.mp) { await flushParts(f, true); await f.mp.complete(f.parts); }
+			else {   // single put, not awaited here: a later open of the same key awaits it (pending); the run end awaits all
+				const b = new Uint8Array(f.bufLen); let o = 0; for (const c of f.buf) { b.set(c, o); o += c.length; }
+				f.buf = []; pending.set(f.key, env.R.put(f.key, b).then(() => { pending.delete(f.key); })); st.r2Puts++;
+			}
+			sizes.set(f.key, f.pos);
+		} else if (f.kind === "m" && f.dirty) { await env.R.put(f.key, f.data.subarray(0, f.size)); st.r2Puts++; sizes.set(f.key, f.size); memFileBytes -= f.data.length; }
+		else if (f.kind === "m") memFileBytes -= f.data.length;
+	}
+	const S = (fn) => new WebAssembly.Suspending(fn);
+	const wrapErr = (fn) => (...a) => { try { const r = fn(...a); return r instanceof Promise ? r.catch((e) => { st.err = String(e && e.stack || e); return E.IO; }) : r; } catch (e) { if (e instanceof Exit) throw e; st.err = String(e && e.stack || e); return E.IO; } };
+
+	const wasi = {
+		args_sizes_get(c, s) { const d = dv(); d.setUint32(c, argv.length, true); d.setUint32(s, argv.reduce((a, x) => a + enc.encode(x).length + 1, 0), true); return 0; },
+		args_get(pv, pb) { const d = dv(), m = u8(); for (const a of argv) { d.setUint32(pv, pb, true); pv += 4; const e = enc.encode(a); m.set(e, pb); m[pb + e.length] = 0; pb += e.length + 1; } return 0; },
+		environ_sizes_get(c, s) { const d = dv(); d.setUint32(c, 0, true); d.setUint32(s, 0, true); return 0; },
+		environ_get() { return 0; },
+		clock_time_get(id, prec, p) { dv().setBigUint64(p, BigInt(Math.round((id === 0 ? Date.now() : performance.now()) * 1e6)), true); return 0; },
+		proc_exit(c) { throw new Exit(c); },
+		fd_prestat_get(fd, p) { if (fd !== 3) return E.BADF; const d = dv(); d.setUint32(p, 0, true); d.setUint32(p + 4, 1, true); return 0; },
+		fd_prestat_dir_name(fd, p) { if (fd !== 3) return E.BADF; u8()[p] = 47; return 0; },
+		fd_fdstat_get(fd, p) {
+			const f = fds.get(fd), d = dv(); const t = fd === 3 || (f && f.kind === "dir") ? 3 : fd <= 2 ? 2 : f ? 4 : -1;
+			if (t < 0) return E.BADF;
+			d.setUint8(p, t); d.setUint16(p + 2, 0, true); d.setBigUint64(p + 8, 0xffffffffffffffffn, true); d.setBigUint64(p + 16, 0xffffffffffffffffn, true); return 0;
+		},
+		fd_fdstat_set_flags() { return 0; },
+		path_filestat_get: S(wrapErr((dirfd, lk, pp, pl, p) => {
+			const path = "/" + str(pp, pl).replace(/^\/+/, "");
+			const d = dv(); for (let i = 0; i < 64; i += 8) d.setBigUint64(p + i, 0n, true);
+			if (["/src", "/work", "/out", "/"].includes(path.replace(/\/$/, "") || "/")) { d.setUint8(p + 16, 3); return 0; }
+			return headSize(keyOf(path)).then((s) => { if (s < 0) return E.NOENT; d.setUint8(p + 16, 4); d.setBigUint64(p + 32, BigInt(s), true); return 0; });
+		})),
+		path_open: S(wrapErr((dirfd, lk, pp, pl, of, rb, ri, ff, fdp) => {
+			const path = "/" + str(pp, pl).replace(/^\/+/, "").replace(/\/+$/, ""), key = keyOf(path), fd = nextFd++;
+			const done = (f) => { fds.set(fd, f); dv().setUint32(fdp, fd, true); return 0; };
+			if (of & 2 || ["/src", "/work", "/out"].includes(path)) return (async () => {
+				const names = []; let cur;
+				do { const l = await env.R.list({ prefix: key + "/", cursor: cur }); for (const o of l.objects) names.push(o.key.slice(key.length + 1)); cur = l.truncated ? l.cursor : undefined; } while (cur);
+				return done({ kind: "dir", names: names.filter((n) => !n.includes("/")) });
+			})();
+			const write = (rb & 0x40n) !== 0n, creat = (of & 1) !== 0;
+			if (write || creat) {
+				if (isMem(path)) return done({ kind: "m", key, data: new Uint8Array(1 << 16), size: 0, pos: 0, dirty: true });
+				return done({ kind: "w", key, buf: [], bufLen: 0, pos: 0, mp: null, parts: [] });
+			}
+			const viaCache = path.startsWith("/src/");
+			return headSize(key).then(async (s) => {
+				if (s < 0) return E.NOENT;
+				if (isMem(path)) { const o = await env.R.get(key); const b = new Uint8Array(await o.arrayBuffer()); memFileBytes += b.length; return done({ kind: "m", key, data: b, size: b.length, pos: 0, dirty: false }); }
+				return done({ kind: "r", key, size: s, pos: 0, viaCache });
+			});
+		})),
+		fd_readdir(fd, bp, bl, cookie, used) {
+			const f = fds.get(fd); if (!f || f.kind !== "dir") return E.BADF;
+			const m = u8(); let o = 0;
+			for (let i = Number(cookie); i < f.names.length && o < bl; i++) {
+				const nm = enc.encode(f.names[i]), h = new Uint8Array(24 + nm.length), hv = new DataView(h.buffer);
+				hv.setBigUint64(0, BigInt(i + 1), true); hv.setBigUint64(8, BigInt(i + 1), true); hv.setUint32(16, nm.length, true); h[20] = 4; h.set(nm, 24);
+				const k = Math.min(h.length, bl - o); m.set(h.subarray(0, k), bp + o); o += k;
+			}
+			dv().setUint32(used, o, true); return 0;
+		},
+		fd_seek(fd, off, wh, p) {
+			const f = fds.get(fd); if (!f) return E.BADF;
+			const size = f.kind === "w" ? f.pos : f.size;
+			const np = (wh === 0 ? 0 : wh === 1 ? f.pos : size) + Number(off);
+			if (np < 0 || (f.kind === "w" && np !== f.pos)) return E.INVAL;
+			f.pos = np; dv().setBigUint64(p, BigInt(np), true); return 0;
+		},
+		fd_read: S(wrapErr((fd, ip, n, nr) => {
+			const f = fds.get(fd); if (!f) return E.BADF;
+			if (f.kind === "m") { const k = scatter(ip, n, f.data.subarray(f.pos, f.size)); f.pos += k; dv().setUint32(nr, k, true); return 0; }
+			if (f.kind !== "r") return E.BADF;
+			const fin = (d) => { const k = scatter(ip, n, d); f.pos += k; dv().setUint32(nr, k, true); return 0; };
+			const r = readAt(f, f.pos, want(ip, n)); return r instanceof Promise ? r.then(fin) : fin(r);
+		})),
+		fd_pread: S(wrapErr((fd, ip, n, off, nr) => {
+			const f = fds.get(fd); if (!f) return E.BADF; off = Number(off);
+			if (f.kind === "m") { dv().setUint32(nr, scatter(ip, n, f.data.subarray(Math.min(off, f.size), f.size)), true); return 0; }
+			if (f.kind !== "r") return E.BADF;
+			const fin = (d) => { dv().setUint32(nr, scatter(ip, n, d), true); return 0; };
+			const r = readAt(f, off, want(ip, n)); return r instanceof Promise ? r.then(fin) : fin(r);
+		})),
+		fd_write: S(wrapErr((fd, ip, n, nw) => {
+			const b = gather(ip, n);
+			if (fd === 1 || fd === 2) { if (outN[fd] < OUT_MAX) { out[fd].push(b.subarray(0, OUT_MAX - outN[fd])); outN[fd] += b.length; } dv().setUint32(nw, b.length, true); return 0; }
+			const f = fds.get(fd); if (!f) return E.BADF;
+			if (f.kind === "m") return mput(f, b, f.pos, nw, true);
+			if (f.kind !== "w") return E.BADF;
+			f.buf.push(b); f.bufLen += b.length; f.pos += b.length; dv().setUint32(nw, b.length, true);
+			return f.bufLen >= PART ? flushParts(f, false).then(() => 0) : 0;
+		})),
+		fd_pwrite(fd, ip, n, off, nw) { const f = fds.get(fd); if (!f || f.kind !== "m") return E.BADF; return mput(f, gather(ip, n), Number(off), nw, false); },
+		fd_close: S(wrapErr((fd) => { const f = fds.get(fd); if (!f) return E.BADF; fds.delete(fd); if (f.kind === "r" || f.kind === "dir") return 0; return closeFile(f).then(() => 0); })),
+		path_unlink_file: S(wrapErr((dirfd, pp, pl) => { const key = keyOf("/" + str(pp, pl).replace(/^\/+/, "")); sizes.delete(key); return env.R.delete(key).then(() => 0); })),
+		path_rename(fd1, p1, l1, fd2, p2, l2) { renames.push(["/" + str(p1, l1).replace(/^\/+/, ""), "/" + str(p2, l2).replace(/^\/+/, "")]); return 0; },
+	};
+	function mput(f, b, off, nw, advance) {
+		const end = off + b.length;
+		if (end > f.data.length) {
+			let cap = f.data.length; while (cap < end) cap *= 2;
+			if (memFileBytes + cap - f.data.length > MEMFILE_BUDGET) return E.FBIG;
+			const nd = new Uint8Array(cap); nd.set(f.data.subarray(0, f.size)); memFileBytes += cap - f.data.length; f.data = nd;
+		}
+		f.data.set(b, off); if (end > f.size) f.size = end; if (advance) f.pos = end; f.dirty = true;
+		dv().setUint32(nw, b.length, true); return 0;
+	}
+	const imports = { env: { memory: MEM }, wasi_snapshot_preview1: {} };
+	for (const im of WebAssembly.Module.imports(wasmModule)) if (im.kind === "function") imports.wasi_snapshot_preview1[im.name] = wasi[im.name] ?? (() => 52);
+	const t0 = Date.now();
+	if (argv[1] !== "plan") await listSizes("/work");   // one list instead of a head per bucket file
+	const inst = new WebAssembly.Instance(wasmModule, imports);
+	let code = 0, trap = null;
+	try { await WebAssembly.promising(inst.exports._start)(); }
+	catch (e) { if (e instanceof Exit) code = e.code; else { trap = String(e && e.stack || e); code = 134; } }
+	for (const [, f] of fds) if (f.kind === "w" || f.kind === "m") { try { await closeFile(f); } catch (e) { st.err = String(e); } }
+	try { await Promise.all([...pending.values()]); } catch (e) { st.err = String(e); code = code || 74; }
+	const text = (fd) => { const all = new Uint8Array(out[fd].reduce((a, b) => a + b.length, 0)); let o = 0; for (const b of out[fd]) { all.set(b, o); o += b.length; } return dec.decode(all) + (outN[fd] > OUT_MAX ? `\n[truncated ${outN[fd] - OUT_MAX} B]` : ""); };
+	return { code, trap, ms: Date.now() - t0, stdout: text(1), stderr: text(2), renames, peakPages: MEM.buffer.byteLength / 65536, maxPages: MAX_PAGES, io: st, isolate: ISOLATE, isolateRun: ++RUNS, isolateAgeMs: Date.now() - BORN };
+}
+
+function locked(fn) { const p = MUTEX.then(fn, fn); MUTEX = p.catch(() => {}); return p; }
+
+export default {
+	async fetch(req, env, ctx) {
+		if (!auth(req, env)) return json({ error: "unauthorized" }, 401);
+		const u = new URL(req.url), m = /^\/r64\/([a-z0-9-]{1,40})\/(.*)$/.exec(u.pathname);
+		if (!m) return json({ error: "not found" }, 404);
+		const [, job, rest] = m;
+		let r;
+		if (req.method === "PUT" && (r = /^src\/(pack-[0-9a-f]{40}\.(pack|idx))$/.exec(rest))) {
+			const len = Number(req.headers.get("content-length")); if (!(len > 0)) return json({ error: "content-length required" }, 411);
+			const o = await env.R.put(`repack64/${job}/src/${r[1]}`, req.body); return json({ key: o.key, size: o.size });
+		}
+		if (req.method === "GET" && (r = /^out\/([A-Za-z0-9.-]{1,80})$/.exec(rest))) {
+			const o = await env.R.get(`repack64/${job}/out/${r[1]}`); if (!o) return json({ error: "missing" }, 404);
+			return new Response(o.body, { headers: { "content-length": String(o.size), "cache-control": "no-store" } });
+		}
+		if (req.method !== "POST") return json({ error: "not found" }, 404);
+		let argv;
+		if (rest === "plan") argv = ["repack64", "plan", "/src", "/work"];
+		else if (rest === "assemble") argv = ["repack64", "assemble", "/work", "/out"];
+		else if ((r = /^bucket\/(\d{1,3})\/(\d{1,3})$/.exec(rest)) && +r[1] < +r[2] && +r[2] <= 256) argv = ["repack64", "bucket", "/work", r[1], r[2]];
+		else return json({ error: "not found" }, 404);
+		const tq = Date.now();
+		const res = await locked(() => runWasm(env, ctx, job, argv));
+		return json({ ...res, queuedMs: Date.now() - tq - res.ms, colo: req.cf?.colo }, res.code === 0 ? 200 : 500);
+	},
+};

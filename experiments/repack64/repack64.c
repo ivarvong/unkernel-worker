@@ -261,12 +261,54 @@ static void resolve_type(int pk, uint64_t off, int *type, uint64_t *root, uint32
 }
 
 /* ---------------- phase 1: plan ---------------- */
-typedef struct { uint8_t oid[20]; uint16_t pack; uint8_t type, kind; uint64_t off, size, root; } desc_t;  /* 48 B */
+/* nh = git's pack_name_hash of the object's tree-entry name (0: no name seen, e.g. commits, root trees) */
+typedef struct { uint8_t oid[20]; uint16_t pack; uint8_t type, kind; uint64_t off, size, root; uint32_t nh, pad; } desc_t;  /* 56 B */
 typedef struct { int k; uint32_t i; uint8_t oid[20]; rd_t r; } cur_t;
+/* Named objects: bucket = type x top 6 bits of nh, so each bucket is a contiguous range of git's (type, nh) sort order.
+   Unnamed objects (nh 0): by source delta-chain root, as before. */
 static int bucket_of(const desc_t *d) {
   uint64_t h = d->root * 0x9E3779B97F4A7C15ull;
-  return ((d->type - 1) & 3) * 64 + (int)(h >> 58);
+  return ((d->type - 1) & 3) * 64 + (int)(d->nh ? d->nh >> 26 : h >> 58);
 }
+
+/* ---- name hashes: every tree entry -> (oid, pack_name_hash(name)) spilled to sorted runs, merge-joined in plan ---- */
+typedef struct { uint8_t oid[20]; uint32_t nh; } nt_t;   /* 24 B */
+#define L_NRUN 131072                                    /* tuples per run (3 MiB) */
+static nt_t *NT; static size_t NTN; static int NTRUNS; static uint64_t N_TREES, N_TREES_BIG, N_ENTS;
+/* git pack-objects.h pack_name_hash: skip whitespace, hash = (hash >> 2) + (c << 24); only the last 16 chars survive.
+   We hash the entry name (basename), not the full path: no reachability walk, so no parent path (O(1) RAM). */
+static uint32_t name_hash(const uint8_t *s, size_t n) {
+  uint32_t h = 0;
+  for (size_t i = 0; i < n; i++) { uint32_t c = s[i]; if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue; h = (h >> 2) + (c << 24); }
+  return h;
+}
+static int cmpnt(const void *a, const void *b) {
+  int c = memcmp(a, b, 20); if (c) return c;
+  uint32_t x = ((const nt_t *)a)->nh, y = ((const nt_t *)b)->nh; return x < y ? -1 : x > y;
+}
+static void nt_flush(const char *work) {
+  if (!NTN) return;
+  if (NTRUNS >= L_MAXRUNS) die("too many name-hash runs");
+  qsort(NT, NTN, sizeof(nt_t), cmpnt);
+  char p[4200]; snprintf(p, sizeof p, "%s/nh%04d", work, NTRUNS++);
+  wr_t w; wr_open(&w, p, NULL); wr(&w, NT, NTN * sizeof(nt_t)); wr_close(&w); NTN = 0;
+}
+static uint8_t *load(int pk, uint64_t off, uint64_t *outn);
+static void walk_tree(const char *work, int pk, uint64_t off) {
+  uint64_t n; uint8_t *t = load(pk, off, &n);
+  if (!t) { N_TREES_BIG++; return; }          /* tree > L_BIG at some chain step: its entries stay unnamed */
+  const uint8_t *p = t, *e = t + n;
+  while (p < e) {
+    const uint8_t *sp = memchr(p, ' ', (size_t)(e - p)); if (!sp) die("tree entry mode");
+    const uint8_t *nul = memchr(sp + 1, 0, (size_t)(e - sp - 1)); if (!nul || nul + 21 > e) die("tree entry name");
+    int gitlink = sp - p == 6 && !memcmp(p, "160000", 6);   /* submodule commit: not in this repo */
+    if (!gitlink) { nt_t *x = &NT[NTN++]; memcpy(x->oid, nul + 1, 20); x->nh = name_hash(sp + 1, (size_t)(nul - sp - 1)); N_ENTS++; if (NTN == L_NRUN) nt_flush(work); }
+    p = nul + 21;
+  }
+  afree(t); N_TREES++;
+}
+typedef struct { rd_t r; nt_t t; int live; } ntr_t;
+static int nt_min(ntr_t *R, int n) { int m = -1; for (int i = 0; i < n; i++) if (R[i].live && (m < 0 || cmpnt(&R[i].t, &R[m].t) < 0)) m = i; return m; }
 static int cmpname(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 static void plan(const char *packdir, const char *work) {
@@ -288,12 +330,9 @@ static void plan(const char *packdir, const char *work) {
   for (int k = 0; k < NP; k++) { C[k].k = k; C[k].i = 0; total_in += P[k].n;
     rd_init(&C[k].r, P[k].ifd, 8 + 1024, 8 + 1024 + 20ull * P[k].n, 16384);
     if (P[k].n) { rd(&C[k].r, C[k].oid, 20); live++; } else C[k].i = UINT32_MAX; }
-  wr_t B[NBUCKET]; uint64_t bcnt[NBUCKET] = {0};
-  for (int b = 0; b < NBUCKET; b++) { snprintf(path, sizeof path, "%s/b%03d.desc", work, b);
-    B[b].fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (B[b].fd < 0) die("open desc");
-    B[b].buf = NULL; B[b].len = 0; B[b].off = 0; B[b].sha = NULL; }
-  /* per-bucket write buffers: 4 KiB each (1 MiB total) */
-  uint8_t *bb = xmalloc(NBUCKET * 4096); size_t blen[NBUCKET] = {0};
+  /* pass 1: descriptors in oid order -> all.desc; every tree is loaded and its entries spilled as (oid, nh) */
+  NT = xmalloc(sizeof(nt_t) * L_NRUN);
+  wr_t AD; snprintf(path, sizeof path, "%s/all.desc", work); wr_open(&AD, path, NULL);
   uint8_t last[20]; int have_last = 0; uint64_t nobj = 0, dups = 0, tcount[8] = {0};
   while (live) {
     int m = -1;
@@ -309,20 +348,52 @@ static void plan(const char *packdir, const char *work) {
       if (h.type < 5) d.size = h.size;
       else { uint8_t hb[32]; uint64_t want = h.size < 32 ? h.size : 32; inflate_at(m, h.data, hb, want, 1);
              const uint8_t *p = hb, *e = hb + want; delta_hdr(&p, e); d.size = delta_hdr(&p, e); }
-      int b = bucket_of(&d); bcnt[b]++; tcount[d.type]++; nobj++;
-      memcpy(bb + b * 4096 + blen[b], &d, sizeof d); blen[b] += sizeof d;
-      if (blen[b] + sizeof d > 4096) { if (write(B[b].fd, bb + b * 4096, blen[b]) != (ssize_t)blen[b]) die("write desc"); blen[b] = 0; }
+      tcount[d.type]++; nobj++;
+      wr(&AD, &d, sizeof d);
+      if (d.type == 2 && !getenv("REPACK64_NO_NAMES")) walk_tree(work, m, d.off);
     }
     c->i++;
     if (c->i >= P[m].n) { c->i = UINT32_MAX; live--; } else rd(&c->r, c->oid, 20);
   }
+  wr_close(&AD); nt_flush(work); afree(NT);
+  for (int k = 0; k < NP; k++) afree(C[k].r.buf);
+  afree(C);
+  double t1 = now();
+  /* pass 2: merge-join all.desc (oid order) with the sorted name runs; first (lowest) nh per oid wins */
+  ntr_t *NR = xmalloc(sizeof(ntr_t) * (NTRUNS ? NTRUNS : 1));
+  for (int i = 0; i < NTRUNS; i++) { snprintf(path, sizeof path, "%s/nh%04d", work, i); int fd = open(path, O_RDONLY); if (fd < 0) die("open nh run");
+    rd_init(&NR[i].r, fd, 0, (uint64_t)fsize(fd), 8192); NR[i].live = rd(&NR[i].r, &NR[i].t, sizeof(nt_t)); }
+  wr_t B[NBUCKET]; uint64_t bcnt[NBUCKET] = {0}, named = 0;
+  for (int b = 0; b < NBUCKET; b++) { snprintf(path, sizeof path, "%s/b%03d.desc", work, b);
+    B[b].fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (B[b].fd < 0) die("open desc");
+    B[b].buf = NULL; B[b].len = 0; B[b].off = 0; B[b].sha = NULL; }
+  /* per-bucket write buffers: 4 KiB each (1 MiB total) */
+  uint8_t *bb = xmalloc(NBUCKET * 4096); size_t blen[NBUCKET] = {0};
+  snprintf(path, sizeof path, "%s/all.desc", work); int afd = open(path, O_RDONLY); if (afd < 0) die("open all.desc");
+  rd_t ar; rd_init(&ar, afd, 0, (uint64_t)fsize(afd), IOBUF); desc_t d;
+  while (rd(&ar, &d, sizeof d)) {
+    int got = 0;
+    for (int m; (m = nt_min(NR, NTRUNS)) >= 0;) {
+      int c = memcmp(NR[m].t.oid, d.oid, 20); if (c > 0) break;
+      if (!c && !got) { d.nh = NR[m].t.nh; got = 1; }
+      NR[m].live = rd(&NR[m].r, &NR[m].t, sizeof(nt_t)); if (!NR[m].live) close(NR[m].r.fd);
+    }
+    named += d.nh != 0;
+    int b = bucket_of(&d); bcnt[b]++;
+    memcpy(bb + b * 4096 + blen[b], &d, sizeof d); blen[b] += sizeof d;
+    if (blen[b] + sizeof d > 4096) { if (write(B[b].fd, bb + b * 4096, blen[b]) != (ssize_t)blen[b]) die("write desc"); blen[b] = 0; }
+  }
   for (int b = 0; b < NBUCKET; b++) { if (blen[b] && write(B[b].fd, bb + b * 4096, blen[b]) != (ssize_t)blen[b]) die("write desc"); close(B[b].fd); }
+  afree(ar.buf); close(afd); unlink(path);
+  for (int i = 0; i < NTRUNS; i++) { if (NR[i].live) close(NR[i].r.fd); afree(NR[i].r.buf); snprintf(path, sizeof path, "%s/nh%04d", work, i); unlink(path); }
+  afree(NR); afree(bb);
   uint64_t bmax = 0; for (int b = 0; b < NBUCKET; b++) if (bcnt[b] > bmax) bmax = bcnt[b];
   fprintf(stderr, "plan: packs=%d in_entries=%llu unique=%llu dups=%llu commits=%llu trees=%llu blobs=%llu tags=%llu max_bucket=%llu %.2fs\n",
           NP, (unsigned long long)total_in, (unsigned long long)nobj, (unsigned long long)dups, (unsigned long long)tcount[1], (unsigned long long)tcount[2],
           (unsigned long long)tcount[3], (unsigned long long)tcount[4], (unsigned long long)bmax, now() - t0);
-  for (int k = 0; k < NP; k++) afree(C[k].r.buf);
-  afree(C); afree(bb);
+  fprintf(stderr, "names: trees_walked=%llu trees_too_big=%llu entries=%llu runs=%d named=%llu unnamed=%llu join_s=%.2f\n",
+          (unsigned long long)N_TREES, (unsigned long long)N_TREES_BIG, (unsigned long long)N_ENTS, NTRUNS,
+          (unsigned long long)named, (unsigned long long)(nobj - named), now() - t1);
 }
 
 /* ---------------- delta base cache ---------------- */
@@ -387,6 +458,9 @@ static uint8_t *load(int pk, uint64_t off, uint64_t *outn) {
 
 /* ---------------- delta creation ---------------- */
 #define BLK 16
+#ifndef L_TRIES
+#define L_TRIES 16
+#endif
 #define RP 0x01000193u
 static uint32_t RPOW;   /* RP^(BLK-1) */
 typedef struct { int32_t *head, *next; uint32_t mask, nb; } dindex_t;
@@ -423,7 +497,7 @@ static size_t mkdelta(const uint8_t *b, uint64_t bn, const dindex_t *x, const ui
   if (tn >= BLK) h = rhash(t);
   while (i + BLK <= tn) {
     uint64_t bestlen = 0, bestpos = 0; int tries = 0;
-    for (int32_t j = x->head[h & x->mask]; j >= 0 && tries < 16; j = x->next[j], tries++) {
+    for (int32_t j = x->head[h & x->mask]; j >= 0 && tries < L_TRIES; j = x->next[j], tries++) {
       uint64_t pos = (uint64_t)j * BLK, l = 0;
       while (pos + l < bn && i + l < tn && b[pos + l] == t[i + l]) l++;
       if (l > bestlen) { bestlen = l; bestpos = pos; }
@@ -485,8 +559,9 @@ static uint32_t copy_zlib(wr_t *w, int pk, uint64_t pos, uint64_t size, uint32_t
   }
 }
 static int cmpdesc(const void *a, const void *b) {
-  const desc_t *x = a, *y = b;
-  if (x->root != y->root) return x->root < y->root ? -1 : 1;
+  const desc_t *x = a, *y = b;   /* git: (type, name hash, size desc); unnamed objects by source chain root */
+  if (x->nh != y->nh) return x->nh < y->nh ? -1 : 1;
+  if (!x->nh && x->root != y->root) return x->root < y->root ? -1 : 1;
   if (x->size != y->size) return x->size > y->size ? -1 : 1;
   return memcmp(x->oid, y->oid, 20);
 }
