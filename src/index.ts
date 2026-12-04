@@ -32,6 +32,7 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
 import { runMemoryMiB } from "./run-mem.ts";
+import { STORAGE_RESET } from "./platform-reset.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -98,12 +99,7 @@ export function trackFree(vm: KernelInstance): void {
 	kernelsFreed.booted++;
 	freedReg?.register(vm.kernel.memory, kernelsFreed.booted);
 }
-/**
- * The platform resetting this object under a run ("Durable Object reset because its code was updated": it comes
- * on brand-new objects in their first minute, and on deploys). Its storage is gone for this instance: a save that
- * fails so must not be turned into EIO for the guest; the run is stopped and replayed on a fresh instance.
- */
-export const STORAGE_RESET = /code was updated|object to be reset|Network connection lost|Durable Object is overloaded/;
+export { STORAGE_RESET } from "./platform-reset.ts";
 const RUN_REPLAYS = 3;
 
 // workerd's clocks stand still while JavaScript runs and move only at some I/O, so the
