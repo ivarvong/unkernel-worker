@@ -31,6 +31,7 @@ import { Trace, guestStamps } from "./trace.ts";
 import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
+import { runMemoryMiB } from "./run-mem.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -614,7 +615,8 @@ export class VM extends DurableObject {
 			return { failed: "busy: another run is still in progress on this vm" };
 		}
 		// Also reached over RPC (ci.ts), where the HTTP route's clamps do not apply.
-		memoryMiB = Number.isFinite(memoryMiB) ? Math.min(128, Math.max(64, memoryMiB)) : MEMORY_MIB;
+		// Wasm-native tools run outside the guest's RAM, so with them the floor is 48 MiB, else 64 (run-mem.ts).
+		memoryMiB = runMemoryMiB(memoryMiB, nativeExec(this.env).native !== undefined, MEMORY_MIB);
 		timeoutSec = Number.isFinite(timeoutSec) ? Math.min(3600, Math.max(1, timeoutSec)) : 600;
 		probeMiB = Math.max(0, Math.min(Number(probeMiB) || 0, 256));
 		this.#running = true;
