@@ -1,0 +1,12 @@
+# LOG wave16 Fri Dec  4 08:26:35 UTC 2026
+- 08:28:02 step1: ukbuild image on colima-pi-ci, cs=<cs>, baseline python <cs>/kw/py/kw/python 9,389,666 B. bzip2-1.0.8 downloaded to cs/kw/bz2
+- 08:28:55 step2a: build-deps.sh rc=0 15 s: libbz2.a 82,564 B (821c65f4…), libsqlite3.a 1,786,396 B (40a58a6d…) in cs/kw/pydeps
+- 08:31:00 step2b: build-py.sh rc=0 (~2 min) -> cs/kw/py/kw2/python 10,981,080 B gz9 3,116,708 B sha 0136c256…; MODULE__BZ2_STATE=yes MODULE__SQLITE3_STATE=yes, config.c has PyInit__bz2/_sqlite3; baseline 9,389,666/2,555,573. No Setup.local needed (MODULE_BUILDTYPE=static + BZIP2_*/LIBSQLITE3_* env).
+- 08:32:26 step3a: tests written experiments/kwnative-py-bz2-sqlite/py/{bz2t,sqt,imp5}.py (+cpu.py imports.py copied, fixture.txt = CPython 3.12.16 LICENSE)
+- 08:32:52 step3b: container (ukpyci:3.21.10 = alpine 3.21.10 + apk python 3.12.16, libbz2 1.0.8-r6, sqlite-libs 3.48.0-r4; plain alpine:3.21.10 has no apk index offline) -> container.out: bz2 sha 479058e0… sqlite sha 838eeb92… cpu be753732231f IMPORTS ok IMP5 941db3e4…
+- 08:33:04 step3c: slot09 replaced (orig backed up slot09.orig.wasm, transform reproduces it byte-exact); cf dev started pid 54811 port 18917, state <work>
+- 08:33:44 step3d: local VM w16a provisioned (python3 sha 0136c256…, pylib d8b9db27…, tests)
+- 08:34:05 run1: kwrun 'connect host (wasmexec off?)' -> dev-local lacks WASM_EXEC/NATIVE_EXEC; added to .dev.vars, restarted cf dev pid 57457
+- 08:34:40 run2 (cf dev, VM w16a): imp5/bz2t/sqt/cpu/imports all rc=0, compare.txt ALL_EQUAL True vs container (7 lines). neg1: base python not bundled (slot09 replaced) -> bundling base in slot13 temporarily for negative control
+- 08:35:14 neg2 (base 5529ff60… in temp slot13): import bz2 -> ModuleNotFoundError _bz2, import sqlite3 -> ModuleNotFoundError _sqlite3, cpu be753732231f
+- 08:35:54 cf dev stopped (own pgid), slot09/slot13 restored (96b45f66…/93a44bbb…); npm run check rc=0 (24 pass) check.log
