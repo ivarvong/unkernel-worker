@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: MIT
 // tools/prod-bench.mjs: one runner for the production benchmark of one unkernel Worker (src/bench-api.ts).
 //
-//   node tools/prod-bench.mjs --url https://unkernel-mpl.<acct>.workers.dev --suites warm,git,ci-cold,ci-warm,ci-neg \
-//     --out <dir> --env-file <file with RUN_TOKEN=> --uk <uk.sh> [--mpl ~/code/personal/mpl] [--sha <mpl commit>]
+//   node tools/prod-bench.mjs --url <worker URL> --suites warm,git,ci-cold,ci-warm,ci-neg \
+//     --out <dir> --env-file <file with RUN_TOKEN=> --uk <uk.sh> [--mpl <mpl checkout>] [--sha <mpl commit>]
 //
 // Suites: warm (a 64 MiB VM boots and answers twice), git (git clone in a 64 MiB guest), ci-cold / ci-warm / ci-neg
 // (mpl CI with knode and the CheckoutCache view: a fresh memo salt, the same salt again, and the same salt with one
 // test broken, which must exit 1), ci-rerun (CI again with the memo off: warm caches, every job runs). New suites go in
 // SUITES. Every reply is checked for isolate resets by reading its full text (src/bench-api.ts summarize). Writes
-// results.json and results.md (PROD vs NATIVE). Auth: RUN_TOKEN from --env-file, the Access token from `cloudflared
-// access token` (never a browser login). Long values go through files and env, never argv (a node quirk on this Mac).
+// results.json and results.md (PROD vs NATIVE). Auth: RUN_TOKEN from --env-file; an access token in
+// UK_ACCESS_TOKEN (optional) is sent as cf-access-token. Long values go through files and env, never argv (a node quirk on this Mac).
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -25,12 +25,11 @@ if (!URL0 || !OUT || !ENVF) { console.error("usage: prod-bench.mjs --url <worker
 mkdirSync(join(OUT, "tmp"), { recursive: true });
 const TOKEN = readFileSync(ENVF, "utf8").match(/^RUN_TOKEN=(.*)$/m)?.[1]?.trim();
 if (!TOKEN) throw new Error(`no RUN_TOKEN in ${ENVF}`);
-const ACCESS = execFileSync("cloudflared", ["access", "token", `-app=${URL0}`], { encoding: "utf8" }).trim();
-if (!ACCESS) throw new Error("no cloudflared Access token: run `cloudflared access login` once");
-const H = (x = {}) => ({ authorization: `Bearer ${TOKEN}`, "cf-access-token": ACCESS, ...x });
+const ACCESS = process.env.UK_ACCESS_TOKEN ?? "";
+const H = (x = {}) => ({ authorization: `Bearer ${TOKEN}`, ...(ACCESS ? { "cf-access-token": ACCESS } : {}), ...x });
 const api = async (method, path, body, headers = {}) => {
 	const r = await fetch(URL0 + path, { method, headers: H(headers), body, redirect: "manual" });
-	if (r.status === 302) throw new Error("Access 302: the cloudflared token is missing or expired");
+	if (r.status === 302) throw new Error("HTTP 302: the worker wants an access token (UK_ACCESS_TOKEN missing or expired)");
 	return r;
 };
 const benchRun = async (vm, cmds, timeoutSec = 600) => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ci.py <label> [sha] : run mpl CI on unkernel-mpl /run/ VMs (64 MiB) with knode; writes <label>.json
+# ci.py <label> [sha] : run mpl CI on a deployed unkernel Worker's /run/ VMs (64 MiB) with knode; writes <label>.json
 import json, subprocess, sys, threading, time, re, os, collections, hashlib, base64
 W=os.environ.get("CI_WORK") or os.path.dirname(os.path.abspath(__file__)); lab=sys.argv[1]; SHA=sys.argv[2] if len(sys.argv)>2 else "8befb5cddc461d9d3a29b4b8270efe2d559f9d00"
 UK=os.environ.get("UK") or W+"/uk.sh"
