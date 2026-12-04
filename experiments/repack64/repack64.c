@@ -313,10 +313,16 @@ static int cmpnt(const void *a, const void *b) {
   int c = memcmp(a, b, 20); if (c) return c;
   uint32_t x = ((const nt_t *)a)->nh, y = ((const nt_t *)b)->nh; return x < y ? -1 : x > y;
 }
-static void nt_flush(const char *work) {
+/* Sort the buffer and keep one tuple per oid, the lowest nh: the join takes the lowest nh per oid, so this is exact.
+   Tree entries repeat across versions (git/git 2026-12-04: 60.2M entries, 425k objects), so a buffer that is at most
+   half full after dedupe stays in memory instead of becoming a run. final = 1 always writes. */
+static void nt_flush(const char *work, int final) {
   if (!NTN) return;
-  if (NTRUNS >= L_MAXRUNS) die("too many name-hash runs");
   qsort(NT, NTN, sizeof(nt_t), cmpnt);
+  size_t u = 0; for (size_t i = 0; i < NTN; i++) if (!u || memcmp(NT[u - 1].oid, NT[i].oid, 20)) NT[u++] = NT[i];
+  NTN = u;
+  if (!final && NTN <= L_NRUN / 2) return;
+  if (NTRUNS >= L_MAXRUNS) die("too many name-hash runs");
   char p[4200]; snprintf(p, sizeof p, "%s/nh%04d", work, NTRUNS++);
   wr_t w; wr_open(&w, p, NULL); wr(&w, NT, NTN * sizeof(nt_t)); wr_close(&w); NTN = 0;
 }
@@ -329,7 +335,7 @@ static void walk_tree(const char *work, int pk, uint64_t off) {
     const uint8_t *sp = memchr(p, ' ', (size_t)(e - p)); if (!sp) die("tree entry mode");
     const uint8_t *nul = memchr(sp + 1, 0, (size_t)(e - sp - 1)); if (!nul || nul + 21 > e) die("tree entry name");
     int gitlink = sp - p == 6 && !memcmp(p, "160000", 6);   /* submodule commit: not in this repo */
-    if (!gitlink) { nt_t *x = &NT[NTN++]; memcpy(x->oid, nul + 1, 20); x->nh = name_hash(sp + 1, (size_t)(nul - sp - 1)); N_ENTS++; if (NTN == L_NRUN) nt_flush(work); }
+    if (!gitlink) { nt_t *x = &NT[NTN++]; memcpy(x->oid, nul + 1, 20); x->nh = name_hash(sp + 1, (size_t)(nul - sp - 1)); N_ENTS++; if (NTN == L_NRUN) nt_flush(work, 0); }
     p = nul + 21;
   }
   afree(t); N_TREES++;
@@ -418,7 +424,7 @@ static void plan(const char *packdir, const char *work) {
   }
   close_druns(work, "po", PO, npo);
   if (dn) { spill_desc(work, "oi", noi++, D, dn, cmpoi); dn = 0; }
-  afree(D); nt_flush(work); afree(NT);
+  afree(D); nt_flush(work, 1); afree(NT);
   double t1 = now();
   /* pass 2: merge-join the (oid, pack) runs with the sorted name runs; first (lowest) nh per oid wins */
   ntr_t *NR = xmalloc(sizeof(ntr_t) * (NTRUNS ? NTRUNS : 1));

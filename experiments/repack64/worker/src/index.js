@@ -12,7 +12,8 @@
 //   GET  /r64/<job>/out/<file>           stream an output object
 // Bounds: block cache 36 MiB (LRU, 256 KiB blocks); a forward-sequential reader prefetches the next RA = 16 blocks
 // (4 MiB); /work files (always read front to back) prefetch on open, plus their next 8 numbered siblings; at most
-// PF_MAX = 48 prefetched blocks (12 MiB) in flight per isolate; write buffers flush 8 MiB R2 multipart parts, at most
+// PF_MAX = 24 prefetched blocks (6 MiB) in flight per isolate per class (source / work), so work-file streams cannot
+// starve the source scan; in plan runs, /work blocks behind a forward reader are dropped from the cache (read once); write buffers flush 8 MiB R2 multipart parts, at most
 // PARTS_INFLIGHT = 2 uploading per file; in-memory files
 // (idx, small text) 64 MiB total else EFBIG; stdout/stderr 64 KiB each (truncated).
 import { WorkerEntrypoint, DurableObject } from "cloudflare:workers";
@@ -26,8 +27,10 @@ let MUTEX = Promise.resolve();
 const BLK = 256 << 10, CACHE_BUDGET = 36 << 20, PART = 8 << 20, RA = 16, PARTS_INFLIGHT = 2, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
 const cache = new Map(); let cacheBytes = 0; const inflight = new Map();
 const BUNDLE_MAX = 32 << 20;   // plan's desc bundle held in JS until the run ends (neon: 8.7 MB)
-const PF_MAX = 48; let pfInflight = 0;   // prefetched blocks in flight, all files (12 MiB); beyond it a prefetch is skipped
-const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0, readAhead: 0 });
+const PF_MAX = 24; const pfInflight = { src: 0, work: 0 };   // prefetched blocks in flight per class (6 MiB each); beyond it a prefetch is skipped
+const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0, readAhead: 0, pfSkip: 0, evictBehind: 0,
+	// blocking block waits by class: cold = no fetch in flight, late = prefetch in flight but not yet arrived; [count, ms]
+	wSrcCold: [0, 0], wSrcLate: [0, 0], wWorkCold: [0, 0], wWorkLate: [0, 0] });
 
 class Exit { constructor(c) { this.code = c; } }
 const E = { BADF: 8, NOENT: 44, IO: 29, INVAL: 28, FBIG: 22, ISDIR: 31 };
@@ -71,22 +74,34 @@ async function getBlock(env, ex, key, size, b, st, viaCache) {
 	if (!p) {
 		p = (async () => {
 			let d;
-			for (let attempt = 1; ; attempt++) {   // transient subrequest failures ("Network connection lost"): 3 tries, 100/400 ms backoff
+			// a block fetch can stall for minutes (measured 2026-12-04, neon plan w9n1: 79 waits on in-flight blocks = 244 s
+			// of a 262 s plan, 30 retries). Each attempt has a timeout (3/6/12/24 s, aborted), 4 tries with 100/400/1600 ms
+			// backoff; at most 45 s + backoff per block, then the read fails (EIO, run exits non-zero: fail closed)
+			for (let attempt = 1; ; attempt++) {
+			const ac = new AbortController(), tmo = 3000 * 2 ** (attempt - 1); let timer;
 			try {
-			if (viaCache) {
-				st.cachedFetch++;
-				const r = await ex.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}&s=${BLK}`));
-				if (!r.ok) throw new Error(`PackBlocks ${r.status} ${key}#${b}`);
-				if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.cfHit++;
-				d = new Uint8Array(await r.arrayBuffer());
-			} else {
+			const t = new Promise((_, rej) => { timer = setTimeout(() => { ac.abort(); rej(new Error(`block timeout ${tmo} ms ${key}#${b}`)); }, tmo); });
+			d = await Promise.race([t, (async () => {
+				if (viaCache) {
+					st.cachedFetch++;
+					const r = await ex.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}&s=${BLK}`, { signal: ac.signal }));
+					if (!r.ok) throw new Error(`PackBlocks ${r.status} ${key}#${b}`);
+					if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.cfHit++;
+					return new Uint8Array(await r.arrayBuffer());
+				}
 				st.r2Gets++;
 				const o = await env.R.get(key, { range: { offset: b * BLK, length: Math.min(BLK, size - b * BLK) } });
 				if (!o) throw new Error(`R2 missing ${key}`);
-				d = new Uint8Array(await o.arrayBuffer());
-			}
+				return new Uint8Array(await o.arrayBuffer());
+			})()]);
+			clearTimeout(timer);
 			break;
-			} catch (e) { if (attempt >= 3) throw e; st.retries = (st.retries ?? 0) + 1; await new Promise((r) => setTimeout(r, 100 * 4 ** (attempt - 1))); }
+			} catch (e) {
+				clearTimeout(timer); const m = String(e && e.message || e);
+				if (m.startsWith("block timeout")) st.timeouts = (st.timeouts ?? 0) + 1;
+				st.retryErr = (st.retryErr ?? []).length < 5 ? [...(st.retryErr ?? []), m.slice(0, 160)] : st.retryErr;
+				if (attempt >= 4) throw e; st.retries = (st.retries ?? 0) + 1; await new Promise((r) => setTimeout(r, 100 * 4 ** (attempt - 1)));
+			}
 			}
 			st.blkMiss++; st.blkBytes += d.length;
 			cache.set(k, d); cacheBytes += d.length;
@@ -102,7 +117,7 @@ async function getBlock(env, ex, key, size, b, st, viaCache) {
 async function runWasm(env, ex, job, argv) {
 	if (!ISOLATE) { ISOLATE = crypto.randomUUID().slice(0, 8); BORN = Date.now(); }
 	const MEM = new WebAssembly.Memory({ initial: 723, maximum: MAX_PAGES });   // zeroed by construction
-	const prefix = `repack64/${job}`, st = stats(), out = { 1: [], 2: [] }, outN = { 1: 0, 2: 0 };
+	const prefix = `repack64/${job}`, st = stats(), dropBehind = argv[1] === "plan", out = { 1: [], 2: [] }, outN = { 1: 0, 2: 0 };
 	const enc = new TextEncoder(), dec = new TextDecoder();
 	let memFileBytes = 0;
 	const u8 = () => new Uint8Array(MEM.buffer), dv = () => new DataView(MEM.buffer);
@@ -143,17 +158,25 @@ async function runWasm(env, ex, job, argv) {
 		sv.push(x);
 		const seq = x.n >= 2;
 		if (seq || !f.viaCache) for (let b = b1 + 1, nb = Math.ceil(f.size / BLK); b <= b1 + RA && b < nb; b++) pf(f.key, f.size, b, f.viaCache);
+		// plan's /work files (po/oi/nh runs) are read once front to back: keep one block behind the cursor, drop older ones
+		// so they do not push source blocks (delta-base back-jumps) out of the LRU. A later re-read just refetches from R2.
+		if (dropBehind && !f.viaCache && b0 - 1 > (f.ev ?? 0)) { for (let b = f.ev ?? 0; b < b0 - 1; b++) { const k = f.key + "#" + b, c = cache.get(k); if (c) { cache.delete(k); cacheBytes -= c.length; st.evictBehind++; } } f.ev = b0 - 1; }
 		let missing = false;
 		for (let b = b0; b <= b1; b++) { const c = cache.get(f.key + "#" + b); if (!c) { missing = true; break; } parts.push(c); }
 		const assemble = (ps) => { if (ps.length === 1) { const s = off - b0 * BLK; return ps[0].subarray(s, s + len); } const r = new Uint8Array(len); let o = 0; for (let i = 0; i < ps.length; i++) { const s = i === 0 ? off - b0 * BLK : 0, e = Math.min(ps[i].length, s + len - o); r.set(ps[i].subarray(s, e), o); o += e - s; } return r; };
 		if (!missing) { st.blkHit += parts.length; return assemble(parts); }
-		return (async () => { const ps = []; for (let b = b0; b <= b1; b++) ps.push(await getBlock(env, ex, f.key, f.size, b, st, f.viaCache)); return assemble(ps); })();
+		return (async () => { const ps = []; for (let b = b0; b <= b1; b++) {
+			const k = f.key + "#" + b, c = cache.get(k); if (c) { ps.push(c); continue; }
+			const w = f.viaCache ? (inflight.has(k) ? st.wSrcLate : st.wSrcCold) : (inflight.has(k) ? st.wWorkLate : st.wWorkCold), t = Date.now();
+			ps.push(await getBlock(env, ex, f.key, f.size, b, st, f.viaCache)); w[0]++; w[1] += Date.now() - t; }
+			return assemble(ps); })();
 	}
 	// fire-and-forget block prefetch, bounded by PF_MAX blocks in flight across the isolate
 	function pf(key, size, b, viaCache) {
-		const k = key + "#" + b; if (cache.has(k) || inflight.has(k) || pfInflight >= PF_MAX) return;
-		pfInflight++; st.readAhead++;
-		getBlock(env, ex, key, size, b, st, viaCache).catch((e) => { st.err = String(e); }).finally(() => { pfInflight--; });
+		const k = key + "#" + b, cl = viaCache ? "src" : "work"; if (cache.has(k) || inflight.has(k)) return;
+		if (pfInflight[cl] >= PF_MAX) { st.pfSkip++; return; }
+		pfInflight[cl]++; st.readAhead++;
+		getBlock(env, ex, key, size, b, st, viaCache).catch((e) => { st.err = String(e); }).finally(() => { pfInflight[cl]--; });
 	}
 	// /work files are always read front to back (runs, descs, bucket parts): on open, prefetch the first blocks of this
 	// file and of the next 8 numbered siblings (b001.part -> b002..b009.part), whose sizes are known from the run's list
