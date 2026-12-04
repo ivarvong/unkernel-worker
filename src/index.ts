@@ -282,6 +282,9 @@ export class VM extends DurableObject {
 		const tpl = decodeKwsparse(await gunzipIfNeeded(gz));
 		const base = new ZeroBase(tpl.size);
 		base.identity = `kwdata:${tpl.size}`;
+		// The per-VM switches below are rows of `meta`, which a new object does not have until its store opens:
+		// without this a first boot that comes here directly (the terminal) fails with "no such table: meta".
+		this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
 		const store = new SqlStore(this.ctx.storage, () => tpl.map(), { journal, layout: cfg.layout, golden: this.#goldenSource(), saveBytes: cfg.saveBytes, rowCacheBytes: cfg.rowCacheBytes, goldenCacheBytes: cfg.goldenCacheBytes, prefetchMiB: cfg.prefetchMiB, readThrough: !this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'gchk_off'").toArray().length });
 		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'segcache_off'").toArray().length) store.segCacheCap = 0;
 		if (this.ctx.storage.sql.exec("SELECT v FROM meta WHERE k = 'nogate'").toArray().length) store.gateGuest = false;
