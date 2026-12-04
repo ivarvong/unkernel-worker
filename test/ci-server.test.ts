@@ -67,3 +67,20 @@ test("matrix include/exclude and bounds", () => {
 test("src/knode/knode-bin.gen.ts is tools/knode/knode (run tools/knode/gen-bin.mjs)", () => {
 	assert.equal(knodeB64, readFileSync(new URL("../tools/knode/knode", import.meta.url).pathname).toString("base64"));
 });
+
+test("build tasks: a pre<x> hook's links and a build/compile script's links are `produces`; tests and checks are not", () => {
+	const wf = "on: [push]\njobs:\n  t:\n    steps:\n      - run: npm ci\n      - run: npm run build\n      - run: npm test\n      - run: npm run check\n";
+	const pkg = JSON.stringify({ scripts: { build: "node scripts/build.js", pretest: "rimraf build && tsc -p tsconfig.test.json", test: "mocha", check: "eslint . && prettier --check .", prettier: "x" } });
+	const p = plan(view({ ".github/workflows/ci.yml": wf, "package.json": pkg, "package-lock.json": "{}", "scripts/build.js": "" }), null, null, cfg({}));
+	assert.deepEqual(p.tasks.map((t) => [t.cmd, t.produces]), [
+		["node scripts/build.js", true], ["rimraf build", true], ["tsc -p tsconfig.test.json", true], ["mocha", false], ["eslint .", false], ["prettier --check .", false],
+	]);
+	// The synthetic repo above has a pretest hook too (its `node e2e.js` link).
+	assert.deepEqual(plan(REPO, null, ["unit"], cfg({})).tasks.filter((t) => t.job === "unit(20)").map((t) => t.produces), [true, false, false, false, false]);
+});
+
+test("`node <dir>` and `node <x>` (no extension) are knode with node's entry resolution (<x>.js, <x>/index.js)", () => {
+	const wf = "on: [push]\njobs:\n  t:\n    steps:\n      - run: node tests\n      - run: node bench\n      - run: node nothere\n";
+	const p = plan(view({ ".github/workflows/ci.yml": wf, "tests/index.js": "", "bench.js": "" }), null, null, cfg({}));
+	assert.deepEqual(p.tasks.map((t) => [t.placement, t.entry]), [["knode", "tests/index.js"], ["knode", "bench.js"], ["guest", null]]);
+});

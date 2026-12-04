@@ -24,6 +24,9 @@ export type Task = {
 	entry: string | null;
 	/** Shell that must run first in the same VM (a split's prepare), or null. */
 	prepare: string | null;
+	/** A build step whose files the job's later tasks read (run.ts runs it first in their VMs): a link of a `pre<x>` hook or
+	 * of a script named build/compile/prepare/bundle/dist (or `<name>:<x>`). GitHub runs a job's steps in one workspace. */
+	produces: boolean;
 };
 export type StepStatus = "checkout" | "setup-node" | "install" | "tasks" | "unsupported";
 export type StepReport = { name: string; status: StepStatus; reason: string | null; tasks: readonly string[] };
@@ -115,7 +118,8 @@ function splitEnv(cmd: string): { env: string[]; rest: string } {
 /** True if a command is a plain `a && b && c` chain we may split: no quotes, pipes, ;, ||, subshells or loops. */
 const isPlainChain = (s: string): boolean => !/['"`|;$()<>\\\n]/.test(s.replace(/&&/g, ""));
 
-type Leaf = { cmd: string; placement: Placement; entry: string | null; prepare: string | null; name: string };
+type Leaf = { cmd: string; placement: Placement; entry: string | null; prepare: string | null; name: string; produces: boolean };
+const BUILD_SCRIPT = /^(build|compile|prepare|bundle|dist)([:-].*)?$/;
 
 /** The script name a package-manager command runs, or null. */
 function scriptOf(cmd: string): { script: string; extra: string; npm: boolean } | null {
@@ -126,7 +130,7 @@ function scriptOf(cmd: string): { script: string; extra: string; npm: boolean } 
 }
 
 /** Expand one command into leaves (tasks), following package.json scripts. */
-function leaves(cmd: string, cwd: string, repo: RepoView, cfg: CiConfig, depth: number): Leaf[] | string {
+function leaves(cmd: string, cwd: string, repo: RepoView, cfg: CiConfig, depth: number, produces: boolean): Leaf[] | string {
 	const c = cmd.trim();
 	if (depth > MAX_DEPTH) return `script nesting deeper than ${MAX_DEPTH}: ${c}`;
 	const split = cfg.split.find((s) => s.command === c);
@@ -135,7 +139,7 @@ function leaves(cmd: string, cwd: string, repo: RepoView, cfg: CiConfig, depth: 
 		for (let a = split.from; a < split.to; a += split.step) {
 			const b = Math.min(split.to, a + split.step);
 			const run = split.run.replaceAll("{from}", String(a)).replaceAll("{to}", String(b));
-			out.push({ cmd: run, placement: placementOf(run, cwd, repo, true), entry: split.entry ?? knodeEntry(c, cwd, repo, false), prepare: split.prepare, name: `${c} [${a}:${b}]` });
+			out.push({ cmd: run, placement: placementOf(run, cwd, repo, true), entry: split.entry ?? knodeEntry(c, cwd, repo, false), prepare: split.prepare, name: `${c} [${a}:${b}]`, produces });
 		}
 		return out;
 	}
@@ -149,12 +153,14 @@ function leaves(cmd: string, cwd: string, repo: RepoView, cfg: CiConfig, depth: 
 		const full = sc.extra ? `${body} ${sc.extra}` : body;
 		// npm (and yarn 1) run pre<name> and post<name> around a script; pnpm does not by default.
 		const pre = sc.npm ? str(scripts[`pre${sc.script}`]) : null, post = sc.npm ? str(scripts[`post${sc.script}`]) : null;
-		const links = [...(pre === null ? [] : [pre]), ...(isPlainChain(full) ? full.split("&&") : [full]), ...(post === null ? [] : [post])];
+		const chain = (x: string): string[] => (isPlainChain(x) ? x.split("&&") : [x]);
+		const own = produces || BUILD_SCRIPT.test(sc.script);
+		const links: [string, boolean][] = [...(pre === null ? [] : chain(pre).map((l): [string, boolean] => [l, true])), ...chain(full).map((l): [string, boolean] => [l, own]), ...(post === null ? [] : chain(post).map((l): [string, boolean] => [l, own]))];
 		const out: Leaf[] = [];
-		for (const l of links) { const r = leaves(l, cwd, repo, cfg, depth + 1); if (typeof r === "string") return r; out.push(...r); }
+		for (const [l, pr] of links) { const r = leaves(l, cwd, repo, cfg, depth + 1, pr); if (typeof r === "string") return r; out.push(...r); }
 		return out;
 	}
-	return [{ cmd: c, placement: placementOf(c, cwd, repo, false), entry: knodeEntry(c, cwd, repo, false), prepare: null, name: c }];
+	return [{ cmd: c, placement: placementOf(c, cwd, repo, false), entry: knodeEntry(c, cwd, repo, false), prepare: null, name: c, produces }];
 }
 
 /** `node <file>` with no flags and a JS/TS file the repo has (or a prepare creates): knode. Anything else: guest. */
@@ -163,7 +169,9 @@ function knodeEntry(cmd: string, cwd: string, repo: RepoView, prepared: boolean)
 	const m = /^node\s+([^\s-][^\s]*)(\s+[^\s]+)*\s*$/.exec(rest);
 	if (!m || /['"`|;&$()<>\\]/.test(rest)) return null;
 	const file = join(cwd, m[1]!);
-	return NODE_EXT.test(file) && (prepared || repo.has(file)) ? file : null;
+	if (NODE_EXT.test(file)) return prepared || repo.has(file) ? file : null;
+	// node's resolution of an entry without an extension: <x>.js, then <x>/index.js (knode resolves the same way).
+	return [`${file}.js`, `${file}/index.js`].find((f) => repo.has(f)) ?? null;
 }
 const placementOf = (cmd: string, cwd: string, repo: RepoView, prepared: boolean): Placement => (knodeEntry(cmd, cwd, repo, prepared) === null ? "guest" : "knode");
 
@@ -219,15 +227,15 @@ export function plan(repo: RepoView, workflow: string | null, only: readonly str
 						steps.push({ name: sname, status: "install", reason: lock === null ? "no lockfile" : `lockfile ${lock}`, tasks: [] });
 						return;
 					}
-					const lv: Leaf[] | string = lines.length === 1 ? leaves(lines[0]!, cwd, repo, cfg, 0)
-						: [{ cmd: `set -e\n${lines.join("\n")}`, placement: "guest", entry: null, prepare: null, name: sname }];
+					const lv: Leaf[] | string = lines.length === 1 ? leaves(lines[0]!, cwd, repo, cfg, 0, false)
+						: [{ cmd: `set -e\n${lines.join("\n")}`, placement: "guest", entry: null, prepare: null, name: sname, produces: false }];
 					if (typeof lv === "string") return bad(lv);
 					const ids: string[] = [];
 					for (const l of lv) {
 						if (tasks.length >= MAX_TASKS) { errors.push(`more than ${MAX_TASKS} tasks`); break; }
 						const tid = `${id}/${i + 1}${lv.length > 1 ? `.${ids.length + 1}` : ""}`;
 						ids.push(tid);
-						tasks.push({ id: tid, job: id, step: sname, name: l.name, cmd: l.cmd, cwd, env, placement: l.placement, entry: l.entry, prepare: l.prepare });
+						tasks.push({ id: tid, job: id, step: sname, name: l.name, cmd: l.cmd, cwd, env, placement: l.placement, entry: l.entry, prepare: l.prepare, produces: l.produces });
 					}
 					steps.push({ name: sname, status: "tasks", reason: null, tasks: ids });
 				});

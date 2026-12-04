@@ -22,7 +22,9 @@ export type Patch = { path: string; append: string };
 type TaskState = "pending" | "cached" | "running" | "passed" | "failed" | "not-run" | "skipped";
 /** keyScope "graph": the memo key covers the entry's import graph plus every non-code file (deps-graph.ts); "tree": every
  * file but other tasks' entries. nodeModules: whether a knode run gets the job's node_modules overlay. */
-type TaskRow = { id: string; job: string; step: string; name: string; placement: Placement; state: TaskState; rc: number | null; ms: number | null; cached: boolean; vm: string | null; reason: string | null; key: string; keyScope: "graph" | "tree"; keyFiles: number; nodeModules: boolean };
+type TaskRow = { id: string; job: string; step: string; name: string; placement: Placement; state: TaskState; rc: number | null; ms: number | null; cached: boolean; vm: string | null; reason: string | null; key: string; keyScope: "graph" | "tree"; keyFiles: number; nodeModules: boolean;
+	/** The job's earlier build tasks (discover.ts `produces`) this task's VM runs first, in order: GitHub runs a job's steps in one workspace. */
+	producers: readonly string[] };
 /** How a job's dependency install is delivered: a host-materialized tree (DepCache) or the command in the guest. */
 type DepRow = { depKey: string; hit: boolean; ms: number; bytes: number; files: number; tarballs: number; peakBufferedBytes: number; scripts: readonly InstallScript[]; error: string | null; packs: PackRow | null };
 
@@ -84,8 +86,10 @@ const MEMO_BATCH = 10, MEMO_BATCHES = 16;
 const GUEST_MAX_MS = 11 * 60_000, GUEST_OUT_MAX = 262144;
 const SSE_MAX_MS = 14 * 60_000;
 const ROOT = "/home/user/w";
-/** A knode failure that real node would not have: workerd forbids code generation from strings in a dynamic worker. */
-const KNODE_TO_GUEST = /Code generation from strings disallowed/;
+/** A knode failure that real node would not have: workerd forbids code generation from strings in a dynamic worker, and
+ * knode lacks some node builtins (prettier imports `v8`). Either reruns the task in the guest (real node). */
+const NODE_BUILTINS = "assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns domain events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl sea sqlite stream string_decoder sys test timers tls trace_events tty url util v8 vm wasi worker_threads zlib";
+const KNODE_TO_GUEST = new RegExp(`Code generation from strings disallowed|Cannot find module '(node:)?(${NODE_BUILTINS.split(" ").join("|")})(/[a-z/_]+)?'`);
 /** R2 multipart part size for a materialized tree (R2: >= 5 MiB, equal parts but the last). */
 const DEP_PART = 8 << 20;
 /** An install the host materializes: npm ci/install with an npm lockfile in the step's own directory. */
@@ -471,17 +475,23 @@ export class CIRunBase extends DurableObject<Env> {
 		for (const t of p.tasks) if (t.entry !== null && t.entry in index.files && !graphOf.has(t.entry)) graphOf.set(t.entry, importGraph(t.entry, has, code));
 		const skipped = new Set(cfg.skip);
 		r.tasks = [];
+		// Build tasks so far per job, with their keys: a later task of the job runs them first in its VM (a knode VM has no
+		// real node, so a task after a guest-placed build runs in the guest), and its key includes theirs.
+		const builds = new Map<string, { id: string; key: string; placement: Placement }[]>();
 		for (const t0 of p.tasks) {
-			const t: Task = { ...t0, placement: placeOf.get(t0.id) ?? t0.placement, cmd: cmdOf.get(t0.id) ?? t0.cmd };
+			const prods = builds.get(t0.job) ?? [];
+			const place = placeOf.get(t0.id) ?? t0.placement;
+			const t: Task = { ...t0, placement: place === "knode" && prods.some((x) => x.placement === "guest") ? "guest" : place, cmd: cmdOf.get(t0.id) ?? t0.cmd };
 			byId.set(t.id, t);
 			const deps = r.installs.filter((i) => i.job === t.job).map((i) => `${i.cmd}@${i.cwd}:${i.lockSha256}:${i.deps?.depKey ?? "guest"}`).join(",");
 			const g = t.entry === null ? null : graphOf.get(t.entry) ?? null;
 			const exact = g !== null && g.exact && t.placement === "knode";
 			const dig = await inputDigest(index, t.entry, entries, exact ? new Set(g.files) : null);
-			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, exact ? "graph" : "tree", dig.digest]));
+			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, exact ? "graph" : "tree", dig.digest, ...(prods.length ? [prods.map((x) => x.key)] : [])]));
+			if (t.produces) builds.set(t.job, [...prods, { id: t.id, key, placement: t.placement }]);
 			const skip = skipped.has(t.name) || skipped.has(t.cmd);
 			const state: TaskState = unsup.has(t.job) ? "not-run" : skip ? "skipped" : "pending";
-			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state, rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : skip ? "skipped by config.skip" : null, key, keyScope: exact ? "graph" : "tree", keyFiles: dig.files, nodeModules: g === null || !g.closed || g.external });
+			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state, rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : skip ? "skipped by config.skip" : null, key, keyScope: exact ? "graph" : "tree", keyFiles: dig.files, nodeModules: g === null || !g.closed || g.external, producers: prods.map((x) => x.id) });
 		}
 		r.jobs = p.jobs.map((j) => ({ ...j, state: "running" as const }));
 		r.state = "running"; await this.#put(r);
@@ -569,12 +579,19 @@ export class CIRunBase extends DurableObject<Env> {
 			// knode tasks that hit a host-V8 limit knode cannot lift (no eval / new Function in the dynamic worker: ajv in
 			// eslint) run again, at once, in a guest shard of their job (real node), next to the run's other shards.
 			const toGuest: TaskRow[] = [];
+			// A build that failed in this VM (rc), or went to the guest ("rerun"): its consumers here fail, or follow it.
+			const buildRc = new Map<string, number | null | "rerun">();
 			type Step = { tag: string; cmd: string; done: (rc: number | null, ms: number | null, out: string, vm: string) => Promise<void> };
 			const steps: Step[] = [];
 			const taskDone = (t: TaskRow) => async (rc: number | null, ms: number | null, out: string, vm: string) => {
-				Object.assign(t, { rc, ms, vm, state: rc === 0 ? "passed" : "failed", reason: rc === null ? "no RC line (the VM stopped before this task)" : t.reason });
+				const pb = t.producers.find((id) => buildRc.has(id));
+				const pbRc = pb === undefined ? undefined : buildRc.get(pb);
+				const reason = rc === null ? "no RC line (the VM stopped before this task)" : pb !== undefined && pbRc !== "rerun" ? `build ${pb} failed in this VM (rc ${String(pbRc)})` : t.reason;
+				Object.assign(t, { rc, ms, vm, state: rc === 0 && (pb === undefined || pbRc === "rerun") ? "passed" : "failed", reason });
 				await this.ctx.storage.put(`log:${t.id}`, out);
-				if (s.placement === "knode" && rc !== 0 && KNODE_TO_GUEST.test(out)) { toGuest.push(t); await this.#event("task", { id: t.id, state: "rerun-guest", rc, ms, vm, tail: out.slice(-400) }); return; }
+				const rerun = s.placement === "knode" && ((rc !== 0 && KNODE_TO_GUEST.test(out)) || pbRc === "rerun");
+				if (byId.get(t.id)!.produces && (rerun || rc !== 0)) buildRc.set(t.id, rerun ? "rerun" : rc);
+				if (rerun) { toGuest.push(t); await this.#event("task", { id: t.id, state: "rerun-guest", rc, ms, vm, after: pb ?? null, tail: out.slice(-400) }); return; }
 				// Memo fill at once (passes only; a failure always runs again; rc comes only from a setup-ok VM), so a warm
 				// run does not wait for this run's slowest shard.
 				if (t.state === "passed") await fill(t);
@@ -600,6 +617,16 @@ export class CIRunBase extends DurableObject<Env> {
 			}
 			const preps = [...new Set(s.tasks.map((t) => byId.get(t.id)!).flatMap((t) => (t.prepare === null ? [] : [`${t.cwd}\0${t.prepare}`])))];
 			preps.forEach((pp, k) => { const [cwd, cmd] = pp.split("\0") as [string, string]; steps.push({ tag: `prepare${k}`, cmd: wrap(`prepare${k}`, cwd, {}, cmd), done: async () => {} }); });
+			// The job's build tasks this shard's tasks come after and does not run itself (another shard's, or a memo hit), in plan order.
+			const inShard = new Set(s.tasks.map((t) => t.id)), needed = new Set(s.tasks.flatMap((t) => t.producers));
+			for (const b of r.tasks.filter((x) => needed.has(x.id) && !inShard.has(x.id))) {
+				const tk = byId.get(b.id)!, tag = `build:${b.id}`;
+				steps.push({ tag, cmd: wrap(tag, tk.cwd, tk.env, s.placement === "knode" ? knodeCmd(tk) : tk.cmd), done: async (rc, ms, out, vm) => {
+					if (rc !== 0) buildRc.set(b.id, s.placement === "knode" && KNODE_TO_GUEST.test(out) ? "rerun" : rc);
+					await this.ctx.storage.put(`log:${b.id}@${vm}`, out);
+					await this.#event("build", { id: b.id, vm, rc, ms, tail: rc === 0 ? "" : out.slice(-400) });
+				} });
+			}
 			for (const t of s.tasks) { const tk = byId.get(t.id)!; steps.push({ tag: t.id, cmd: wrap(t.id, tk.cwd, tk.env, s.placement === "knode" ? knodeCmd(tk) : tk.cmd), done: taskDone(t) }); }
 			const row: ShardRow = { vm: "", placement: s.placement, tasks: s.tasks.length, startMs: Date.now(), endMs: null, setupOk: null, setupMs: null, reroutes: 0, vmResets: 0, loaderResets: 0, recycles: 0, replays: 0, saveErrors: 0, checkout: s.placement === "knode" && sparse ? "sparse" : "full", error: null };
 			r.shards.push(row);

@@ -48,6 +48,23 @@ export function cjsDynImport(src: string): string {
 	return out;
 }
 
+/** Node's module scope binds only exports, require, module, __filename and __dirname (CommonJS; nothing in ESM). knode's
+ * other per-module values (process, console, Buffer, the timers, global, and require in ESM) are globals in node, so a
+ * module may declare its own (`var Buffer = …`, `const global = …`, `const require = createRequire(…)`): they are the
+ * outer factory's parameters and the body runs in an inner function, where a top-level declaration shadows them as it
+ * shadows a global in node instead of a SyntaxError ("Identifier 'Buffer' has already been declared"). */
+const KNODE_GLOBALS = "process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global";
+const CJS_SCOPE = "exports, require, module, __filename, __dirname";
+const ESM_SCOPE = "exports, __r, __knode_imp, __knode_meta";
+/** The factory source for a CommonJS module body (rt.js `run` calls it with these 16 arguments). */
+export function cjsFactory(body: string): string {
+	return `function (${CJS_SCOPE}, ${KNODE_GLOBALS}, __knode_cimp) { return (function (${CJS_SCOPE}) {${body}\n}).call(this, ${CJS_SCOPE}); }`;
+}
+/** The factory source for a transformed ES module body (rt.js `evalEsm` calls it with these 16 arguments). */
+export function esmFactory(body: string): string {
+	return `async function (${ESM_SCOPE}, module, ${KNODE_GLOBALS}, require) { return (async function (${ESM_SCOPE}) {${body}\n}).call(this, ${ESM_SCOPE}); }`;
+}
+
 export function makeEsm(ctx: EsmCtx) {
 	const code = new Map<string, string>(); // module name -> source
 	const kinds = new Map<string, "esm" | "cjs" | "json">();

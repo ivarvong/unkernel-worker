@@ -5,7 +5,7 @@
 // goes back to the guest process over the connection. Design: experiments/nodeperf/DESIGN.md on the experiments-2026-11-29 branch. Off unless KNODE=1 and a LOADER binding.
 import { RpcTarget } from "cloudflare:workers";
 import RT from "./rt.gen.ts";
-import { makeEsm } from "./esm.ts";
+import { cjsFactory, esmFactory, makeEsm } from "./esm.ts";
 import { Overlay, parseDeps, type DepManifest } from "./overlay.ts";
 import type { KernelInstance } from "../../unkernel/js/core/instance.ts";
 
@@ -488,6 +488,8 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 		await fetch1("stat", entryPath);
 		const s = fsv.stat[entryPath];
 		if (typeof s === "string" && !/\.(c?js|mjs|ts)$/.test(entryPath)) { await fetch1("stat", entryPath + ".js"); if (Array.isArray(fsv.stat[entryPath + ".js"])) entryPath += ".js"; }
+		// `node <dir>`: node runs <dir>/index.js (a directory's package.json "main" is not read here).
+		else if (Array.isArray(s) && ((s[0] as number) & 0o170000) === 0o040000) { await fetch1("stat", entryPath + "/index.js"); if (Array.isArray(fsv.stat[entryPath + "/index.js"])) entryPath += "/index.js"; }
 		await fetch1("module", entryPath);
 		if (!mods.has(entryPath)) {
 			await ch.legacy([[8, 2], `node:internal/modules/cjs/loader\n  throw err;\n  ^\n\nError: Cannot find module '${entryPath}'\n    code: 'MODULE_NOT_FOUND'\n\nNode.js v24.22.3 (knode: host V8)\n`]);
@@ -528,12 +530,12 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 				// workerd's {cjs} module type runs hot loops ~25x slower than an ESM module (measured, wd/ A/B), so a
 				// strict-mode source goes in {js}; a sloppy one keeps {cjs} for its semantics.
 				const strict = /^(\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(['"])use strict\2/.test(src);
-				if (strict) modules[`u${n}.js`] = { js: `export default function (exports, require, module, __filename, __dirname, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, __knode_cimp) {${body}\n};` };
-				else modules[`u${n}.cjs`] = { cjs: `module.exports = function (exports, require, module, __filename, __dirname, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, __knode_cimp) {${body}\n};` };
+				if (strict) modules[`u${n}.js`] = { js: `export default ${cjsFactory(body)};` };
+				else modules[`u${n}.cjs`] = { cjs: `module.exports = ${cjsFactory(body)};` };
 				main += `import m${n} from "./u${n}.${strict ? "js" : "cjs"}";\n`;
 			});
 			const en = [...esm.code.keys()];
-			en.forEach((n, k) => { modules[`e${k}.js`] = { js: `export default async function (exports, __r, __knode_imp, __knode_meta, module, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, global, require) {${esm.code.get(n)}\n};` }; main += `import e${k} from "./e${k}.js";\n`; });
+			en.forEach((n, k) => { modules[`e${k}.js`] = { js: `export default ${esmFactory(esm.code.get(n)!)};` }; main += `import e${k} from "./e${k}.js";\n`; });
 			main += `export default makeEntry({ ${paths.map((p, n) => `${JSON.stringify(p)}: m${n}`).join(", ")} }, { ${en.map((n, k) => `${JSON.stringify(n)}: e${k}`).join(", ")} }, ${isEsm ? JSON.stringify(esm.nameOf(entryPath)) : "null"});\n`;
 			modules["main.js"] = main;
 			worker = loader.get(`knode-${digest}`, () => ({ compatibilityDate: "2026-11-23", compatibilityFlags: ["nodejs_compat"], mainModule: "main.js", modules, globalOutbound: null, ...(ckb ? { env: { CK: ckBinding(ckb) } } : {}) }));
