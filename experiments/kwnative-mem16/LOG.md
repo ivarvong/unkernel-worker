@@ -1,0 +1,18 @@
+# Wave 9 LOG (kwnative mem16)
+- step0 (start): worktree kwnative-git @03c2fea; uncommitted cloudflare.config.ts == cloudflare.config.unkernel-aot2.ts and warm.ts KERNEL_SHA b20ac666 (kwnative kernel) carried from wave 7/8 deploy setup. index.ts:851 clamp [64,128] confirmed.
+- step1a: src/run-mem.ts runMemoryMiB (floor 16 iff nativeExec on, else 64; max 128; default MEMORY_MIB=96 unchanged — NB code default is 96 not 64), index.ts:851 uses it, test/run-mem.test.ts; npm run check rc=0 (21 tests)
+- step3a: sqlite-amalgamation-3480000.zip sha256 d9a15a42… (= alpine 3.21.10 apk sqlite-3.48.0-r4) into cs/kw/sqlite; build-sqlite.sh started
+- 06:19 sqlite3.kwlibc.wasm built in 14 s (kwcc -O2 -s, THREADSAFE=0, OMIT_LOAD_EXTENSION, FTS5/RTREE/MATH): 1,847,422 B sha256 dea6d3a4…; slot10 (was empty) written with kwsha section
+- 06:21 deploy1: npm run check rc=0 && cf deploy -> unkernel-aot2 vf581567e (upload 35.6 MB / gz 11.8 MB; sqlite3 slot10, 16 MiB floor)
+- 06:23 m16-a: 16 MiB REFUSED by host guard unkernel/js/core/kernel.ts:1450 'not enough memory for the 1.8 MiB initrd (have 16 MiB, need at least 46 MiB)' — kernel requires kernelEnd+32 MiB+initrd
+- 06:26 m24-a refused by same guard (need 46). m46-a boots: MemTotal 35188 kB, used 7412 kB (=> kernel image ~11 MiB + 32 MiB guard). m48-a: boot OK, python3 cpu.py sum=be753732231f (memEnd 19.3 MB), git status b7f73e13b3520088, fsck --full empty (memEnd 36.7 MB) — all = wave-7 container outputs; 0 memLimitLogs, saveErrors 0
+- 06:28 undici @9f380873 (37,906 objects, 18.05 MiB pack) bundled in alpine:3.21.10 (git 2.47.3): undici.bundle 17,849,794 B sha256 d26dab80…; PUT to kwn64 /data/b/undici.bundle, sha verified in guest
+- 06:31 container git1 (alpine:3.21.10 --cpus 1, git 2.47.3, clone of same bundle, in-pack 37810): status 4b5a5948be484138 log 023103fb588647ee diff 08d411c602659b0b fsck empty repack in-pack 37810; fsck walls corrupted (17.69/-15.42/1.15 s: guest clock step) -> rerun with GNU time %e/%U/%S
+- 06:35 sq/work.sql: 51,000 INSERTs in one transaction + 2 indexes + 3 JOIN/GROUP BY queries + UPDATE/DELETE + integrity_check
+- 06:37 container sqlite 3.48.0 (--cpus 1): work.sql wall 0.1898 s median [0.1898,0.1869,0.1930], maxrss ~6.1 MB, output sha 58d0066c7dbac240 (full sq/lx.out, 2.5 MB db)
+- 06:39 bench-git48 (killed by pid after repack): status/log/diff/fsck x3 pairs all on isolate 9aedf68e, 0 memLimitLogs, saveErrors 0; fsck memEnd 70,778,880 B. REPACK at 48 MiB: pack-objects memEnd 111,017,984 B -> isolate memory reset (12 memLimitLogs, saveErrors 4, fsync EIO in guest); R3 request: 'isolate exceeded its memory limit'. repack -a -d -f on undici NOT unlocked (111 MB wasm + >=46 MiB guest > 128 MB)
+- 06:42 prod sqlite3 first light (48 MiB, isolate 0f2a382f): --version identical to alpine's (source id d2fe6b05…), work.sql rc=0, output sha 58d0066c7dbac240 = container, t.db 2,519,040 B = container, memEnd 17.7 MB
+- 06:45 bench-sq48: per-run (R6-R1)/5 = 1.410, 1.006, 0.878 s (median 1.006); x20 in one request: 20/20 sha 58d0066c7dbac240, entry ms median 938 [846..1046]; all 41 runs bit-exact, isolate 0f2a382f throughout (isolateRun 7..13), 0 memLimitLogs, saveErrors 0; memEnd 17.7 MB
+- 06:49 repack: all 4 repack requests (R1-1, R3-1, R1-2, R3-2) failed 'isolate exceeded its memory limit' (the 3 after R1-1 returned only {failed}); = 4 isolate resets. git medians computed (an-git48.txt)
+- 06:51 NATIVE_MIN_MIB 16 -> 48 (measured guard); deploy2: npm run check rc=0 && cf deploy -> unkernel-aot2 v411b937b
+- 06:56 RESULT.md written
