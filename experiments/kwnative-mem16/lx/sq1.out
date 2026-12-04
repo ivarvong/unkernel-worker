@@ -1,0 +1,7 @@
+3.48.0 2025-01-14 11:05:00 d2fe6b05f38d9d7cd78c5d252e99ac59f1aea071d669830c1ffe4e8966e84010 (64-bit)
+aarch64
+3.21.10
+LX sq n=1 s=0.1898 time=[0.18 0.16 0.01 6084kB] out=58d0066c7dbac240
+LX sq n=2 s=0.1869 time=[0.18 0.16 0.00 6008kB] out=58d0066c7dbac240
+LX sq n=3 s=0.1930 time=[0.19 0.16 0.01 6212kB] out=58d0066c7dbac240
+-rw-r--r-- 1 root root 2519040 Dec  4 06:25 /root/t.db

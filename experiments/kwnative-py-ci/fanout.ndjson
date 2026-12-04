@@ -1,0 +1,4 @@
+{"tag": "F1", "wall_s": 7.279, "shards": 16, "ran": 1329, "failLines": 0, "codes_nonzero": 0, "saveErrors": 0, "memLimitLogs": 0, "recycles_replays": 0, "isolates": 16, "rc": 0}
+{"tag": "F2", "wall_s": 5.755, "shards": 16, "ran": 1329, "failLines": 0, "codes_nonzero": 0, "saveErrors": 0, "memLimitLogs": 0, "recycles_replays": 0, "isolates": 16, "rc": 0}
+{"tag": "F3", "wall_s": 5.852, "shards": 16, "ran": 1329, "failLines": 0, "codes_nonzero": 0, "saveErrors": 0, "memLimitLogs": 0, "recycles_replays": 0, "isolates": 16, "rc": 0}
+{"tag": "NEG", "wall_s": 5.541, "shards": 16, "ran": 1329, "failLines": 1, "codes_nonzero": 1, "saveErrors": 0, "memLimitLogs": 0, "recycles_replays": 0, "isolates": 16, "rc": 1}

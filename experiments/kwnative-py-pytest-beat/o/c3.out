@@ -1,0 +1,3 @@
+run=1 rc=0 wall=81.805 8665 passed, 400 skipped, 741 xfailed in 64.36s (0:01:04)
+run=2 rc=0 wall=48.233 8665 passed, 400 skipped, 741 xfailed in 63.78s (0:01:03)
+run=3 rc=0 wall=64.292 8665 passed, 400 skipped, 741 xfailed in 63.25s (0:01:03)

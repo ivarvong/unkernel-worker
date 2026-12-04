@@ -1,0 +1,57 @@
+IMP6 ok 3.48.0 True True 446a6dd599f0b89f
+rc=0
+xz0=205388:1c9b22c76e0008c0
+xz1=205304:bbea18cba14f314b
+xz3=205292:867274ca95230f7f
+xz2147483649=205120:3fa6cccbf66eae9c
+chk0=4320:39264dcb3f46a732
+chk1=4324:a2a68a36d4e9fa6e
+chk10=4352:6f1d0167f0598c46
+alone=207293:aaebd29c22b1ddd2
+raw_delta=207899:52af5952e314c27b
+raw_rt=True
+xz_x86bcj=205304:de96d1effb9ee7ac
+props=10
+multi=True
+inc=True
+maxlen=1000:False
+enc_inc=205304:bbea18cba14f314b
+filebytes=4400:7672aed9b142fd3d
+file=True
+corrupt_mid=LZMAError:Corrupt input data
+corrupt_tail=LZMAError:Corrupt input data
+bad_magic=LZMAError:Input format not supported by decoder
+truncated=LZMAError:Compressed data ended before the end-of-stream marker was reached
+garbage=LZMAError:Input format not supported by decoder
+memlimit=LZMAError:Memory usage limit exceeded
+lzma sha 6ef89ed9972e4f80ef2996d7037104f0056e4da4c2eab283e0e138a1afc0ac66
+rc=0
+c1=224760:3c4cb71e8071038f c9=214069:4b072909f344e074 multi=True inc_partial=0 inc=True file=True filesz=5949 crc=OSError:Invalid data stream blk=OSError:Invalid data stream
+bz2 sha 479058e0f7f8dc06530e8df8881c6841aaa8f45b5a5fba1d5b126dd16ca760a8
+rc=0
+n 10000 rows ('E', 2563, 27076, 1272984.66, 496.6776, 'nffdcbd2') top ('c0133', 18001.12, 1) plan ['SEARCH ord USING INDEX ord_cust (cust=?)'] size 434176
+sqlite 3.48.0 sha 838eeb923936508fbfd39a875c7db3c54e30bc8975369929596c7348b4d8df57
+rc=0
+CPU pystone=0.073 fib27=0.041 nbody50k=0.316 churn=0.134 in=0.564 sum=be753732231f
+rc=0
+IMPORTS ok
+rc=0
+tree_a 1eda6ab9d6ba01c7da30264e7cee7a01b5e332c6bd8550ed25b0f8cb28891f17 tree_b ff823eda38204570c177ca0ca7a4ccd9e7fe01326fb0e8d6bb8b47c85086bfff files_a 31 files_b 31
+diff_ruN rc=1 106737 da4df970e0d57003fe29b2185ad1ea0dce590a7e985f74048f23ac4180e7993b
+diff_u_file rc=1 14573 ba6beb7e6516aa696fa30594989fe59d7ad93d4675d3588234cab498be12412d
+diff_normal rc=1 96089bf10fd89e955b8480b11cb2f4185814a4c799cf405d1bab4ce90fc504ac
+diff_label rc=1 3e423209f799f7808aa615d680b4a77a8b7b743914c3582176eb2be9e93990a7
+diff_same rc=0 0
+Binary files c/blob_a.bin and c/blob_b.bin differ
+diff_binary rc=1
+diff: a/nonexistent: No such file or directory
+diff: b/x: No such file or directory
+diff_missing
+patch_dry rc=0 460e7e6851a72e8430df2e02ff5cb420cdea2f25138475e29659688a9ff4734d tree 1eda6ab9d6ba01c7da30264e7cee7a01b5e332c6bd8550ed25b0f8cb28891f17
+patch_apply rc=0 5e8ee3319a4f91000ca4ba68e2342b5c5506ffc9a52a070c1fdc3fd00706f522
+patched_tree ff823eda38204570c177ca0ca7a4ccd9e7fe01326fb0e8d6bb8b47c85086bfff equals_b yes
+patch_R rc=0
+reversed_tree 1eda6ab9d6ba01c7da30264e7cee7a01b5e332c6bd8550ed25b0f8cb28891f17 equals_a yes
+patch_already_reversed_ok rc=0
+patch_reapply rc=1 rej=17
+rc=0

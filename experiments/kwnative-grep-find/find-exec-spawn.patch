@@ -1,0 +1,73 @@
+--- a/find/exec.c
++++ b/find/exec.c
+@@ -20,6 +20,8 @@
+ 
+ /* system headers. */
+ #include <assert.h>
++#include <spawn.h>
++extern char **environ;
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <signal.h>
+@@ -310,36 +312,32 @@
+       signal (SIGCHLD, SIG_DFL);
+     }
+ 
+-  child_pid = fork ();
+-  if (child_pid == -1)
+-    error (EXIT_FAILURE, errno, _("cannot fork"));
+-  if (child_pid == 0)
+-    {
+-      /* We are the child. */
+-      assert (NULL != execp->wd_for_exec);
+-      if (!prep_child_for_exec (execp->close_stdin, execp->wd_for_exec))
+-	{
+-	  _exit (1);
+-	}
+-      else
+-	{
+-	  if (fd_leak_check_is_enabled ())
+-	    {
+-	      complain_about_leaky_fds ();
+-	    }
+-	}
++  /* kwlibc (wasm64) has no fork: start the child with posix_spawnp, whose file actions do what
++     prep_child_for_exec does in a forked child (stdin from /dev/null, the exec directory). */
++  {
++    posix_spawn_file_actions_t fa;
++    int e;
++    assert (NULL != execp->wd_for_exec);
++    posix_spawn_file_actions_init (&fa);
++    if (execp->close_stdin)
++      posix_spawn_file_actions_addopen (&fa, 0, "/dev/null", O_RDONLY, 0);
++    if (execp->wd_for_exec->desc >= 0)
++      posix_spawn_file_actions_addfchdir_np (&fa, execp->wd_for_exec->desc);
++    else
++      posix_spawn_file_actions_addchdir_np (&fa, execp->wd_for_exec->name);
++    e = bc_args_exceed_testing_limit (argv) ? E2BIG
++        : posix_spawnp (&child_pid, argv[0], &fa, NULL, argv, environ);
++    posix_spawn_file_actions_destroy (&fa);
++    if (e != 0)
++      {
++        /* as the forked child did: report, then count it as a child that exited 1 */
++        error (0, e, "%s", safely_quote_err_filename (0, argv[0]));
++        execp->last_child_status = 1 << 8;
++        child_pid = -1;
++      }
++  }
+ 
+-      if (bc_args_exceed_testing_limit (argv))
+-	errno = E2BIG;
+-      else
+-	execvp (argv[0], argv);
+-      /* TODO: use a pipe to pass back the errno value, like xargs does */
+-      error (0, errno, "%s",
+-	     safely_quote_err_filename (0, argv[0]));
+-      _exit (1);
+-    }
+-
+-  while (waitpid (child_pid, &(execp->last_child_status), 0) == (pid_t) -1)
++  while (child_pid != -1 && waitpid (child_pid, &(execp->last_child_status), 0) == (pid_t) -1)
+     {
+       if (errno != EINTR)
+ 	{

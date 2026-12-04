@@ -1,0 +1,4 @@
+== P2-py7s03 http 8.96s mem=64 iso=None isolateRun=6 recycles=1 replays=0 synced=None saveErrors=None memLimitLogs=0 err=Error: Durable Object's isolate exceeded its memory limit and was reset.
+    at SqlStorage.exec (file:///bundle/index.js:36456:15)
+    at ensureDiskTables (file:///bundle/index.js:29118:7)
+    at SqlS

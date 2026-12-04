@@ -1,0 +1,22 @@
+git version 2.54.1
+aarch64
+8
+a5a7dc084d4d2b7932e85ca049c5204e50a2c721
+overlay          98G   19G   74G  21% /
+LX status n=1 s=0.0028 out=b7f73e13b3520088
+LX status n=2 s=0.0027 out=b7f73e13b3520088
+LX status n=3 s=0.0028 out=b7f73e13b3520088
+LX log n=1 s=0.0032 out=6918b78275261247
+LX log n=2 s=0.0031 out=6918b78275261247
+LX log n=3 s=0.0032 out=6918b78275261247
+LX diff n=1 s=0.0153 out=96af7d9be18bf689
+LX diff n=2 s=0.0151 out=96af7d9be18bf689
+LX diff n=3 s=0.0159 out=96af7d9be18bf689
+LX fsck n=1 s=0.3752 out=e3b0c44298fc1c14
+LX fsck n=2 s=0.3752 out=e3b0c44298fc1c14
+LX fsck n=3 s=0.3764 out=e3b0c44298fc1c14
+LX repack n=1 s=1.7874 out=in-pack: 7874
+LX repack n=2 s=1.8031 out=in-pack: 7874
+LX repack n=3 s=1.8059 out=in-pack: 7874
+	Maximum resident set size (kbytes): 16712
+	Maximum resident set size (kbytes): 27424

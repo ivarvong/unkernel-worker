@@ -1,0 +1,139 @@
+./bench.sh: line 6: declare: -A: invalid option
+declare: usage: declare [-afFirtx] [-p] [name[=value] ...]
+./bench.sh: line 9: declare: -A: invalid option
+declare: usage: declare [-afFirtx] [-p] [name[=value] ...]
+== C-R1-1 http 5.01s mem=48 asked=None boot=17 iso=64214218 isolateRun=4 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=0 code=0 runs=[] out=0be90a471098a813
+== C-R6-1 http 25.86s mem=48 asked=None boot=22 iso=64214218 isolateRun=5 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=101 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2487 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=14526 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813
+== D-R1-1 http 5.66s mem=48 asked=None boot=21 iso=64214218 isolateRun=6 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2884 code=0 runs=[] out=0be90a471098a813
+== D-R6-1 http 25.86s mem=48 asked=None boot=20 iso=64214218 isolateRun=7 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2348 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=14871 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813
+== Q-R1-1 http 6.40s mem=48 asked=None boot=21 iso=64214218 isolateRun=8 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=3491 code=0 runs=[] out=0be90a471098a813
+== Q-R6-1 http 26.88s mem=48 asked=None boot=23 iso=64214218 isolateRun=9 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=202 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=3015 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=14457 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=8551 code=0 runs=[] out=0be90a471098a813
+== C-R1-2 http 5.27s mem=48 asked=None boot=25 iso=64214218 isolateRun=10 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=0 code=0 runs=[] out=0be90a471098a813
+== C-R6-2 http 26.08s mem=48 asked=None boot=28 iso=64214218 isolateRun=11 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=15140 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=10991 code=0 runs=[] out=0be90a471098a813
+== D-R1-2 http 4.89s mem=48 asked=None boot=18 iso=64214218 isolateRun=12 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2012 code=0 runs=[] out=0be90a471098a813
+== D-R6-2 http 26.01s mem=48 asked=None boot=23 iso=64214218 isolateRun=13 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2444 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=14525 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813
+== Q-R1-2 http 4.90s mem=48 asked=None boot=23 iso=64214218 isolateRun=14 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=101 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=1985 code=0 runs=[] out=0be90a471098a813
+== Q-R6-2 http 25.54s mem=48 asked=None boot=27 iso=64214218 isolateRun=15 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2407 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=14197 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813
+== C-R1-3 http 5.20s mem=48 asked=None boot=26 iso=64214218 isolateRun=16 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=2530 code=0 runs=[] out=0be90a471098a813
+== C-R6-3 http 27.77s mem=48 asked=None boot=24 iso=64214218 isolateRun=17 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=3192 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=15295 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813
+== D-R1-3 http 5.58s mem=48 asked=None boot=23 iso=64214218 isolateRun=18 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=101 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=3291 code=0 runs=[] out=0be90a471098a813
+== D-R6-3 http 27.24s mem=48 asked=None boot=19 iso=64214218 isolateRun=19 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=1 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=7099 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=14011 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813
+== Q-R1-3 http 6.24s mem=48 asked=None boot=20 iso=64214218 isolateRun=20 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=100 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=1 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=3428 code=0 runs=[] out=0be90a471098a813
+== Q-R6-3 http 25.87s mem=48 asked=None boot=23 iso=64214218 isolateRun=21 recycles=0 replays=0 synced=True saveErrors=0 memLimitLogs=0 err=None
+  [0] ms=200 code=0 runs=[] out=ok
+  [1] ms=0 code=0 runs=[('/data/wasm/lbin/zstd', 'exit', 0, 13172736)] out=prep
+  [2] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [3] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [4] ms=6959 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [5] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [6] ms=0 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [7] ms=13821 code=0 runs=[('/data/wasm/lbin/qjs', 'exit', 0, 22413312)] out=
+  [8] ms=0 code=0 runs=[] out=0be90a471098a813

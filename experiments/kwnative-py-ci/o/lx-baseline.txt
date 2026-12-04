@@ -1,0 +1,5 @@
+Python 3.12.16 (main, Oct 27 2026, 12:43:28) [GCC 14.2.0]
+aarch64
+LX n=1 wall=20.465 Ran 1329 tests in 3.754s OK (skipped=181) 
+LX n=2 wall=3.987 Ran 1329 tests in 3.784s OK (skipped=181) 
+LX n=3 wall=3.961 Ran 1329 tests in 3.764s OK (skipped=181) 
