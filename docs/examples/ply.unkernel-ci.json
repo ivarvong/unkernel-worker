@@ -1,0 +1,56 @@
+{
+	"version": 1,
+	"shards": 16,
+	"cache": {
+		"key": [
+			"package-lock.json"
+		],
+		"apk": [
+			"git",
+			"git-daemon",
+			"nodejs",
+			"npm"
+		],
+		"install": [
+			"npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1",
+			"./node_modules/.bin/tsc -p tsconfig.json"
+		],
+		"warm": [
+			"./node_modules/.bin/vitest run test/pure.test.js"
+		]
+	},
+	"setup": [
+		"mkdir -p /data/w/tmp",
+		"git config --global user.name ply && git config --global user.email ply@example.com",
+		"./node_modules/.bin/tsc -p tsconfig.json"
+	],
+	"defaults": {
+		"memoryMiB": 96,
+		"swap": "512M",
+		"timeoutSec": 600,
+		"weight": 30,
+		"env": {
+			"TMPDIR": "/data/w/tmp",
+			"GIT_AUTHOR_NAME": "ply",
+			"GIT_AUTHOR_EMAIL": "ply@example.com",
+			"GIT_COMMITTER_NAME": "ply",
+			"GIT_COMMITTER_EMAIL": "ply@example.com"
+		}
+	},
+	"autoJobModeAbove": 200,
+	"jobs": [
+		{
+			"generate": "vitest",
+			"glob": "test/**/*.test.js",
+			"weights": "test/durations.json",
+			"name": "{file}"
+		},
+		{
+			"name": "test:fuzz-pinned",
+			"run": "node test/fuzz/pinned.mjs"
+		}
+	],
+	"actions": {
+		"workflow": "ci.yml"
+	}
+}

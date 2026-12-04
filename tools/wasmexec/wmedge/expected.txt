@@ -1,0 +1,7 @@
+i reopen: w1=4096 f2=ok w2=4 pread=16 bytes=AABBBBAAAAAAAAAA
+i' reopen O_TRUNC: pread=0
+ii ftruncate: rc=0 shrink pread=100 grow pread=300 hash=3558669407 b[150]=0
+iii rename: rc=0 pread=5000 hash=1870141105
+iii unlink: rc=0 pread=5000 hash=1870141105
+iv cap: wrote=1572864 pread@1000=4096/2634895981 pread@end=4096/3106334973 pwrite=2 after=8/3340252654
+v pwrite extend: pread=12 hash=3607641450

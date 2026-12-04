@@ -72,8 +72,37 @@ const HOP = new Set(["host", "connection", "keep-alive", "proxy-connection", "pr
 interface GatewayIo { send(bytes: Uint8Array): Promise<void>; reply(status: number, text: string): Promise<void>; finish(err: Error | null): void; closed(): boolean }
 type GatewayHandler = (lines: string[], body: Uint8Array, io: GatewayIo) => Promise<void>;
 
-function gateway(ev: NetConnectionEvents, log: (m: string) => void, policy: EgressPolicy, onEnd: () => void): NetConnection {
-	return httpServer(ev, log, onEnd, (lines, body, io) => handleHttps(lines, body, io, log, policy));
+/** Host-side dependency trees (src/ci-server/run.ts DepCache): GET http://GATEWAY/ukdeps/<64 hex> streams the
+ * deterministic node_modules tar for that key from the DepCache entrypoint (Workers Caching, then R2). Content
+ * addressed and read-only; null (the route answers 404) when the VM has no DepCache. */
+export type DepsFetcher = { fetch(req: string): Promise<Response> };
+const DEPS_PATH = /^\/ukdeps\/([0-9a-f]{64})$/;
+
+function gateway(ev: NetConnectionEvents, log: (m: string) => void, policy: EgressPolicy, onEnd: () => void, deps: DepsFetcher | null): NetConnection {
+	return httpServer(ev, log, onEnd, (lines, body, io) => {
+		const [method = "", target = ""] = lines[0]!.split(" ");
+		const d = DEPS_PATH.exec(target);
+		return d ? handleDeps(method, d[1]!, io, log, deps) : handleHttps(lines, body, io, log, policy);
+	});
+}
+
+async function handleDeps(method: string, key: string, { send, reply, finish, closed }: GatewayIo, log: (m: string) => void, deps: DepsFetcher | null): Promise<void> {
+	if (method !== "GET") return reply(405, "gateway: only GET");
+	if (!deps) return reply(404, "gateway: no DepCache");
+	const t = Date.now();
+	const r = await deps.fetch(`https://deps/deps/${key}`);
+	log(`[gw] deps ${key.slice(0, 12)} -> ${r.status} ${(r.headers.get("cf-cache-status") ?? "-").toUpperCase()} ${Date.now() - t}ms`);
+	if (!r.ok || !r.body) { await r.body?.cancel(); return reply(r.status === 404 ? 404 : 502, "gateway: deps not available"); }
+	const len = r.headers.get("content-length");
+	await send(new TextEncoder().encode(`HTTP/1.1 200 OK\r\ncontent-type: application/x-tar\r\n${len ? `content-length: ${len}\r\n` : ""}connection: close\r\n\r\n`));
+	const rd = r.body.getReader();
+	for (;;) {
+		const { done: d, value } = await rd.read();
+		if (d || closed()) break;
+		await send(value);
+	}
+	if (closed()) void rd.cancel().catch(() => {});
+	finish(null);
 }
 
 /** One HTTP/1.1 request per connection, read whole (head and body capped), then `handler`. */
@@ -409,7 +438,7 @@ const refused = (ev: NetConnectionEvents, why: string): NetConnection => {
 	return { write() {}, end() {}, destroy() {}, pause() {}, resume() {}, buffered: 0 };
 };
 
-export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null, traceRef: TraceRef = noTrace): NetBackend & { llmStats: LlmGatewayStats } {
+export function socketsBackend(log0: (m: string) => void = () => {}, policy: EgressPolicy = STRICT_EGRESS, llm: LlmGatewayConfig | null = null, traceRef: TraceRef = noTrace, deps: DepsFetcher | null = null): NetBackend & { llmStats: LlmGatewayStats } {
 	const llmStats: LlmGatewayStats = { requests: 0, refused: 0, bytesUp: 0, bytesDown: 0, upstreamMs: 0, inputTokens: 0, outputTokens: 0 };
 	// The guest decides how often these lines happen: at most LOG_MAX of them per VM (logs are an array or Workers Logs).
 	let logged = 0;
@@ -422,7 +451,7 @@ export function socketsBackend(log0: (m: string) => void = () => {}, policy: Egr
 		llmStats,
 		connect({ host, port }, ev) {
 			if (conns >= MAX_CONNS) { log(`[net] refused ${host}:${port}: ${MAX_CONNS} connections open`); return refused(ev, "too many connections"); }
-			if (host === GATEWAY && port === 80) { conns++; let ended = false; return gateway(ev, log, policy, () => { if (!ended) { ended = true; conns--; } }); }
+			if (host === GATEWAY && port === 80) { conns++; let ended = false; return gateway(ev, log, policy, () => { if (!ended) { ended = true; conns--; } }, deps); }
 			if (llm && host === LLM_GATEWAY_ADDR && port === 80) {
 				conns++; let ended = false;
 				return httpServer(ev, log, () => { if (!ended) { ended = true; conns--; } }, (lines, body, io) => handleLlm(lines, body, io, log, llm, llmStats, traceRef));

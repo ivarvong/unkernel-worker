@@ -6,9 +6,12 @@
 // what it needs comes in as arguments. Plain JavaScript; the requests it sends are kwrun's wire format
 // (tools/wasmexec/kwrun.c), whoever answers them.
 //
-// wasiRun(mod, { argv, environ, sys }, zlib, createHash): instantiate `mod`, run its _start to the end, and
-// resolve with { code, trap, calls, deferred, memBytes, ms }. sys(frame) -> reply sends one request.
-export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
+// wasiRun(mod, { argv, environ, sys, memory, wholeCap }, zlib, createHash): instantiate `mod`, run its _start to the
+// end, and resolve with { code, trap, calls, deferred, memBytes, ms, at }. sys(frame) -> reply sends one request.
+// `memory` (optional): the run's memory, for a module whose memory was turned into the import env.memory
+// (src/wasmexec.ts patchMemory), with a maximum so memory.grow past it fails. `wholeCap` (optional): the most bytes of
+// small files held whole for this run (default: no cap).
+export async function wasiRun(mod, { argv, environ, sys, memory = null, wholeCap = Infinity }, zlib, createHash) {
 	const OP = { EXIT: 1, WRITEV: 2, READ: 3, PREAD: 4, PWRITE: 5, OPENAT: 6, CLOSE: 7, SEEK: 8, FSTAT: 9, FSTATAT: 10, GETDENTS: 11, MKDIRAT: 12, UNLINKAT: 13, RENAMEAT: 14, GETFL: 15, READLINKAT: 16, FTRUNCATE: 17, FSYNC: 18, BATCH: 19, CHMOD: 20, UTIMENS: 21, DUP: 22, SYMLINKAT: 23, LINKAT: 24, UMASK: 25 };
 	// Linux errno -> WASI errno
 	const EMAP = { 1: 63, 2: 44, 5: 29, 9: 8, 11: 6, 12: 48, 13: 2, 16: 10, 17: 20, 18: 75, 20: 54, 21: 31, 22: 28, 24: 33, 25: 59, 27: 22, 28: 51, 29: 70, 30: 69, 31: 34, 32: 64, 36: 37, 38: 52, 39: 55, 40: 32, 95: 58, 110: 73 };
@@ -16,6 +19,9 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 	const ftype = (mode) => { switch (mode & 0o170000) { case 0o060000: return 1; case 0o020000: return 2; case 0o040000: return 3; case 0o100000: return 4; case 0o140000: return 6; case 0o120000: return 7; case 0o010000: return 6; default: return 0; } }; // a FIFO is a stream socket: wasi-libc's S_IFIFO is its S_IFSOCK
 	class Exit { constructor(c) { this.code = c; } }
 	const enc = new TextEncoder(), dec = new TextDecoder();
+	// I/O chunk, bytes: the most a read, pread, write or pwrite moves per request (src/wasmexec.ts MAX_FRAME is 2 MiB).
+	const MiB = 1048576, IOCH = MiB, WHOLE_CAP = wholeCap;
+	const mibEnv = (k, d) => { const e = environ.find((x) => x.startsWith(k + "=")); const n = e ? Number(e.slice(k.length + 1)) : d; return Number.isFinite(n) && n >= 0 ? n : d; };
 
 	function wasi(st) {
 		const { sys } = st;
@@ -52,6 +58,7 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 		async function callRaw(op, fields, tail, bg) {
 			if (ra && !bg) await settleRa();
 			const t = performance.now();
+			if (!st.firstSysAt) st.firstSysAt = Date.now();
 			const r = await sys(req(op, fields, tail));
 			st.calls++; if (!bg) st.sysMs += performance.now() - t;
 			const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
@@ -100,7 +107,7 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 		async function rbRead(f, fd, ip, n, nr) {
 			const want = iovLen(ip, n);
 			if (!f.buf || f.pos < f.at || f.pos >= f.at + f.buf.length) {
-				const r = await call(OP.PREAD, [fd, Math.max(Math.min(want, 4 << 20), RB), BigInt(f.pos)]);
+				const r = await call(OP.PREAD, [fd, Math.max(Math.min(want, IOCH), RB), BigInt(f.pos)]);
 				if (r.ret < 0) return werr(r.ret);
 				f.buf = r.data; f.at = f.pos;
 			}
@@ -123,9 +130,10 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			d.setBigUint64(p + 40, sv.getBigUint64(40, true), true); d.setBigUint64(p + 48, sv.getBigUint64(48, true), true); d.setBigUint64(p + 56, sv.getBigUint64(56, true), true);
 		};
 		const iovs = (p, n) => { const d = dv(), a = []; for (let i = 0; i < n; i++) a.push([d.getUint32(p + 8 * i, true), d.getUint32(p + 8 * i + 4, true)]); return a; };
-		const gather = (p, n) => { const a = iovs(p, n), t = a.reduce((s, x) => s + x[1], 0), b = new Uint8Array(t), m = u8(); let o = 0; for (const [q, l] of a) { b.set(m.subarray(q, q + l), o); o += l; } return b; };
 		const scatter = (p, n, data) => { const a = iovs(p, n), m = u8(); let o = 0; for (const [q, l] of a) { const k = Math.min(l, data.length - o); if (k <= 0) break; m.set(data.subarray(o, o + k), q); o += k; } return o; };
 		const iovLen = (p, n) => iovs(p, n).reduce((s, x) => s + x[1], 0);
+		// bytes [at, at + len) of the iovec list, copied (len <= IOCH)
+		const gatherAt = (p, n, at, len) => { const b = new Uint8Array(len), m = u8(); let o = 0, pos = 0; for (const [q, l] of iovs(p, n)) { const s0 = Math.max(at - pos, 0), k = Math.min(l - s0, len - o); if (s0 < l && k > 0) { b.set(m.subarray(q + s0, q + s0 + k), o); o += k; } pos += l; if (o >= len) break; } return b; };
 		// fd 4 is kwrun's cwd, named by its absolute path (PWD) so wasi-libc's longest-prefix match sends absolute paths
 		// under it to fd 4 and everything else to "/"; "." as a name made old wasi-libc resolve absolute paths against it.
 		const pwd = (st.environ.find((e) => e.startsWith("PWD=")) ?? "PWD=.").slice(4);
@@ -173,6 +181,48 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			dv().setUint32(nr, scatter(ip, n, all), true); return 0;
 		}
 		const rcDrop = (fd) => { if (!rcFiles.delete(fd)) return; for (const k of rc.keys()) if (k.startsWith(fd + ":")) rc.delete(k); };
+		// Write mirror for files this program creates (env KWWM=<window MiB>, at most 16; off by default): a file opened
+		// O_CREAT|O_EXCL for writing is new and private to this run, so every byte of it passed through fd_write/fd_pwrite
+		// here; preads of it (index-pack re-reads the pack it is writing, one pread per object) are served from a window
+		// of it: an LRU of 64 KiB blocks over all such files, KWWM MiB in total, so a file of any size stays inside the
+		// budget. A block holds bytes [0, n) of itself, all written here; a pread any of whose bytes is not held goes to
+		// the guest. Writes still go to the guest (deferred, in order, before that pread). A file's blocks are dropped on
+		// close, truncate, read() or dup through the fd, and when any other open (by any path, O_TRUNC included) lands on
+		// the same file (dev:ino from the open's stat; unknown stat drops every mirror).
+		const WMB = 65536, WMWIN = Math.min(mibEnv("KWWM", 0), 16) * MiB, WMN = Math.floor(WMWIN / WMB);
+		const wm = new Map(); // fd -> { len, pos, key: "dev:ino" }
+		const wmLru = new Map(); // "fd:block" -> { d: Uint8Array(WMB), n }; Map order = LRU
+		const inode = (sb) => { const v = new DataView(sb.buffer, sb.byteOffset, 16); return v.getBigUint64(0, true) + ":" + v.getBigUint64(8, true); };
+		const wmDrop = (fd) => { if (!wm.delete(fd)) return; const p = fd + ":"; for (const k of wmLru.keys()) if (k.startsWith(p)) wmLru.delete(k); };
+		function wmReopen(fd, key) { for (const [f, m] of wm) if (f !== fd && (key === "0:0" || m.key === key)) wmDrop(f); }
+		function wmPut(fd, at, b) {
+			const m = wm.get(fd); if (!m) return;
+			const end = at + b.length;
+			for (let blk = Math.floor(at / WMB); blk * WMB < end; blk++) {
+				const k = fd + ":" + blk, base = blk * WMB, s0 = Math.max(at, base) - base, e0 = Math.min(end, base + WMB) - base;
+				let x = wmLru.get(k);
+				if (x && s0 > x.n) { wmLru.delete(k); x = undefined; }
+				if (!x && s0 > 0) continue;
+				if (x) wmLru.delete(k);
+				else { x = { d: new Uint8Array(WMB), n: 0 }; if (wmLru.size >= WMN) wmLru.delete(wmLru.keys().next().value); }
+				x.d.set(b.subarray(base + s0 - at, base + e0 - at), s0); x.n = Math.max(x.n, e0);
+				wmLru.set(k, x);
+			}
+			m.len = Math.max(m.len, end);
+		}
+		function wmGet(fd, m, off, want) {
+			const end = Math.min(off + want, m.len);
+			if (off >= end) return new Uint8Array(0);
+			const parts = [];
+			for (let o = off; o < end;) {
+				const blk = Math.floor(o / WMB), base = blk * WMB, x = wmLru.get(fd + ":" + blk), e0 = Math.min(end - base, WMB);
+				if (!x || x.n < e0) return null;
+				parts.push(x.d.subarray(o - base, e0)); o = base + e0;
+			}
+			for (let blk = Math.floor(off / WMB); blk * WMB < end; blk++) { const k = fd + ":" + blk, x = wmLru.get(k); wmLru.delete(k); wmLru.set(k, x); }
+			if (parts.length === 1) return parts[0];
+			const all = new Uint8Array(end - off); let o = 0; for (const x of parts) { all.set(x, o); o += x.length; } return all;
+		}
 		const S = (f) => { f.isAsync = true; return f; }; // wrapped in WebAssembly.Suspending by run()
 		const imp = {
 			args_sizes_get(c, s) { const d = dv(); d.setUint32(c, st.argv.length, true); d.setUint32(s, st.argv.reduce((a, x) => a + enc.encode(x).length + 1, 0), true); return 0; },
@@ -188,20 +238,35 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			fd_prestat_dir_name(fd, p, n) { const s = preopen[fd]; if (s === undefined) return 8; u8().set(enc.encode(s).subarray(0, n), p); return 0; },
 			fd_write: S(async (fd, ip, n, nw) => {
 				// Every fd: writes are kept in order and sent before any other request (call), at OUT_MAX, and at exit.
+				// A write moves in chunks of at most IOCH.
 				if (outErr) return werr(takeErr());
-				const b = gather(ip, n);
-				out.push([fd, b]); outN += b.length;
-				if (outN >= OUT_MAX) { const r = await flushOut(); if (r < 0) return werr(takeErr()); }
-				dv().setUint32(nw, b.length, true); return 0;
+				const total = iovLen(ip, n);
+				for (let o = 0; o < total; o += IOCH) {
+					const b = gatherAt(ip, n, o, Math.min(IOCH, total - o));
+					out.push([fd, b]); outN += b.length;
+					const m = wm.get(fd); if (m) { const at = m.pos; m.pos += b.length; wmPut(fd, at, b); }
+					if (outN >= OUT_MAX) { const r = await flushOut(); if (r < 0) return werr(takeErr()); }
+				}
+				dv().setUint32(nw, total, true); return 0;
 			}),
-			fd_pwrite: S(async (fd, ip, n, off, nw) => { const b = gather(ip, n); const r = await call(OP.PWRITE, [fd, 0, off], b); if (r.ret < 0) return werr(r.ret); dv().setUint32(nw, r.ret, true); return 0; }),
+			fd_pwrite: S(async (fd, ip, n, off, nw) => {
+				const total = iovLen(ip, n); let done = 0;
+				while (done < total) {
+					const b = gatherAt(ip, n, done, Math.min(IOCH, total - done)), at = Number(off) + done;
+					const r = await call(OP.PWRITE, [fd, 0, BigInt(at)], b); if (r.ret < 0) { if (done) break; return werr(r.ret); }
+					wmPut(fd, at, b.subarray(0, r.ret)); done += r.ret;
+					if (r.ret < b.length) break;
+				}
+				dv().setUint32(nw, done, true); return 0;
+			}),
 			fd_read: S(async (fd, ip, n, nr) => {
 				const w = whole.get(fd), want = iovLen(ip, n);
 				if (w) { const k = scatter(ip, n, w.data.subarray(w.pos)); w.pos += k; dv().setUint32(nr, k, true); return 0; }
-				if (RA && raFiles.has(fd) && want >= 65536) return readAhead(fd, ip, n, Math.min(want, 4 << 20), nr);
+				wmDrop(fd);
+				if (RA && raFiles.has(fd) && want >= 65536) return readAhead(fd, ip, n, Math.min(want, IOCH), nr);
 				const f = rbf.get(fd); if (f) return rbRead(f, fd, ip, n, nr);
 				let d = sb.get(fd);
-				if (!d) { const r = await call(OP.READ, [fd, Math.max(Math.min(want, 4 << 20), SB)]); if (r.ret < 0) return werr(r.ret); d = r.data; }
+				if (!d) { const r = await call(OP.READ, [fd, Math.max(Math.min(want, IOCH), SB)]); if (r.ret < 0) return werr(r.ret); d = r.data; }
 				const k = scatter(ip, n, d);
 				if (k < d.length) sb.set(fd, d.subarray(k)); else sb.delete(fd);
 				dv().setUint32(nr, k, true); return 0;
@@ -210,7 +275,11 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 				const w = whole.get(fd);
 				if (w) { dv().setUint32(nr, scatter(ip, n, w.data.subarray(Number(off))), true); return 0; }
 				if (rcFiles.has(fd)) return cachedPread(fd, ip, n, Number(off), nr);
-				const r = await call(OP.PREAD, [fd, Math.min(iovLen(ip, n), 4 << 20), off]);
+				const m = wm.get(fd), want = Math.min(iovLen(ip, n), IOCH);
+				const hit = m ? wmGet(fd, m, Number(off), want) : null;
+				if (hit) { st.wmHits++; dv().setUint32(nr, scatter(ip, n, hit), true); return 0; }
+				if (m) st.wmMiss++;
+				const r = await call(OP.PREAD, [fd, want, off]);
 				if (r.ret < 0) return werr(r.ret);
 				dv().setUint32(nr, scatter(ip, n, r.data), true); return 0;
 			}),
@@ -222,11 +291,13 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 				if (sb.has(fd)) { await flushOut(); await sbSettle(fd); }
 				const r = await call(OP.SEEK, [fd, wh, off]); // wasi whence 0 SET 1 CUR 2 END == linux
 				if (r.ret < 0) return werr(r.ret);
-				if (f) f.pos = Number(new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true));
-				dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0;
+				const np = new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true);
+				if (f) f.pos = Number(np);
+				const m = wm.get(fd); if (m) m.pos = Number(np);
+				dv().setBigUint64(p, np, true); return 0;
 			}),
 			fd_tell: S(async (fd, p) => { const w = whole.get(fd); if (w) { dv().setBigUint64(p, BigInt(w.pos), true); return 0; } const f = rbf.get(fd); if (f) { dv().setBigUint64(p, BigInt(f.pos), true); return 0; } if (sb.has(fd)) { await flushOut(); await sbSettle(fd); } const r = await call(OP.SEEK, [fd, 1, 0n]); if (r.ret < 0) return werr(r.ret); dv().setBigUint64(p, new DataView(r.data.buffer, r.data.byteOffset, 8).getBigUint64(0, true), true); return 0; }),
-			fd_close(fd) { rcDrop(fd); whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); rbf.delete(fd); sb.delete(fd); fdinfo.delete(fd); defer(OP.CLOSE, [fd]); return outErr ? werr(takeErr()) : 0; },
+			fd_close(fd) { rcDrop(fd); wmDrop(fd); const wh = whole.get(fd); if (wh) st.wholeBytes -= wh.data.length; whole.delete(fd); dirs.delete(fd); raFiles.delete(fd); rbf.delete(fd); sb.delete(fd); fdinfo.delete(fd); defer(OP.CLOSE, [fd]); return outErr ? werr(takeErr()) : 0; },
 			fd_filestat_get: S(async (fd, p) => { const w = whole.get(fd); if (w) { stat64(dv(), p, w.stat); return 0; } const r = await call(OP.FSTAT, [fd]); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
 			fd_fdstat_get: S(async (fd, p) => {
 				const d0 = dv();
@@ -240,7 +311,7 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 				d.setBigUint64(p + 8, 0xffffffffffffffffn, true); d.setBigUint64(p + 16, 0xffffffffffffffffn, true); return 0;
 			}),
 			fd_fdstat_set_flags() { return 0; },
-			fd_filestat_set_size: S(async (fd, n) => { const r = await call(OP.FTRUNCATE, [fd, 0, n]); return r.ret < 0 ? werr(r.ret) : 0; }),
+			fd_filestat_set_size: S(async (fd, n) => { wmDrop(fd); const r = await call(OP.FTRUNCATE, [fd, 0, n]); return r.ret < 0 ? werr(r.ret) : 0; }),
 			fd_sync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); if (outErr) return werr(takeErr()); return r.ret < 0 ? werr(r.ret) : 0; }),
 			fd_datasync: S(async (fd) => { const r = await call(OP.FSYNC, [fd]); return r.ret < 0 ? werr(r.ret) : 0; }),
 			fd_advise() { return 0; },
@@ -268,11 +339,14 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 				const r = await call(OP.OPENAT, [dirfd, of, ff, rw || 1, lk, takeMode(0o666)], cstr(str(pp, pl)));
 				if (r.ret < 0) return werr(r.ret);
 				if (r.data.length >= 64) fdinfo.set(r.ret, { mode: new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true), ff });
-				if (r.data.length > 64 || (r.data.length === 64 && (rw || 1) === 1 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
-					whole.set(r.ret, { stat: r.data.slice(0, 64), data: r.data.slice(64), pos: 0 });
+				if ((r.data.length > 64 && st.wholeBytes + r.data.length - 64 <= WHOLE_CAP) || (r.data.length === 64 && (rw || 1) === 1 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000 && Number(new DataView(r.data.buffer, r.data.byteOffset, 64).getBigUint64(32, true)) === 0))
+					{ whole.set(r.ret, { stat: r.data.slice(0, 64), data: r.data.slice(64), pos: 0 }); st.wholeBytes += r.data.length - 64; }
 				else if (RCB && (rw || 1) === 1 && r.data.length === 64 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000) rcFiles.add(r.ret);
 				if (!RA && !RCB && !whole.has(r.ret) && (rw || 1) === 1 && r.data.length === 64 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000) rbf.set(r.ret, { pos: 0, buf: null, at: 0 });
 				if (RA && (rw || 1) === 1 && r.data.length === 64 && (new DataView(r.data.buffer, r.data.byteOffset, 64).getUint32(16, true) & 0o170000) === 0o100000) raFiles.add(r.ret);
+				const key = r.data.length >= 64 ? inode(r.data) : "0:0";
+				if (wm.size) wmReopen(r.ret, key);
+				if (WMN && (rw & 2) && (of & 5) === 5 && !(ff & 1) && key !== "0:0") wm.set(r.ret, { len: 0, pos: 0, key });
 				dv().setUint32(fdp, r.ret, true); return 0;
 			}),
 			path_filestat_get: S(async (dirfd, lk, pp, pl, p) => { const r = await call(OP.FSTATAT, [dirfd, lk], cstr(str(pp, pl))); if (r.ret < 0) return werr(r.ret); stat64(dv(), p, r.data); return 0; }),
@@ -285,7 +359,25 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 			path_readlink: S(async (dirfd, pp, pl, bp, bl, used) => { const r = await call(OP.READLINKAT, [dirfd], cstr(str(pp, pl))); if (r.ret < 0) return werr(r.ret); const k = Math.min(bl, r.data.length); u8().set(r.data.subarray(0, k), bp); dv().setUint32(used, k, true); return 0; }),
 			path_filestat_set_times(dirfd, lk, pp, pl, at, mt, fl) { defer(OP.UTIMENS, [dirfd, lk, fl, 0, at, mt], cstr(str(pp, pl))); return 0; },
 			fd_filestat_set_times(fd, at, mt, fl) { defer(OP.UTIMENS, [fd, 0, fl, 0, at, mt], cstr("")); return 0; },
-			poll_oneoff() { return 52; },
+			// Clock subscriptions (Go's runtime polls a clock at every GC and usleep): the earliest fires at once and advances
+			// the monotonic offset by its relative timeout. fd subscriptions report ready; the proxied fds are blocking.
+			poll_oneoff(inp, outp, n, neventsp) {
+				const d = dv();
+				const subs = Array.from({ length: n }, (_, i) => ({ at: inp + i * 48, tag: d.getUint8(inp + i * 48 + 8) }));
+				const fds = subs.filter((x) => x.tag !== 0);
+				const clocks = subs.filter((x) => x.tag === 0).map((x) => ({ ...x, ns: (d.getUint16(x.at + 40, true) & 1) === 1 ? 0n : d.getBigUint64(x.at + 24, true) }));
+				const earliest = clocks.reduce((a, x) => (a === null || x.ns < a.ns ? x : a), null);
+				const fire = fds.length > 0 ? fds : earliest === null ? [] : [earliest];
+				if (fds.length === 0 && earliest !== null) st.mono += Number(earliest.ns) / 1e6;
+				fire.forEach((x, i) => {
+					const o = outp + i * 32;
+					u8().fill(0, o, o + 32);
+					d.setBigUint64(o, d.getBigUint64(x.at, true), true);
+					d.setUint8(o + 10, x.tag);
+				});
+				d.setUint32(neventsp, fire.length, true);
+				return 0;
+			},
 		};
 		// "kwhost" imports: native host code for hot pure functions (node:crypto SHA-256, node:zlib deflate/inflate);
 		// synchronous, they touch only wasm memory.
@@ -321,7 +413,7 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 				if (sb.has(old)) { await flushOut(); await sbSettle(old); }
 				const r = await call(OP.DUP, [old, nfd]); if (r.ret < 0) return r.ret;
 				for (const m of [whole, rbf, dirs, fdinfo]) { m.delete(r.ret); const v = m.get(old); if (v) m.set(r.ret, v); }
-				sb.delete(r.ret); rcDrop(r.ret); raFiles.delete(r.ret);
+				sb.delete(r.ret); rcDrop(r.ret); raFiles.delete(r.ret); wmDrop(old); wmDrop(r.ret); // a dup's writes would bypass the mirror
 				return r.ret;
 			}),
 			inflate(p, n, d, cap) { try { const z = zlib.inflateSync(u8().subarray(p, p + n)); if (z.length > cap) return -1; u8().set(z, d); return z.length; } catch { return -1; } },
@@ -335,11 +427,11 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 		const b = enc.encode(argv[0] + ": a Linux-ABI wasm program runs only as a wasm-native process (NATIVE_EXEC, bundled with the Worker)\n");
 		const f = new Uint8Array(16 + b.length), v = new DataView(f.buffer); v.setUint32(0, 12 + b.length, true); v.setUint32(4, OP.WRITEV, true); v.setUint32(8, 2, true); v.setUint32(12, b.length, true); f.set(b, 16);
 		await sys(f);
-		return { code: 126, trap: null, calls: 1, deferred: 0, frames: 1, memBytes: 0, ms: { total: 0, sys: 0, compute: 0 } };
+		return { code: 126, trap: null, calls: 1, deferred: 0, frames: 1, memBytes: 0, ms: { total: 0, sys: 0, compute: 0 }, at: { inst: 0, firstSys: Date.now() } };
 	}
-	const st = { argv, environ, sys, calls: 0, deferred: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, mono: 0 };
+	const st = { argv, environ, sys, calls: 0, deferred: 0, sysMs: 0, raWaits: 0, rcHits: 0, rcMiss: 0, wmHits: 0, wmMiss: 0, wholeBytes: 0, firstSysAt: 0, mono: 0 };
 	const w = wasi(st);
-	const imports = {};
+	const imports = memory ? { env: { memory } } : {};
 	const trace = environ.includes("KWTRACE=1") ? [] : null;
 	for (const im of WebAssembly.Module.imports(mod)) {
 		if (im.kind !== "function") continue;
@@ -353,7 +445,9 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 	}
 	const t0 = performance.now();
 	const inst = new WebAssembly.Instance(mod, imports);
-	w.setMem(inst.exports.memory);
+	const mem = memory ?? inst.exports.memory;
+	w.setMem(mem);
+	const instAt = Date.now();
 	let code = 0, trap = null;
 	try { await WebAssembly.promising(inst.exports._start)(); }
 	catch (e) { if (e instanceof Exit) code = e.code; else { trap = String(e && e.stack || e); code = 134; } }
@@ -361,5 +455,5 @@ export async function wasiRun(mod, { argv, environ, sys }, zlib, createHash) {
 	if (trap) { try { const b = enc.encode("wasm trap: " + trap + "\n"), h = new Uint8Array(8 + b.length), v = new DataView(h.buffer); v.setUint32(0, 2, true); v.setUint32(4, b.length, true); h.set(b, 8);
 		const f = new Uint8Array(8 + h.length), fv = new DataView(f.buffer); fv.setUint32(0, 4 + h.length, true); fv.setUint32(4, 2, true); f.set(h, 8); await sys(f); } catch {} }
 	const total = performance.now() - t0;
-	return { code, trap, trace, calls: st.calls, deferred: st.deferred, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, memBytes: inst.exports.memory.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) } };
+	return { code, trap, trace, calls: st.calls, deferred: st.deferred, frames: st.calls, raWaits: st.raWaits, rcHits: st.rcHits, rcMiss: st.rcMiss, wmHits: st.wmHits, wmMiss: st.wmMiss, memBytes: mem.buffer.byteLength, ms: { total: Math.round(total), sys: Math.round(st.sysMs), compute: Math.round(total - st.sysMs) }, at: { inst: instAt, firstSys: st.firstSysAt } };
 }

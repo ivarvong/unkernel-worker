@@ -11,6 +11,7 @@
 // Memory bound: the cache holds only images in IMAGES, one copy each: today 4,046,848 bytes (3.9 MiB) in total.
 // isolate.ts reports it (isolateInfo().baseImageMiB) next to the guests' wasm memory.
 // Seed a bucket: tools/seed-base-image.sh.
+import { memSource } from "./memacct.ts";
 
 export interface PinnedImage {
 	readonly sha256: string;
@@ -71,6 +72,7 @@ const cache = new Map<string, Promise<Loaded>>();
 const held = new Map<string, number>();
 
 /** Bytes of base images held by this isolate (settled loads). */
+memSource("baseImages", () => baseImageBytes());
 export function baseImageBytes(): number { let n = 0; for (const v of held.values()) n += v; return n; }
 
 export const imageKey = (sha256: string): string => `base/sha256/${sha256}`;

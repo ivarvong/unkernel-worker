@@ -62,3 +62,7 @@ dev/provision-*.log
 dev/node_modules
 dev/env.prod
 dev/deploy.log
+.cloudflare.config.ts.keep
+
+# personal deploy configs (account ids, worker names): local only
+/deploy/

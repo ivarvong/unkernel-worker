@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Pipeline config for unkernel CI (`.unkernel-ci.json` at the repo root, or a built-in one below), and the job
-// generators that turn it into the job list ci.ts runs. Documented in src/platform/README.md.
+// Pipeline config for unkernel CI (`.unkernel-ci.json` at the repo root, or one from the BUILTIN_CONFIGS var), and the job
+// generators that turn it into the job list ci.ts runs. Documented in docs/platform.md.
 //
 // A config says three things:
 //   cache   what goes into the repo's golden disk (Alpine packages, install commands, a compile-cache warm-up), and
@@ -9,7 +9,6 @@
 //           `&&` chain, files matching a glob (any runner, `node --test`, vitest per file), vitest --shard i/N, or
 //           slices of a JSON list (weighted by measured per-item times);
 //   per-job memory, swap, timeout, mode (run: one invocation; job: save-and-resume), env and secrets.
-import mplWeights from "./mpl-weights.json" with { type: "json" };
 import { SWAP_FILE, swapLine } from "../swap.ts";
 
 export interface JobOpts {
@@ -92,99 +91,16 @@ export interface GenJob { name: string; cmd: string; memoryMiB: number; mode?: "
 export const DEFAULT_REGIONS = ["wnam", "enam", "weur", "eeur", "apac", "oc"];
 const SWAP_DEFAULT = "512M";
 
-// ---------------------------------------------------------------- example configs
-// Configs for repos that carry no .unkernel-ci.json, written for three real projects: a TypeScript library with
-// pixel-comparison tests (mpl), a language toolchain (tape) and a vitest project (ply). They are examples of the
-// format: none is used unless the BUILTIN_CONFIGS var maps a repo to one ({"owner/name": "mpl"}; builtinFor()).
+// ---------------------------------------------------------------- built-in configs
+// A repo that carries no .unkernel-ci.json can be given a config by the deployment: the BUILTIN_CONFIGS var, JSON
+// {"owner/name": <config>}. The Worker carries no repo-specific config; worked examples are in docs/examples/.
 
-const MPL_SLICE_PREP = `mkdir -p test/scratch && sed -e "s#'\\.\\./#'../../#g" -e "s#from '\\./#from '../#" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env["S"] ?? 0), Number(process.env["E"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts`;
-
-export const EXAMPLES: Record<string, PipelineConfig> = {
-	// mpl: `npm test` = check (typecheck, strict, lint) && test:oracle (a chain of node test files, the first of which,
-	// compare.ts, is 477 pixel cases: sliced by measured time). Weights are measured guest seconds per case (mpl-weights.json).
-	mpl: {
-		version: 1,
-		shards: 32,
-		cache: {
-			key: ["package-lock.json"],
-			apk: ["git", "nodejs", "npm"],
-			install: ["npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1"],
-			warm: ["node test/rc-svg.test.ts", `${MPL_SLICE_PREP} && mkdir -p fixtures/out && sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out && S=0 E=1 node test/scratch/compare_slice.ts`],
-			filter: "blob:none",
-		},
-		setup: ["mkdir -p fixtures/out && sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out"],
-		defaults: { memoryMiB: 96, swap: SWAP_DEFAULT, timeoutSec: 420, weight: 60 },
-		autoJobModeAbove: 275,
-		jobs: [
-			{ name: "check:typecheck", run: "tsc -p .", weight: 200 },
-			{ name: "check:strict", run: "node scripts/check_strict.ts" },
-			{ name: "check:lint", run: "oxlint src test tools scripts bench examples --ignore-pattern 'tools/live/lib/**'" },
-			{ generate: "script", script: "test:oracle", name: "test:{stem}", exclude: ["node test/compare.ts"] },
-			{
-				generate: "slices", list: "fixtures/ref/_index.json", name: "compare[{start}:{end}]", run: "S={start} E={end} node test/scratch/compare_slice.ts",
-				budget: 900, weights: mplWeights as Record<string, number>, defaultItem: 120, guestPerUnit: 0.19, guestStart: 30, prepare: MPL_SLICE_PREP,
-			},
-		],
-		overrides: {
-			// More than one 300 s invocation (earlier runs): straight to the job API.
-			...Object.fromEntries(["libm-equiv", "lean-core", "png-mem", "png-palette", "conic", "hidpi", "glyphcache", "examples", "annotate"].map((n) => [`test:${n}`, { mode: "job" as const, weight: 600 }])),
-			// V8 needs ~1 GB of heap here (natively it aborts at 768 MB): 128 MiB, a 2 GiB swapfile, and its own heap flag.
-			"test:issue14": { mode: "job", memoryMiB: 128, swap: "2048M", env: { NODE_OPTIONS: "--max-old-space-size=1100" }, weight: 700 },
-		},
-		artifacts: { paths: ["fixtures/out"], when: "failure", maxMiB: 16 },
-		actions: { workflow: "ci.yml", job: "test" },
-	},
-	// tape: `npm test` = node proof/all.ts --quick; each part on its own with --only (the names are the part names).
-	tape: {
-		version: 1,
-		shards: 16,
-		cache: {
-			key: ["package-lock.json", "service/package-lock.json", "mcp/package-lock.json"],
-			apk: ["git", "nodejs-current", "npm"],
-			install: ["npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1", "cd service && npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1", "cd mcp && npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1"],
-			warm: ["node proof/all.ts --only test/definition.ts --no-lock --jobs 1"],
-		},
-		// The guest /tmp is a ~48 MB RAM tmpfs: temp files go to the data disk (generality's tape/ply runs).
-		setup: ["mkdir -p /data/w/tmp"],
-		defaults: { memoryMiB: 96, swap: SWAP_DEFAULT, timeoutSec: 600, weight: 30, env: { TMPDIR: "/data/w/tmp" } },
-		autoJobModeAbove: 200,
-		jobs: [
-			{ name: "format", run: "node proof/all.ts --only 'format:' --no-lock --jobs 1 --keep-going" },
-			{ name: "types", run: "node proof/all.ts --only 'types:' --no-lock --jobs 1 --keep-going", weight: 300 },
-			{ name: "lint", run: "node proof/all.ts --only 'lint:' --no-lock --jobs 1", weight: 100 },
-			{ generate: "files", glob: "test/*.ts", exclude: ["test/harness.ts", "test/fail-exit.ts"], run: "node proof/all.ts --only {file} --no-lock --jobs 1", name: "{file}" },
-		],
-		actions: { workflow: "check.yml", job: "all" },
-	},
-	// ply: vitest, one job per test file (per-file times from test/durations.json order them), then the fuzz pins.
-	ply: {
-		version: 1,
-		shards: 16,
-		cache: {
-			key: ["package-lock.json"],
-			apk: ["git", "git-daemon", "nodejs", "npm"],
-			install: ["npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1", "./node_modules/.bin/tsc -p tsconfig.json"],
-			warm: ["./node_modules/.bin/vitest run test/pure.test.js"],
-		},
-		// The guest /tmp is a ~48 MB RAM tmpfs (ply's git tests hit ENOSPC there): temp files go to the data disk.
-		setup: ["mkdir -p /data/w/tmp", "git config --global user.name ply && git config --global user.email ply@example.com", "./node_modules/.bin/tsc -p tsconfig.json"],
-		defaults: { memoryMiB: 96, swap: SWAP_DEFAULT, timeoutSec: 600, weight: 30, env: { TMPDIR: "/data/w/tmp", GIT_AUTHOR_NAME: "ply", GIT_AUTHOR_EMAIL: "ply@example.com", GIT_COMMITTER_NAME: "ply", GIT_COMMITTER_EMAIL: "ply@example.com" } },
-		autoJobModeAbove: 200,
-		jobs: [
-			{ generate: "vitest", glob: "test/**/*.test.js", weights: "test/durations.json", name: "{file}" },
-			{ name: "test:fuzz-pinned", run: "node test/fuzz/pinned.mjs" },
-		],
-		actions: { workflow: "ci.yml" },
-	},
-};
-
-/** The example config `map` (the BUILTIN_CONFIGS var, JSON {"owner/name": "<EXAMPLES key>"}) assigns to `repo`, if any. */
+/** The config `map` (the BUILTIN_CONFIGS var, JSON {"owner/name": <config>}) assigns to `repo`, if any and valid. */
 export function builtinFor(repo: string, map: string | undefined): { key: string; config: PipelineConfig } | undefined {
-	let m: Record<string, string> = {};
-	try { if (map) m = JSON.parse(map) as Record<string, string>; } catch { return undefined; }
-	const key = m[repo];
-	const config = key === undefined ? undefined : EXAMPLES[key];
-	return key !== undefined && config ? { key, config } : undefined;
+	let m: Record<string, unknown> = {};
+	try { if (map) m = JSON.parse(map) as Record<string, unknown>; } catch { return undefined; }
+	const c = m[repo];
+	return c !== undefined && validate(c).length === 0 ? { key: repo, config: c as PipelineConfig } : undefined;
 }
 
 // ---------------------------------------------------------------- validation
