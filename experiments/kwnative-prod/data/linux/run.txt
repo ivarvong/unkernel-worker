@@ -1,0 +1,10 @@
+Linux 6.8.0-117-generic aarch64
+3.21.10
+8
+payload-1mb.json 959294 469067021cd8e410
+tree.tgz 4180189 882c4c7223731e20
+jq-1.8.2 bsdtar 3.8.11 - libarchive 3.8.11 zlib/1.3.2 liblzma/5.8.4 bz2lib/1.0.8 liblz4/1.10.0 libzstd/1.6.0 expat/expat_2.11.0 openssl/3.3.7 libb2/bundled libacl/2.3.2
+0 jq_sha fee920453aa95c3e tree_sha 2e9660a34938b68d files 400 t2_bytes 4164030 {'jq': 0.0432, 'tarx': 0.0414, 'tarc': 0.1012, 'getppid_us': 0.2091}
+1 jq_sha fee920453aa95c3e tree_sha 2e9660a34938b68d files 400 t2_bytes 4164030 {'jq': 0.0605, 'tarx': 0.055, 'tarc': 0.1373, 'getppid_us': 0.2082}
+2 jq_sha fee920453aa95c3e tree_sha 2e9660a34938b68d files 400 t2_bytes 4164030 {'jq': 0.0433, 'tarx': 0.04, 'tarc': 0.1116, 'getppid_us': 0.2112}
+median {'jq': 0.0433, 'tarx': 0.0414, 'tarc': 0.1116, 'getppid_us': 0.2091}

@@ -18,6 +18,7 @@ Each folder is one workstream's drop: its diff (against the tree of that day, mo
 | swapdrop | swap/zswap kernel config and dirty gate (merged) | |
 | sec, speed, reliab, platform | the reviews and fixes merged earlier | |
 | wp | WordPress workload, bench and perf results | page cache hit 6.5 ms; PHP JIT loses under emulation |
+| kwnative-prod | (2026-12-03, with its fix in `src/native-wasi.ts`) wasm-native exit leak in a 64 MiB DO, and prod speed vs a Linux arm64 container | prod: 384 wasm-native runs in one isolate with 0 resets; warm `jq .` 1 MB is 0.086 s vs 0.043 s in the container (2.0x) and 2.85 s interpreted |
 
 ## Status on main (2026-12-01)
 

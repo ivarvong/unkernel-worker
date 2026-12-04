@@ -1,0 +1,4 @@
+0 fee920453aa95c3e {'jq': 0.0763, 'tarx': 0.2089, 'tarc': 0.7181, 'getppid_us': 0.1841}
+1 fee920453aa95c3e {'jq': 0.0742, 'tarx': 0.1582, 'tarc': 0.6136, 'getppid_us': 0.178}
+2 fee920453aa95c3e {'jq': 0.075, 'tarx': 0.1673, 'tarc': 0.5787, 'getppid_us': 0.1747}
+median {'jq': 0.075, 'tarx': 0.1673, 'tarc': 0.6136, 'getppid_us': 0.178}
