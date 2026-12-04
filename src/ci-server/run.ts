@@ -13,25 +13,35 @@ import { cacheKey, materialize, type InstallScript, type Report } from "./materi
 import { depPacks, type PackRow } from "./dep-packs.ts";
 import { binOnKnode, binsOf, GUEST_PLATFORM, type Bin } from "./bins.ts";
 import { CACHE_VERSION } from "./cache-version.ts";
+import { CODE_EXT, importGraph } from "./deps-graph.ts";
+import { TarWriter } from "./materialize.ts";
 
 export type RunRequest = { repo: string; owner: string; name: string; sha: string; workflow: string | null; jobs: readonly string[] | null; salt: string; config: unknown; maxVMs: number; patch: readonly Patch[] };
 /** An append to one repo file after checkout (a test edit or an injected failure), applied in every VM. */
 export type Patch = { path: string; append: string };
-type TaskState = "pending" | "cached" | "running" | "passed" | "failed" | "not-run";
-type TaskRow = { id: string; job: string; step: string; name: string; placement: Placement; state: TaskState; rc: number | null; ms: number | null; cached: boolean; vm: string | null; reason: string | null; key: string };
+type TaskState = "pending" | "cached" | "running" | "passed" | "failed" | "not-run" | "skipped";
+/** keyScope "graph": the memo key covers the entry's import graph plus every non-code file (deps-graph.ts); "tree": every
+ * file but other tasks' entries. nodeModules: whether a knode run gets the job's node_modules overlay. */
+type TaskRow = { id: string; job: string; step: string; name: string; placement: Placement; state: TaskState; rc: number | null; ms: number | null; cached: boolean; vm: string | null; reason: string | null; key: string; keyScope: "graph" | "tree"; keyFiles: number; nodeModules: boolean };
 /** How a job's dependency install is delivered: a host-materialized tree (DepCache) or the command in the guest. */
 type DepRow = { depKey: string; hit: boolean; ms: number; bytes: number; files: number; tarballs: number; peakBufferedBytes: number; scripts: readonly InstallScript[]; error: string | null; packs: PackRow | null };
 
 type InstallRow = { job: string; cmd: string; cwd: string; lockfile: string | null; lockSha256: string | null; state: TaskState; rc: number | null; ms: number | null; vm: string | null; deps: DepRow | null };
 type RunState = "queued" | "ingesting" | "running" | "passed" | "failed" | "unsupported" | "error";
-type ShardRow = { vm: string; placement: Placement; tasks: number; startMs: number; endMs: number | null; setupOk: boolean | null; setupMs: number | null; reroutes: number; vmResets: number; loaderResets: number; recycles: number; replays: number; error: string | null };
+type ShardRow = { vm: string; placement: Placement; tasks: number; startMs: number; endMs: number | null; setupOk: boolean | null; setupMs: number | null; reroutes: number; vmResets: number; loaderResets: number; recycles: number; replays: number; saveErrors: number; checkout: "full" | "sparse"; error: string | null };
 type Run = {
 	runId: string; req: RunRequest; state: RunState; error: string | null; createdAt: number; startedAt: number | null; finishedAt: number | null;
 	versions: { start: string | null; end: string | null }; ingest: { ms: number; files: number; packed: boolean; bytes: number } | null;
 	jobs: readonly (JobPlan & { state: RunState | "not-run" })[]; tasks: TaskRow[]; installs: InstallRow[]; shards: ShardRow[]; planErrors: readonly string[];
 	knodeSha256: string; memo: { lookups: number; hits: number; fills: number; fillErrors: number };
 };
-type Index = { sha: string; mtime: number; files: Record<string, string>; texts: Record<string, string>; bytes: number };
+/** The ingest index: every file's sha256, the texts discovery reads, the JS/TS sources the import graph reads (at most
+ * CODE_MAX bytes in all; a file past it is left out, so a graph that reaches it is inexact), and the sparse checkout. */
+type Index = { sha: string; mtime: number; files: Record<string, string>; texts: Record<string, string>; code: Record<string, string>; bytes: number; skel: Skel | null };
+/** The knode shards' checkout as one tar (deps/<key>.tar, served by DepCache at the gateway's /ukdeps/<key>): files
+ * under w/ with their bytes, except data files over SPARSE_MIN that knode reads from CheckoutCache, which are listed in
+ * .uksparse ("<size>\t<path>") and created as holes of that size with the tree's mtime (.ukref). */
+type Skel = { key: string; real: number; realBytes: number; sparse: number; sparseBytes: number; paths: readonly string[] };
 type Env = { GOLDEN?: R2Bucket; VERSION?: { id?: string } };
 type Exports = { JobMemo?: { fetch(r: Request): Promise<Response> } };
 export type JobVm = {
@@ -42,7 +52,9 @@ export type JobVm = {
 export type RunVm = (vm: string, cmds: string[], timeoutSec: number, opts: { input: Uint8Array; outMax: number }, busyFail: boolean) => Promise<Record<string, unknown>>;
 
 /** Limits. Ingest: the tarball is streamed; at most MAX_BYTES unpacked and MAX_FILES files, else the run errors. */
-const MAX_BYTES = 512 << 20, MAX_FILES = 50000, PACK_MAX = 4 << 20, TEXT_MAX = 1 << 20;
+const MAX_BYTES = 512 << 20, MAX_FILES = 50000, PACK_MAX = 4 << 20, TEXT_MAX = 1 << 20, CODE_MAX = 16 << 20;
+/** A sparse checkout's placeholder threshold (B): a non-code file larger than this (and packed) is a hole on the VM. */
+const SPARSE_MIN = 16 << 10;
 /** A shard's whole run in the VM (s), under the 15-minute alarm wall limit. */
 const SHARD_TIMEOUT_S = 780;
 /** Output kept per task (B): the tail of its log. The reply's outMax is a little more, so the RC line always survives. */
@@ -50,7 +62,7 @@ const LOG_TAIL = 15000, OUT_MAX = 16000;
 /** isolateBusy: re-route a shard to a fresh VM name at most this often, then wait (the /run 180 s wait). */
 const REROUTES = 8;
 /** Concurrent memo lookups / fills. */
-const MEMO_PAR = 24;
+const MEMO_PAR = 64;
 /** A guest shard (/job) may run this long before it is cancelled; under the 15-min alarm. Its output tail (B). */
 const GUEST_MAX_MS = 11 * 60_000, GUEST_OUT_MAX = 262144;
 const SSE_MAX_MS = 14 * 60_000;
@@ -137,7 +149,7 @@ export function parseRunRequest(v: unknown): RunRequest | string {
 	if (o.jobs !== undefined && (!Array.isArray(o.jobs) || o.jobs.length > 64 || !o.jobs.every((j) => typeof j === "string" && j.length <= 100))) return "jobs: string[] (<= 64)";
 	if (o.salt !== undefined && (typeof o.salt !== "string" || o.salt.length > 100)) return "salt: string (<= 100)";
 	const maxVMs = o.maxVMs === undefined ? 48 : o.maxVMs;
-	if (typeof maxVMs !== "number" || !Number.isInteger(maxVMs) || maxVMs < 1 || maxVMs > 64) return "maxVMs: 1..64";
+	if (typeof maxVMs !== "number" || !Number.isInteger(maxVMs) || maxVMs < 1 || maxVMs > 128) return "maxVMs: 1..128";
 	if (o.config !== undefined) { const c = parseConfig(o.config); if (typeof c === "string") return c; }
 	const patch = o.patch === undefined ? [] : o.patch;
 	if (!Array.isArray(patch) || patch.length > 16 || !patch.every((x) => typeof x === "object" && x !== null && typeof (x as Patch).path === "string" && /^[A-Za-z0-9_./@+-]{1,300}$/.test((x as Patch).path) && !(x as Patch).path.includes("..") && typeof (x as Patch).append === "string" && (x as Patch).append.length <= 4096))
@@ -161,6 +173,23 @@ const cstr = (b: Uint8Array, off: number, len: number): string => { const s = b.
 const octal = (b: Uint8Array, off: number, len: number): number => parseInt(cstr(b, off, len).trim() || "0", 8);
 const keepText = (p: string): boolean => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p) || p === ".unkernel/ci.json" || (/(^|\/)package\.json$/.test(p) && !p.includes("node_modules/"));
 
+/** An R2 multipart upload behind a stream writer (DEP_PART parts: this isolate holds one part). abort() on any error,
+ * so a partial object is never stored under the key. */
+function r2Multipart(r2: R2Bucket, key: string): { writer: WritableStreamDefaultWriter<Uint8Array>; complete(): Promise<void>; abort(): Promise<void> } {
+	const upP = r2.createMultipartUpload(key, { httpMetadata: { contentType: "application/x-tar" } });
+	const parts: R2UploadedPart[] = [];
+	let buf = new Uint8Array(DEP_PART), n = 0;
+	const flush = async () => { parts.push(await (await upP).uploadPart(parts.length + 1, buf.subarray(0, n))); buf = new Uint8Array(DEP_PART); n = 0; };
+	const writer = new WritableStream<Uint8Array>({
+		async write(c) { for (let o = 0; o < c.length;) { const k = Math.min(c.length - o, DEP_PART - n); buf.set(c.subarray(o, o + k), n); n += k; o += k; if (n === DEP_PART) await flush(); } },
+	}).getWriter();
+	return {
+		writer,
+		async complete() { await writer.close(); if (n || !parts.length) await flush(); await (await upP).complete(parts); },
+		async abort() { await writer.abort().catch(() => {}); await (await upP).abort().catch(() => {}); },
+	};
+}
+
 /** Ingest a commit: stream codeload's tarball, index every regular file (sha256), keep the texts discovery reads, and
  * store CheckoutCache packs (<= 4 MiB, path order) + manifest under checkout/<sha>/ (the commit pins the tree). */
 async function ingest(r2: R2Bucket, req: RunRequest, ckId: string): Promise<{ index: Index; packed: boolean }> {
@@ -170,7 +199,13 @@ async function ingest(r2: R2Bucket, req: RunRequest, ckId: string): Promise<{ in
 	const res = await fetch(`https://codeload.github.com/${req.owner}/${req.name}/tar.gz/${req.sha}`);
 	if (!res.ok || !res.body) throw new Error(`codeload: HTTP ${res.status}`);
 	const rd = new Bytes(res.body.pipeThrough(new DecompressionStream("gzip")));
-	const index: Index = { sha: req.sha, mtime: 0, files: {}, texts: {}, bytes: 0 };
+	const index: Index = { sha: req.sha, mtime: 0, files: {}, texts: {}, code: {}, bytes: 0, skel: null };
+	let codeBytes = 0;
+	const skelKey = await sha256(`${CACHE_VERSION}\0skel\0${ckId}`);
+	const skelUp = r2Multipart(r2, `deps/${skelKey}.tar`);
+	let tw: TarWriter | null = null;
+	const skel = { real: 0, realBytes: 0, sparse: 0, sparseBytes: 0, paths: [] as string[], list: [] as string[], dirs: new Set<string>() };
+	const skelDirs = async (path: string) => { const ps = path.split("/"); for (let k = 1; k < ps.length; k++) { const d = ps.slice(0, k).join("/"); if (!skel.dirs.has(d)) { skel.dirs.add(d); await tw!.dir(`w/${d}`); } } };
 	const man: Record<string, [string, number, number]> = {};
 	let pack: Uint8Array[] = [], packN = 0, packs = 0, longName: string | null = null, paxPath: string | null = null, nfiles = 0;
 	const flush = async () => { if (!packN) return; const a = new Uint8Array(packN); let o = 0; for (const p of pack) { a.set(p, o); o += p.length; } await r2.put(`checkout/${ckId}/p${packs}`, a); packs++; pack = []; packN = 0; };
@@ -185,18 +220,33 @@ async function ingest(r2: R2Bucket, req: RunRequest, ckId: string): Promise<{ in
 		if (type === "L") { longName = cstr(data, 0, size); continue; }
 		if (type === "x") { const m = /\d+ path=([^\n]*)\n/.exec(new TextDecoder().decode(data)); paxPath = m ? m[1]! : null; continue; }
 		longName = null; paxPath = null;
-		if (type === "g" || (type !== "0" && type !== "\0")) continue;
 		const path = raw.split("/").slice(1).join("/");
 		if (!path) continue;
-		if (++nfiles > MAX_FILES || (index.bytes += size) > MAX_BYTES) throw new Error(`repository over ${MAX_FILES} files or ${MAX_BYTES >> 20} MiB`);
 		index.mtime ||= mtime;
+		tw ??= new TarWriter(skelUp.writer, index.mtime);
+		if (type === "2") { await skelDirs(path); await tw.symlink(`w/${path}`, cstr(h, 157, 100)); continue; }
+		if (type === "g" || (type !== "0" && type !== "\0")) continue;
+		if (++nfiles > MAX_FILES || (index.bytes += size) > MAX_BYTES) throw new Error(`repository over ${MAX_FILES} files or ${MAX_BYTES >> 20} MiB`);
 		index.files[path] = await sha256(data);
 		if (keepText(path) && size <= TEXT_MAX) index.texts[path] = new TextDecoder().decode(data);
+		if (CODE_EXT.test(path) && size <= TEXT_MAX && codeBytes + size <= CODE_MAX) { index.code[path] = new TextDecoder().decode(data); codeBytes += size; }
+		await skelDirs(path);
+		if (size > SPARSE_MIN && size <= PACK_MAX && !CODE_EXT.test(path) && !/[\t\n\\]/.test(path)) { skel.sparse++; skel.sparseBytes += size; skel.paths.push(path); skel.list.push(`${size}\t${path}\n`); }
+		else { skel.real++; skel.realBytes += size; await tw.file(`w/${path}`, octal(h, 100, 8) & 0o7777 || 0o644, size, [data]); }
 		if (size > PACK_MAX) continue;
 		if (packN + size > PACK_MAX && packN) await flush();
 		man[path] = [`p${packs}`, packN, size]; pack.push(data.slice()); packN += size;
 	}
 	await flush();
+	try {
+		tw ??= new TarWriter(skelUp.writer, index.mtime);
+		const list = new TextEncoder().encode(skel.list.join(""));
+		await tw.file(".uksparse", 0o644, list.length, [list]);
+		await tw.file(".ukref", 0o644, 0, []);
+		await tw.end();
+		await skelUp.complete();
+		index.skel = { key: skelKey, real: skel.real, realBytes: skel.realBytes, sparse: skel.sparse, sparseBytes: skel.sparseBytes, paths: skel.paths };
+	} catch (e) { await skelUp.abort(); console.log(`ingest: sparse checkout not stored: ${String((e as Error).message ?? e).slice(0, 300)}`); }
 	await r2.put(`checkout/${ckId}/manifest`, JSON.stringify({ tree: ckId, mtime: index.mtime, files: man }));
 	await r2.put(ik, JSON.stringify(index));
 	return { index, packed: true };
@@ -204,11 +254,13 @@ async function ingest(r2: R2Bucket, req: RunRequest, ckId: string): Promise<{ in
 
 const repoView = (ix: Index): RepoView => { const ps = Object.keys(ix.files); return { has: (p) => p in ix.files, text: (p) => ix.texts[p] ?? null, list: () => ps }; };
 
-/** A task's input digest: every file's digest, minus other tasks' entry scripts (a test edit misses only its own task). */
-async function inputDigest(ix: Index, own: string | null, entries: ReadonlySet<string>): Promise<string> {
+/** A task's input digest. With an exact import graph (deps-graph.ts): the graph's files plus every non-code file, so an
+ * edit to a source file misses only the tasks that import it. Else every file's digest, minus other tasks' entry
+ * scripts (a test edit misses only its own task). */
+async function inputDigest(ix: Index, own: string | null, entries: ReadonlySet<string>, graph: ReadonlySet<string> | null): Promise<{ digest: string; files: number }> {
 	const lines: string[] = [];
-	for (const p of Object.keys(ix.files).sort()) if (!(entries.has(p) && p !== own)) lines.push(`${p}\0${ix.files[p]}\n`);
-	return sha256(lines.join(""));
+	for (const p of Object.keys(ix.files).sort()) if (graph === null ? !(entries.has(p) && p !== own) : graph.has(p) || !CODE_EXT.test(p)) lines.push(`${p}\0${ix.files[p]}\n`);
+	return { digest: await sha256(lines.join("")), files: lines.length };
 }
 
 const terminal = (s: RunState): boolean => s === "passed" || s === "failed" || s === "unsupported" || s === "error";
@@ -296,6 +348,8 @@ export class CIRunBase extends DurableObject<Env> {
 				knode: t.filter((x) => x.placement === "knode").length, guest: t.filter((x) => x.placement === "guest").length,
 				unsupportedSteps: r.jobs.reduce((a, j) => a + j.unsupported.length, 0), vms: r.shards.length, peakVMs: peak,
 				reroutes: r.shards.reduce((a, s) => a + s.reroutes, 0), vmResets: r.shards.reduce((a, s) => a + s.vmResets, 0), loaderResets: r.shards.reduce((a, s) => a + s.loaderResets, 0),
+				skipped: t.filter((x) => x.state === "skipped").length, saveErrors: r.shards.reduce((a, s) => a + (s.saveErrors ?? 0), 0),
+				graphKeys: t.filter((x) => x.keyScope === "graph").length, noNodeModules: t.filter((x) => x.placement === "knode" && !x.nodeModules).length,
 				recycles: r.shards.reduce((a, s) => a + s.recycles + s.replays, 0), setupFailures: r.shards.filter((s) => s.setupOk === false).length, memo: r.memo,
 			},
 			jobs: r.jobs.map((j) => ({ id: j.id, name: j.name, workflow: j.workflow, state: j.state, nodeVersion: j.nodeVersion, unsupported: j.unsupported, install: r.installs.filter((i) => i.job === j.id), steps: j.steps })),
@@ -386,20 +440,32 @@ export class CIRunBase extends DurableObject<Env> {
 			const k = t.placement === "guest" && ins ? binOnKnode(t.cmd, binMemo.get(ins.lockfile!) ?? new Map()) : null;
 			if (k !== null) { cmdOf.set(t.id, k); placeOf.set(t.id, "knode"); continue; }
 			if (t.placement !== "knode" || t.entry === null || !(t.entry in index.files)) { placeOf.set(t.id, t.placement); continue; }
-			const src = await checkoutFile(env.GOLDEN, ckId, t.entry).then((b) => new TextDecoder().decode(b), () => "");
+			// The indexed source when kept (no R2 read), else one range read.
+			const src = index.code[t.entry] ?? await checkoutFile(env.GOLDEN, ckId, t.entry).then((b) => new TextDecoder().decode(b), () => "");
 			placeOf.set(t.id, NODE_TEST.test(src) ? "guest" : "knode");
 		}
+		// Import graphs (deps-graph.ts) of the knode tasks' entry scripts: the memo key's scope and the node_modules overlay.
+		const graphOf = new Map<string, ReturnType<typeof importGraph>>();
+		const has = (q2: string) => q2 in index.files, code = (q2: string) => index.code[q2] ?? null;
+		for (const t of p.tasks) if (t.entry !== null && t.entry in index.files && !graphOf.has(t.entry)) graphOf.set(t.entry, importGraph(t.entry, has, code));
+		const skipped = new Set(cfg.skip);
 		r.tasks = [];
 		for (const t0 of p.tasks) {
 			const t: Task = { ...t0, placement: placeOf.get(t0.id) ?? t0.placement, cmd: cmdOf.get(t0.id) ?? t0.cmd };
 			byId.set(t.id, t);
 			const deps = r.installs.filter((i) => i.job === t.job).map((i) => `${i.cmd}@${i.cwd}:${i.lockSha256}:${i.deps?.depKey ?? "guest"}`).join(",");
-			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, await inputDigest(index, t.entry, entries)]));
-			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state: unsup.has(t.job) ? "not-run" : "pending", rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : null, key });
+			const g = t.entry === null ? null : graphOf.get(t.entry) ?? null;
+			const exact = g !== null && g.exact && t.placement === "knode";
+			const dig = await inputDigest(index, t.entry, entries, exact ? new Set(g.files) : null);
+			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, exact ? "graph" : "tree", dig.digest]));
+			const skip = skipped.has(t.name) || skipped.has(t.cmd);
+			const state: TaskState = unsup.has(t.job) ? "not-run" : skip ? "skipped" : "pending";
+			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state, rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : skip ? "skipped by config.skip" : null, key, keyScope: exact ? "graph" : "tree", keyFiles: dig.files, nodeModules: g === null || !g.closed || g.external });
 		}
 		r.jobs = p.jobs.map((j) => ({ ...j, state: "running" as const }));
 		r.state = "running"; await this.#put(r);
-		await this.#event("planned", { jobs: r.jobs.map((j) => j.id), tasks: r.tasks.length, unsupported: r.jobs.flatMap((j) => j.unsupported.map((u) => `${j.id}: ${u}`)) });
+		await this.#event("graph", { entries: graphOf.size, exact: [...graphOf.values()].filter((g) => g.exact).length, external: [...graphOf.values()].filter((g) => g.external).length, why: [...new Set([...graphOf.values()].flatMap((g) => (g.why === null ? [] : [g.why.replace(/^[^:]*: /, "")])))].slice(0, 20) });
+		await this.#event("planned", { jobs: r.jobs.map((j) => j.id), tasks: r.tasks.length, skipped: r.tasks.filter((t) => t.state === "skipped").map((t) => t.id), unsupported: r.jobs.flatMap((j) => j.unsupported.map((u) => `${j.id}: ${u}`)) });
 
 		// Memo lookups: a HIT is served by Workers Caching in front of JobMemo (never the Cache API).
 		const pending = r.tasks.filter((t) => t.state === "pending");
@@ -430,17 +496,24 @@ export class CIRunBase extends DurableObject<Env> {
 		for (const ins of r.installs) if (ins.state === "pending" && !(ins.deps ? shardJobs.has(ins.job) : guestJobs.includes(ins.job))) ins.state = "not-run";
 		const depCmd = (ins: InstallRow, scripts: boolean): string => [`wget -qO- http://192.0.2.80/ukdeps/${ins.deps!.depKey} | tar xf -`, ...(scripts ? scriptCmds(ins.deps!.scripts) : [])].join(" && ");
 
+		// The checkout: codeload's tarball, or (config.sparseCheckout, knode shards) the sparse tar from the host, unless a
+		// patch appends to a placeholder (its bytes would be zeros on the VM).
+		const sk = index.skel;
+		const sparse = cfg.sparseCheckout && sk !== null && !r.req.patch.some((pt) => sk.paths.includes(pt.path));
+		const fullCheckout = `rm -rf ${ROOT}; mkdir -p ${ROOT} && cd ${ROOT} && wget -qO- https://codeload.github.com/${r.req.owner}/${r.req.name}/tar.gz/${r.req.sha} | tar xz --strip-components=1 || { echo checkout-failed; exit 98; }`;
+		const up = ROOT.slice(0, ROOT.lastIndexOf("/"));
+		const checkoutCmd = !sparse ? fullCheckout : `rm -rf ${ROOT}; cd ${up} && wget -qO- http://192.0.2.80/ukdeps/${sk.key} | tar xf - && while IFS="$(printf '\\t')" read -r s p; do truncate -s "$s" "w/$p" || exit 1; done < .uksparse && cut -f2- .uksparse | sed 's#^#w/#' | tr '\\n' '\\0' | xargs -0 -r touch -c -r .ukref && cd ${ROOT} || { echo checkout-failed; exit 98; }`;
 		const setup = [
 			`mkdir -p ~/.local/bin && cat > ~/.local/bin/knode.part && echo '${r.knodeSha256}  /home/user/.local/bin/knode.part' | sha256sum -c -s || { echo knode-sha-mismatch; exit 97; }`,
 			`chmod 755 ~/.local/bin/knode.part && mv ~/.local/bin/knode.part ~/.local/bin/knode && sudo cp ~/.local/bin/knode /usr/local/bin/knode || exit 97`,
-			`rm -rf ${ROOT}; mkdir -p ${ROOT} && cd ${ROOT} && wget -qO- https://codeload.github.com/${r.req.owner}/${r.req.name}/tar.gz/${r.req.sha} | tar xz --strip-components=1 || { echo checkout-failed; exit 98; }`,
+			checkoutCmd,
 			...r.req.patch.map((pt) => `printf %s ${q(btoa(String.fromCharCode(...new TextEncoder().encode(pt.append))))} | base64 -d >> ${q(pt.path)} || exit 98`),
 			cfg.setup === null ? "true" : `( ${cfg.setup} )`,
 			"echo setup-ok",
 		].join("; ");
 		// Guest shards run as a /job (job.ts: hops that checkpoint before the 300 s CPU limit of one DO invocation), with no
 		// knode: the first run on /run died on "Durable Object exceeded its CPU time limit" at 370 s (apk node + npm ci).
-		const guestSetup = setup.replace(/^.*?exit 97; \}; chmod.*?\|\| exit 97; /, "");
+		const guestSetup = setup.replace(/^.*?exit 97; \}; chmod.*?\|\| exit 97; /, "").replace(checkoutCmd, fullCheckout);
 		const wrap = (tag: string, cwd: string, envs: Readonly<Record<string, string>>, cmd: string) => {
 			const dir = cwd === "." ? ROOT : `${ROOT}/${cwd}`;
 			const ev = Object.entries(envs).map(([k, v]) => `${k}=${q(v)}`).join(" ");
@@ -450,7 +523,10 @@ export class CIRunBase extends DurableObject<Env> {
 		// A host tree with CheckoutCache packs is knode's overlay (KNODE_DEPS; 0 B of it on the VM's disk), else unpacked.
 		const overlaid = (ins: InstallRow): boolean => ins.deps !== null && ins.deps.error === null && ins.deps.packs !== null && ins.deps.packs.ok;
 		const depsEnv = (job: string): string => { const xs = r.installs.filter((i) => i.job === job && overlaid(i)).map((i) => `${i.deps!.depKey}@${i.cwd === "." ? ROOT : `${ROOT}/${i.cwd}`}`); return xs.length ? ` KNODE_DEPS=${xs.join(",")}` : ""; };
-		const knodeCmd = (t: Task) => t.cmd.replace(/^((?:[A-Za-z_][A-Za-z0-9_]*=[^\s'"]*\s+)*)node\s/, `$1${ckEnv}${depsEnv(t.job)} knode `);
+		// node_modules only for a task whose import graph has an external import (or is inexact): a Loader isolate with
+		// no overlay holds no dependency manifest.
+		const nmOf = new Map(r.tasks.map((t) => [t.id, t.nodeModules]));
+		const knodeCmd = (t: Task) => t.cmd.replace(/^((?:[A-Za-z_][A-Za-z0-9_]*=[^\s'"]*\s+)*)node\s/, `$1${ckEnv}${nmOf.get(t.id) === false ? "" : depsEnv(t.job)} knode `);
 		const rcOf = (out: string, tag: string): number | null => { const m = new RegExp(`UKTASK ${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} RC=(\\d+)`).exec(out); return m ? Number(m[1]) : null; };
 
 		const fill = async (t: TaskRow): Promise<void> => {
@@ -496,7 +572,7 @@ export class CIRunBase extends DurableObject<Env> {
 			const preps = [...new Set(s.tasks.map((t) => byId.get(t.id)!).flatMap((t) => (t.prepare === null ? [] : [`${t.cwd}\0${t.prepare}`])))];
 			preps.forEach((pp, k) => { const [cwd, cmd] = pp.split("\0") as [string, string]; steps.push({ tag: `prepare${k}`, cmd: wrap(`prepare${k}`, cwd, {}, cmd), done: async () => {} }); });
 			for (const t of s.tasks) { const tk = byId.get(t.id)!; steps.push({ tag: t.id, cmd: wrap(t.id, tk.cwd, tk.env, s.placement === "knode" ? knodeCmd(tk) : tk.cmd), done: taskDone(t) }); }
-			const row: ShardRow = { vm: "", placement: s.placement, tasks: s.tasks.length, startMs: Date.now(), endMs: null, setupOk: null, setupMs: null, reroutes: 0, vmResets: 0, loaderResets: 0, recycles: 0, replays: 0, error: null };
+			const row: ShardRow = { vm: "", placement: s.placement, tasks: s.tasks.length, startMs: Date.now(), endMs: null, setupOk: null, setupMs: null, reroutes: 0, vmResets: 0, loaderResets: 0, recycles: 0, replays: 0, saveErrors: 0, checkout: s.placement === "knode" && sparse ? "sparse" : "full", error: null };
 			r.shards.push(row);
 			await this.#put(r);
 			for (const t of s.tasks) t.state = "running";
@@ -515,6 +591,7 @@ export class CIRunBase extends DurableObject<Env> {
 			row.loaderResets = sm.resetMarks["Worker exceeded memory limit"];
 			row.vmResets = sm.resets - row.loaderResets - sm.recycles - sm.replays;
 			row.recycles = sm.recycles; row.replays = sm.replays; row.error = sm.failed;
+			row.saveErrors = Math.max(0, ...[...text.matchAll(/"saveErrors":(\d+)/g)].map((m) => Number(m[1])));
 			const rs = (Array.isArray(reply.results) ? reply.results : []) as { out?: string; ms?: number }[];
 			row.setupOk = (rs[0]?.out ?? "").includes("setup-ok"); row.setupMs = rs[0]?.ms ?? null;
 			for (let k = 0; k < steps.length; k++) {
@@ -534,7 +611,7 @@ export class CIRunBase extends DurableObject<Env> {
 		// Job and run states: unsupported if any step is; else failed if an install or task failed; else passed.
 		r.jobs = r.jobs.map((j) => {
 			const ts = r.tasks.filter((t) => t.job === j.id), ins = r.installs.filter((x) => x.job === j.id);
-			const state: RunState = j.unsupported.length ? "unsupported" : ts.some((t) => t.state !== "passed") || ins.some((x) => x.state === "failed") ? "failed" : "passed";
+			const state: RunState = j.unsupported.length ? "unsupported" : ts.some((t) => t.state !== "passed" && t.state !== "skipped") || ins.some((x) => x.state === "failed") ? "failed" : "passed";
 			return { ...j, state };
 		});
 		r.state = r.planErrors.length || r.jobs.some((j) => j.state === "failed") ? "failed" : r.jobs.some((j) => j.state === "unsupported") ? "unsupported" : r.jobs.length ? "passed" : "failed";

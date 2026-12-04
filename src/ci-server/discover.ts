@@ -34,7 +34,10 @@ export type JobPlan = {
 };
 export type Plan = { jobs: readonly JobPlan[]; tasks: readonly Task[]; errors: readonly string[] };
 export type Split = { command: string; prepare: string | null; run: string; entry: string | null; from: number; to: number; step: number };
-export type CiConfig = { setup: string | null; split: readonly Split[] };
+/** skip: leaf commands (exact text) that are planned but not run (reported as "skipped", never silently passed).
+ * sparseCheckout: knode shards get the checkout as small files plus size-only placeholders for large data files
+ * (run.ts; a guest-side read of a placeholder sees zeros, so only for repos whose large files only knode reads). */
+export type CiConfig = { setup: string | null; split: readonly Split[]; skip: readonly string[]; sparseCheckout: boolean };
 export type RepoView = { has(path: string): boolean; text(path: string): string | null; list(): readonly string[] };
 
 const INSTALL = /^(npm (ci|install|i)|pnpm (install|i)|yarn( install)?)( .*)?$/;
@@ -47,7 +50,8 @@ const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 const str = (v: unknown): string | null => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null);
 const strMap = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(rec(v)).flatMap(([k, x]) => { const s = str(x); return s === null ? [] : [[k, s]]; }));
 
-/** .unkernel/ci.json (or the request's config): { setup?: string, split?: [{ command, run, prepare?, entry?, range: [from, to, step] }] }. */
+/** .unkernel/ci.json (or the request's config): { setup?: string, split?: [{ command, run, prepare?, entry?, range: [from, to, step] }],
+ * skip?: string[] (<= 64), sparseCheckout?: boolean }. */
 export function parseConfig(v: unknown): CiConfig | string {
 	const o = rec(v);
 	const setup = o.setup === undefined ? null : str(o.setup);
@@ -62,7 +66,10 @@ export function parseConfig(v: unknown): CiConfig | string {
 			return "config.split[]: { command: string, run: string, range: [from, to, step] (<= 256 tasks), prepare?: string, entry?: string }";
 		split.push({ command: s.command, run: s.run, prepare: str(s.prepare), entry: str(s.entry), from: from!, to: to!, step: step! });
 	}
-	return { setup, split };
+	const skip = o.skip === undefined ? [] : o.skip;
+	if (!Array.isArray(skip) || skip.length > 64 || !skip.every((x) => typeof x === "string" && x.length <= 500)) return "config.skip: string[] (<= 64, each <= 500 chars)";
+	if (o.sparseCheckout !== undefined && typeof o.sparseCheckout !== "boolean") return "config.sparseCheckout: boolean";
+	return { setup, split, skip: skip as string[], sparseCheckout: o.sparseCheckout === true };
 }
 
 /** Every workflow file in the repo, or the one asked for. */

@@ -385,7 +385,9 @@ export const readTar = async (stream: ReadableStream<Uint8Array>, onEntry: (e: T
 export class TarWriter {
 	bytes = 0;
 	private readonly w: WritableStreamDefaultWriter<Uint8Array>;
-	constructor(w: WritableStreamDefaultWriter<Uint8Array>) { this.w = w; }
+	/** Every entry's mtime (s since the epoch); 0 for the deterministic dependency trees. */
+	private readonly mtime: number;
+	constructor(w: WritableStreamDefaultWriter<Uint8Array>, mtime = 0) { this.w = w; this.mtime = mtime; }
 	private async put(b: Uint8Array): Promise<void> {
 		this.bytes += b.length;
 		await this.w.write(b);
@@ -399,7 +401,7 @@ export class TarWriter {
 		oct(108, 8, 0);
 		oct(116, 8, 0);
 		oct(124, 12, size);
-		oct(136, 12, 0);
+		oct(136, 12, this.mtime);
 		field(148, 8, "        ");
 		field(156, 1, type);
 		field(157, 100, link);
