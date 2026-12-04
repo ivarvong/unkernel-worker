@@ -5,7 +5,8 @@
 // The guest sees a virtual tree: /src (source .pack/.idx, read through the cached PackBlocks entrypoint), /work and
 // /out (R2 objects under repack64/<job>/). Routes (Bearer RUN_TOKEN, fail closed):
 //   PUT  /r64/<job>/src/<file>           stream a source file into R2 (content-length required)
-//   POST /r64/<job>/plan                 repack64 plan /src /work
+//   PUT  /r64/<job>/src/refs.txt         ref tips for GC (40-hex oid per line, at most 8 MiB)
+//   POST /r64/<job>/plan[?gc=1]          repack64 plan /src /work [--gc /src/refs.txt]: gc=1 drops objects unreachable from refs.txt
 //   POST /r64/<job>/bucket/<from>/<to>   repack64 bucket /work from to, run in Durable Object BucketShard
 //                                        "<job>-<from>" (?shard=<n> picks "<job>-s<n>") so parallel buckets get separate isolates
 //   POST /r64/<job>/assemble             repack64 assemble /work /out   (/out/tmp.pack via R2 multipart, /out/tmp.idx)
@@ -349,8 +350,9 @@ export default {
 		if (!m) return json({ error: "not found" }, 404);
 		const [, job, rest] = m;
 		let r;
-		if (req.method === "PUT" && (r = /^src\/(pack-[0-9a-f]{40}\.(pack|idx))$/.exec(rest))) {
+		if (req.method === "PUT" && (r = /^src\/(pack-[0-9a-f]{40}\.(pack|idx)|refs\.txt)$/.exec(rest))) {
 			const len = Number(req.headers.get("content-length")); if (!(len > 0)) return json({ error: "content-length required" }, 411);
+			if (r[1] === "refs.txt" && len > 8 << 20) return json({ error: "refs.txt over 8 MiB" }, 413);
 			const o = await env.R.put(`repack64/${job}/src/${r[1]}`, req.body); return json({ key: o.key, size: o.size });
 		}
 		// sources over the request body limit (git/git pack 327 MB -> 413): R2 multipart across requests, parts 5 MiB-100 MiB
@@ -372,7 +374,7 @@ export default {
 		}
 		if (req.method !== "POST") return json({ error: "not found" }, 404);
 		let argv;
-		if (rest === "plan") argv = ["repack64", "plan", "/src", "/work"];
+		if (rest === "plan") argv = u.searchParams.get("gc") === "1" ? ["repack64", "plan", "/src", "/work", "--gc", "/src/refs.txt"] : ["repack64", "plan", "/src", "/work"];
 		else if (rest === "assemble") argv = ["repack64", "assemble", "/work", "/out"];
 		else if ((r = /^bucket\/(\d{1,3})\/(\d{1,3})$/.exec(rest)) && +r[1] < +r[2] && +r[2] <= 256) argv = ["repack64", "bucket", "/work", r[1], r[2]];
 		else if ((r = /^bucket\/(\d{1,3})\/sub\/(\d{1,2})\/(\d{1,2})$/.exec(rest)) && +r[1] < 256 && +r[3] >= 2 && +r[3] <= 64 && +r[2] < +r[3]) argv = ["repack64", "bucket", "/work", r[1], String(+r[1] + 1), r[2], r[3]];

@@ -377,7 +377,89 @@ static void close_druns(const char *work, const char *tag, dr_t *R, int n) {
   afree(R);
 }
 
-static void plan(const char *packdir, const char *work) {
+/* ---------------- reachability GC (plan --gc <refs>) ----------------
+   One bit per idx entry (global index = pack base + idx position; for 1M objects 125 KiB). The walk starts at the ref
+   tips in <refs> (one 40-hex oid per line; lines starting '#' or '^' and blank lines skipped; zero tips fails closed) and
+   marks commit -> tree + parents, tag -> object, tree -> entries (gitlinks skipped). An oid in several packs is marked
+   at its lowest pack id, the copy pass 2 keeps. Pass 2 then drops every unmarked object.
+   Bounds (fail closed, exit 2): L_GCOIDS objects in the in-memory oid table (20 B each, 20 MiB), L_GCSTACK pending
+   commits/trees/tags (4 B each, 4 MiB), commits/trees/tags at most L_BIG (load returns NULL above it), and a reachable
+   oid missing from every pack (a corrupt repo or thin pack: pruning against it is unsafe). */
+#define L_GCOIDS (1u << 20)
+#define L_GCSTACK (1u << 20)
+static uint8_t *GCBITS; static uint8_t *GCOID; static uint32_t GCBASE[L_MAXPACKS + 1]; static uint32_t *GCS; static uint32_t GCSN;
+static uint64_t GC_REACH, GC_WALKED, GC_REFS;
+static int gc_bit(uint32_t g) { return GCBITS[g >> 3] >> (g & 7) & 1; }
+static int gc_find(const uint8_t *oid, uint32_t *g) {
+  for (int k = 0; k < NP; k++) {
+    uint32_t lo = GCBASE[k], hi = GCBASE[k + 1];
+    while (lo < hi) { uint32_t m = lo + (hi - lo) / 2; int c = memcmp(GCOID + 20ull * m, oid, 20);
+      if (!c) { *g = m; return 1; } if (c < 0) lo = m + 1; else hi = m; }
+  }
+  return 0;
+}
+static void gc_hex(const char *h, uint8_t *oid) {
+  for (int i = 0; i < 20; i++) { unsigned v; if (sscanf(h + 2 * i, "%2x", &v) != 1) die("gc: bad hex oid"); oid[i] = (uint8_t)v; }
+}
+static void gc_mark(const uint8_t *oid, int blob) {   /* blob = 1: mark only (never loaded) */
+  uint32_t g; char hx[41];
+  if (!gc_find(oid, &g)) { hex(oid, hx); fprintf(stderr, "repack64: gc: reachable object %s not in any pack\n", hx); exit(2); }
+  if (gc_bit(g)) return;
+  GCBITS[g >> 3] |= (uint8_t)(1u << (g & 7)); GC_REACH++;
+  if (blob) return;
+  if (GCSN >= L_GCSTACK) die("gc: walk stack full (L_GCSTACK)");
+  GCS[GCSN++] = g;
+}
+static void gc_expand(uint32_t g) {
+  int pk = 0; while (g >= GCBASE[pk + 1]) pk++;
+  uint64_t off = idx_off(&P[pk], g - GCBASE[pk]), root, n; int ty; uint32_t dep;
+  resolve_type(pk, off, &ty, &root, &dep);
+  if (ty == 3) return;                            /* a ref tip or tag target that is a blob */
+  uint8_t *t = load(pk, off, &n); if (!t) die("gc: commit/tree/tag larger than L_BIG");
+  const uint8_t *p = t, *e = t + n; uint8_t oid[20]; GC_WALKED++;
+  if (ty == 2) {
+    while (p < e) {
+      const uint8_t *sp = memchr(p, ' ', (size_t)(e - p)); if (!sp) die("gc: tree entry mode");
+      const uint8_t *nul = memchr(sp + 1, 0, (size_t)(e - sp - 1)); if (!nul || nul + 21 > e) die("gc: tree entry name");
+      size_t ml = (size_t)(sp - p);
+      int gitlink = ml == 6 && !memcmp(p, "160000", 6), tree = ml == 5 && !memcmp(p, "40000", 5);
+      if (!gitlink) gc_mark(nul + 1, !tree);
+      p = nul + 21;
+    }
+  } else {   /* commit / tag: header lines up to the first blank line */
+    while (p < e && *p != '\n') {
+      const uint8_t *nl = memchr(p, '\n', (size_t)(e - p)); if (!nl) nl = e;
+      size_t l = (size_t)(nl - p);
+      if (ty == 1 && l == 45 && !memcmp(p, "tree ", 5)) { gc_hex((const char *)p + 5, oid); gc_mark(oid, 0); }
+      else if (ty == 1 && l == 47 && !memcmp(p, "parent ", 7)) { gc_hex((const char *)p + 7, oid); gc_mark(oid, 0); }
+      else if (ty == 4 && l == 47 && !memcmp(p, "object ", 7)) { gc_hex((const char *)p + 7, oid); gc_mark(oid, 0); }
+      p = nl + 1;
+    }
+  }
+  afree(t);
+}
+static void gc_walk(const char *refs) {
+  double t0 = now(); uint64_t tot = 0;
+  for (int k = 0; k < NP; k++) { GCBASE[k] = (uint32_t)tot; tot += P[k].n; if (tot > L_GCOIDS) die("gc: more objects than L_GCOIDS"); }
+  GCBASE[NP] = (uint32_t)tot;
+  GCBITS = xmalloc(tot / 8 + 1); memset(GCBITS, 0, tot / 8 + 1);
+  GCOID = xmalloc(20 * tot + 1); GCS = xmalloc(4ull * L_GCSTACK);
+  for (int k = 0; k < NP; k++) xpread(P[k].ifd, GCOID + 20ull * GCBASE[k], 20ull * P[k].n, 8 + 1024);
+  FILE *f = fopen(refs, "r"); if (!f) die("gc: open refs"); char line[512]; uint8_t oid[20];
+  while (fgets(line, sizeof line, f)) {
+    if (line[0] == '#' || line[0] == '^' || line[0] == '\n' || !line[0]) continue;
+    if (strspn(line, "0123456789abcdef") < 40) die("gc: refs line is not a 40-hex oid");
+    gc_hex(line, oid); gc_mark(oid, 0); GC_REFS++;
+    while (GCSN) gc_expand(GCS[--GCSN]);
+  }
+  fclose(f);
+  if (!GC_REFS) die("gc: no ref tips (refusing to prune everything)");
+  afree(GCS); afree(GCOID); GCS = NULL; GCOID = NULL;
+  fprintf(stderr, "gc: refs=%llu entries=%llu reachable=%llu walked=%llu bitmap_bytes=%llu %.2fs\n", (unsigned long long)GC_REFS,
+          (unsigned long long)tot, (unsigned long long)GC_REACH, (unsigned long long)GC_WALKED, (unsigned long long)(tot / 8 + 1), now() - t0);
+}
+
+static void plan(const char *packdir, const char *work, const char *gcrefs) {
   char path[4200]; double t0 = now();
   /* list packs */
   DIR *dd = opendir(packdir); if (!dd) die("opendir packdir");
@@ -390,10 +472,11 @@ static void plan(const char *packdir, const char *work) {
   for (int i = 0; i < nn; i++) fprintf(lf, "%s\n", names[i]);
   fclose(lf);
   open_packs(packdir, path);
+  if (gcrefs) gc_walk(gcrefs);
   /* pass 1a: every idx entry (oid, pack, off), read sequentially per pack, spilled to runs sorted by (pack, off).
      Pass 1b then visits objects in pack-offset order, so the pack is read forward once instead of in random oid order
      (measured 2026-12-03 on neon: 95,653 random 256 KiB block fetches for an 85 MB pack in oid order). */
-  uint64_t total_in = 0, nobj = 0, dups = 0, tcount[8] = {0};
+  uint64_t total_in = 0, nobj = 0, dups = 0, pruned = 0, tcount[8] = {0};
   desc_t *D = xmalloc(sizeof(desc_t) * L_CHUNK); size_t dn = 0; int npo = 0, noi = 0;
   for (int k = 0; k < NP; k++) {
     total_in += P[k].n;
@@ -402,7 +485,7 @@ static void plan(const char *packdir, const char *work) {
     for (uint32_t i = 0; i < P[k].n; i++) {
       desc_t *d = &D[dn++]; uint8_t ob[4]; memset(d, 0, sizeof *d);
       if (!rd(&ro, d->oid, 20) || !rd(&rf, ob, 4)) die("short idx");
-      d->pack = (uint16_t)k; uint32_t o = be32(ob); d->off = o & 0x80000000u ? idx_off(&P[k], i) : o;
+      d->pack = (uint16_t)k; d->pad = i; uint32_t o = be32(ob); d->off = o & 0x80000000u ? idx_off(&P[k], i) : o;
       if (dn == L_CHUNK) { spill_desc(work, "po", npo++, D, dn, cmppo); dn = 0; }
     }
     afree(ro.buf); afree(rf.buf);
@@ -440,7 +523,9 @@ static void plan(const char *packdir, const char *work) {
   for (int mi; (mi = dr_min(OI, noi, cmpoi)) >= 0;) {
     d = OI[mi].d; dr_next(&OI[mi]);
     if (have_last && !memcmp(last, d.oid, 20)) { dups++; continue; }   /* same oid in several packs: lowest pack id wins */
-    memcpy(last, d.oid, 20); have_last = 1; tcount[d.type]++; nobj++;
+    memcpy(last, d.oid, 20); have_last = 1;
+    if (GCBITS && !gc_bit(GCBASE[d.pack] + d.pad)) { pruned++; continue; }   /* unreachable from every ref tip */
+    tcount[d.type]++; nobj++;
     int got = 0;
     for (int m; (m = nt_min(NR, NTRUNS)) >= 0;) {
       int c = memcmp(NR[m].t.oid, d.oid, 20); if (c > 0) break;
@@ -458,8 +543,8 @@ static void plan(const char *packdir, const char *work) {
   afree(NR); afree(bb);
   uint64_t bmax = 0; for (int b = 0; b < NBUCKET; b++) if (bcnt[b] > bmax) bmax = bcnt[b];
   for (int b = 0; b < NBUCKET; b++) printf("bw\t%d\t%llu\t%llu\n", b, (unsigned long long)bcnt[b], (unsigned long long)bwt[b]);   /* for the scheduler */
-  fprintf(stderr, "plan: packs=%d in_entries=%llu unique=%llu dups=%llu commits=%llu trees=%llu blobs=%llu tags=%llu max_bucket=%llu %.2fs\n",
-          NP, (unsigned long long)total_in, (unsigned long long)nobj, (unsigned long long)dups, (unsigned long long)tcount[1], (unsigned long long)tcount[2],
+  fprintf(stderr, "plan: packs=%d in_entries=%llu unique=%llu dups=%llu pruned=%llu commits=%llu trees=%llu blobs=%llu tags=%llu max_bucket=%llu %.2fs\n",
+          NP, (unsigned long long)total_in, (unsigned long long)nobj, (unsigned long long)dups, (unsigned long long)pruned, (unsigned long long)tcount[1], (unsigned long long)tcount[2],
           (unsigned long long)tcount[3], (unsigned long long)tcount[4], (unsigned long long)bmax, now() - t0);
   fprintf(stderr, "names: trees_walked=%llu trees_too_big=%llu entries=%llu runs=%d named=%llu unnamed=%llu join_s=%.2f\n",
           (unsigned long long)N_TREES, (unsigned long long)N_TREES_BIG, (unsigned long long)N_ENTS, NTRUNS,
@@ -868,14 +953,15 @@ int main(int argc, char **argv) {
   if (getenv("REPACK64_BLKSIM_SH")) SIM_SH = atoi(getenv("REPACK64_BLKSIM_SH"));
   if (getenv("REPACK64_LEVEL")) LEVEL = atoi(getenv("REPACK64_LEVEL"));
   a_init(); zinit();
-  if (argc == 4 && !strcmp(argv[1], "plan")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3]); }
+  if (argc == 4 && !strcmp(argv[1], "plan")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3], NULL); }
+  else if (argc == 6 && !strcmp(argv[1], "plan") && !strcmp(argv[4], "--gc")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3], argv[5]); }
   else if (argc == 5 && !strcmp(argv[1], "bucket")) buckets(argv[2], atoi(argv[3]), atoi(argv[4]), 0, 1);
   else if (argc == 7 && !strcmp(argv[1], "bucket")) {   /* bucket <work> <b> <b+1> <k> <nsub>: sub-range k of a split bucket */
     int b = atoi(argv[3]), k = atoi(argv[5]), nsub = atoi(argv[6]);
     if (atoi(argv[4]) != b + 1 || nsub < 2 || nsub > 64 || k < 0 || k >= nsub) die("bucket split args");
     buckets(argv[2], b, b + 1, k, nsub); }
   else if (argc == 4 && !strcmp(argv[1], "assemble")) assemble(argv[2], argv[3]);
-  else if (argc == 5 && !strcmp(argv[1], "all")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3]); buckets(argv[3], 0, NBUCKET, 0, 1); assemble(argv[3], argv[4]); }
+  else if (argc == 5 && !strcmp(argv[1], "all")) { save_packdir(argv[3], argv[2]); plan(argv[2], argv[3], NULL); buckets(argv[3], 0, NBUCKET, 0, 1); assemble(argv[3], argv[4]); }
   else { fprintf(stderr, "argc=%d a1=%s ", argc, argc > 1 ? argv[1] : "-"); fprintf(stderr, "usage: repack64 plan|bucket|assemble|all|oomtest ...\n"); return 1; }
   if (SIM) fprintf(stderr, "blksim: src_reads=%llu block_misses=%llu (LRU %d x %d KiB)\n", (unsigned long long)SIM_READS, (unsigned long long)SIM_MISS, SIM_N, 1 << (SIM_SH - 10));
   fprintf(stderr, "arena: peak %.2f MiB of %u MiB\n", A_PEAK / 1048576.0, ARENA_BYTES >> 20);
