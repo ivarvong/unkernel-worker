@@ -17,6 +17,7 @@ export default {
 			default: exports.worker({ cache: { enabled: false } }),
 			PackBlocks: exports.worker({ cache: { enabled: true } }),
 			VM: exports.durableObject({ storage: "sqlite" }),
+			BucketShard: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
 			R: bindings.r2({ name: "unkernel-repack-golden" }),

@@ -6,10 +6,14 @@
 // /out (R2 objects under repack64/<job>/). Routes (Bearer RUN_TOKEN, fail closed):
 //   PUT  /r64/<job>/src/<file>           stream a source file into R2 (content-length required)
 //   POST /r64/<job>/plan                 repack64 plan /src /work
-//   POST /r64/<job>/bucket/<from>/<to>   repack64 bucket /work from to
+//   POST /r64/<job>/bucket/<from>/<to>   repack64 bucket /work from to, run in Durable Object BucketShard
+//                                        "<job>-<from>" (?shard=<n> picks "<job>-s<n>") so parallel buckets get separate isolates
 //   POST /r64/<job>/assemble             repack64 assemble /work /out   (/out/tmp.pack via R2 multipart, /out/tmp.idx)
 //   GET  /r64/<job>/out/<file>           stream an output object
-// Bounds: block cache 44 MiB (LRU, 256 KiB blocks); write buffers flush 8 MiB R2 multipart parts; in-memory files
+// Bounds: block cache 36 MiB (LRU, 256 KiB blocks); a forward-sequential reader prefetches the next RA = 16 blocks
+// (4 MiB); /work files (always read front to back) prefetch on open, plus their next 8 numbered siblings; at most
+// PF_MAX = 48 prefetched blocks (12 MiB) in flight per isolate; write buffers flush 8 MiB R2 multipart parts, at most
+// PARTS_INFLIGHT = 2 uploading per file; in-memory files
 // (idx, small text) 64 MiB total else EFBIG; stdout/stderr 64 KiB each (truncated).
 import { WorkerEntrypoint, DurableObject } from "cloudflare:workers";
 import wasmModule from "./repack64.wasm";
@@ -19,9 +23,10 @@ let RUNS = 0;
 const MAX_PAGES = 1024;
 let MUTEX = Promise.resolve();
 
-const BLK = 256 << 10, CACHE_BUDGET = 44 << 20, PART = 8 << 20, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
+const BLK = 256 << 10, CACHE_BUDGET = 36 << 20, PART = 8 << 20, RA = 16, PARTS_INFLIGHT = 2, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
 const cache = new Map(); let cacheBytes = 0; const inflight = new Map();
-const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0 });
+const PF_MAX = 48; let pfInflight = 0;   // prefetched blocks in flight, all files (12 MiB); beyond it a prefetch is skipped
+const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0, readAhead: 0 });
 
 class Exit { constructor(c) { this.code = c; } }
 const E = { BADF: 8, NOENT: 44, IO: 29, INVAL: 28, FBIG: 22, ISDIR: 31 };
@@ -44,18 +49,32 @@ export class PackBlocks extends WorkerEntrypoint {
 		return new Response(o.body, { headers: { "cache-control": "public, max-age=86400, immutable", "content-type": "application/octet-stream" } });
 	}
 }
+/** One bucket run per request in its own Durable Object, so N parallel bucket requests get up to N isolates
+ *  (stateless requests from one client measured 4-7 isolates for 64 requests, 2026-12-03). Stores nothing. */
+export class BucketShard extends DurableObject {
+	async fetch(req) {
+		const { job, argv } = await req.json();
+		const ex = this.ctx.exports ?? null;
+		if (!ex || !ex.PackBlocks) return json({ code: 70, stderr: "BucketShard: ctx.exports.PackBlocks missing" }, 500);
+		const tq = Date.now();
+		const res = await locked(() => runWasm(this.env, ex, job, argv));
+		return json({ ...res, queuedMs: Date.now() - tq - res.ms, colo: req.cf?.colo ?? null, shard: req.headers.get("x-shard") }, res.code === 0 ? 200 : 500);
+	}
+}
 export class VM extends DurableObject { async fetch() { return new Response("unkernel VM is not served by this version (repack64)\n", { status: 410 }); } }
 
-async function getBlock(env, ctx, key, size, b, st, viaCache) {
+async function getBlock(env, ex, key, size, b, st, viaCache) {
 	const k = key + "#" + b, hit = cache.get(k);
 	if (hit) { cache.delete(k); cache.set(k, hit); st.blkHit++; return hit; }
 	let p = inflight.get(k);
 	if (!p) {
 		p = (async () => {
 			let d;
+			for (let attempt = 1; ; attempt++) {   // transient subrequest failures ("Network connection lost"): 3 tries, 100/400 ms backoff
+			try {
 			if (viaCache) {
 				st.cachedFetch++;
-				const r = await ctx.exports.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}&s=${BLK}`));
+				const r = await ex.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}&s=${BLK}`));
 				if (!r.ok) throw new Error(`PackBlocks ${r.status} ${key}#${b}`);
 				if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.cfHit++;
 				d = new Uint8Array(await r.arrayBuffer());
@@ -64,6 +83,9 @@ async function getBlock(env, ctx, key, size, b, st, viaCache) {
 				const o = await env.R.get(key, { range: { offset: b * BLK, length: Math.min(BLK, size - b * BLK) } });
 				if (!o) throw new Error(`R2 missing ${key}`);
 				d = new Uint8Array(await o.arrayBuffer());
+			}
+			break;
+			} catch (e) { if (attempt >= 3) throw e; st.retries = (st.retries ?? 0) + 1; await new Promise((r) => setTimeout(r, 100 * 4 ** (attempt - 1))); }
 			}
 			st.blkMiss++; st.blkBytes += d.length;
 			cache.set(k, d); cacheBytes += d.length;
@@ -76,7 +98,7 @@ async function getBlock(env, ctx, key, size, b, st, viaCache) {
 }
 
 /** Run repack64.wasm with argv under the 64 MiB memory; virtual FS over R2 for job `job`. */
-async function runWasm(env, ctx, job, argv) {
+async function runWasm(env, ex, job, argv) {
 	if (!ISOLATE) { ISOLATE = crypto.randomUUID().slice(0, 8); BORN = Date.now(); }
 	const MEM = new WebAssembly.Memory({ initial: 723, maximum: MAX_PAGES });   // zeroed by construction
 	const prefix = `repack64/${job}`, st = stats(), out = { 1: [], 2: [] }, outN = { 1: 0, 2: 0 };
@@ -100,11 +122,34 @@ async function runWasm(env, ctx, job, argv) {
 	function readAt(f, off, len) {
 		len = Math.max(0, Math.min(len, f.size - off)); if (!len) return new Uint8Array(0);
 		const b0 = Math.floor(off / BLK), b1 = Math.floor((off + len - 1) / BLK), parts = [];
+		// forward-sequential access: up to 4 read streams per file (e.g. idx oid + offset tables, pack scan + delta-base
+		// jumps); a read that starts in or right after a stream's last block continues it. Once a stream has crossed 2 block
+		// boundaries it prefetches the next RA blocks (one object spanning a boundary, e.g. in a bucket run, does not).
+		const sv = f.streams ?? (f.streams = []), si = sv.findIndex((x) => b0 >= x.b && b0 <= x.b + 1);
+		// streams are kept in use order (last = most recent), so short back-jumps to delta bases do not evict the main scan
+		let x; if (si >= 0) { x = sv.splice(si, 1)[0]; if (b1 > x.b) x.n += b1 - x.b; x.b = b1; } else { x = { b: b1, n: 0 }; if (sv.length >= 4) sv.shift(); }
+		sv.push(x);
+		const seq = x.n >= 2;
+		if (seq || !f.viaCache) for (let b = b1 + 1, nb = Math.ceil(f.size / BLK); b <= b1 + RA && b < nb; b++) pf(f.key, f.size, b, f.viaCache);
 		let missing = false;
 		for (let b = b0; b <= b1; b++) { const c = cache.get(f.key + "#" + b); if (!c) { missing = true; break; } parts.push(c); }
 		const assemble = (ps) => { if (ps.length === 1) { const s = off - b0 * BLK; return ps[0].subarray(s, s + len); } const r = new Uint8Array(len); let o = 0; for (let i = 0; i < ps.length; i++) { const s = i === 0 ? off - b0 * BLK : 0, e = Math.min(ps[i].length, s + len - o); r.set(ps[i].subarray(s, e), o); o += e - s; } return r; };
 		if (!missing) { st.blkHit += parts.length; return assemble(parts); }
-		return (async () => { const ps = []; for (let b = b0; b <= b1; b++) ps.push(await getBlock(env, ctx, f.key, f.size, b, st, f.viaCache)); return assemble(ps); })();
+		return (async () => { const ps = []; for (let b = b0; b <= b1; b++) ps.push(await getBlock(env, ex, f.key, f.size, b, st, f.viaCache)); return assemble(ps); })();
+	}
+	// fire-and-forget block prefetch, bounded by PF_MAX blocks in flight across the isolate
+	function pf(key, size, b, viaCache) {
+		const k = key + "#" + b; if (cache.has(k) || inflight.has(k) || pfInflight >= PF_MAX) return;
+		pfInflight++; st.readAhead++;
+		getBlock(env, ex, key, size, b, st, viaCache).catch((e) => { st.err = String(e); }).finally(() => { pfInflight--; });
+	}
+	// /work files are always read front to back (runs, descs, bucket parts): on open, prefetch the first blocks of this
+	// file and of the next 8 numbered siblings (b001.part -> b002..b009.part), whose sizes are known from the run's list
+	function openAhead(key, size) {
+		const m = /^(.*\D)(\d{3,4})(\.\w+)?$/.exec(key);
+		const files = [[key, size]];
+		if (m) for (let i = 1; i <= 8; i++) { const k2 = m[1] + String(+m[2] + i).padStart(m[2].length, "0") + (m[3] ?? ""); if (sizes.has(k2) && !pending.has(k2)) files.push([k2, sizes.get(k2)]); }   // never a sibling whose put is in flight
+		for (const [k, sz] of files) for (let b = 0; b < Math.min(4, Math.ceil(sz / BLK)); b++) pf(k, sz, b, false);
 	}
 	async function flushParts(f, final) {
 		while (f.bufLen >= PART || (final && f.bufLen > 0 && f.mp)) {
@@ -112,12 +157,13 @@ async function runWasm(env, ctx, job, argv) {
 			while (o < n) { const c = f.buf[0], k = Math.min(c.length, n - o); chunk.set(c.subarray(0, k), o); o += k; if (k === c.length) f.buf.shift(); else f.buf[0] = c.subarray(k); }
 			f.bufLen -= n;
 			if (!f.mp) f.mp = await env.R.createMultipartUpload(f.key);
-			f.parts.push(await f.mp.uploadPart(f.parts.length + 1, chunk)); st.r2Parts++;
+			while (f.up.length >= PARTS_INFLIGHT) await f.up.shift();
+			const pn = ++f.pn; f.up.push(f.mp.uploadPart(pn, chunk).then((r) => { f.parts[pn - 1] = r; })); st.r2Parts++;
 		}
 	}
 	async function closeFile(f) {
 		if (f.kind === "w") {
-			if (f.mp) { await flushParts(f, true); await f.mp.complete(f.parts); }
+			if (f.mp) { await flushParts(f, true); await Promise.all(f.up); await f.mp.complete(f.parts); }
 			else {   // single put, not awaited here: a later open of the same key awaits it (pending); the run end awaits all
 				const b = new Uint8Array(f.bufLen); let o = 0; for (const c of f.buf) { b.set(c, o); o += c.length; }
 				f.buf = []; pending.set(f.key, env.R.put(f.key, b).then(() => { pending.delete(f.key); })); st.r2Puts++;
@@ -126,7 +172,12 @@ async function runWasm(env, ctx, job, argv) {
 		} else if (f.kind === "m" && f.dirty) { await env.R.put(f.key, f.data.subarray(0, f.size)); st.r2Puts++; sizes.set(f.key, f.size); memFileBytes -= f.data.length; }
 		else if (f.kind === "m") memFileBytes -= f.data.length;
 	}
-	const S = (fn) => new WebAssembly.Suspending(fn);
+	// st.waitMs[syscall]: time the guest was suspended on I/O per syscall (the Worker clock advances only across I/O)
+	st.waitMs = {};
+	const S = (fn, name) => new WebAssembly.Suspending((...a) => {
+		const r = fn(...a); if (!(r instanceof Promise)) return r;
+		const t = Date.now(); return r.finally(() => { st.waitMs[name] = (st.waitMs[name] ?? 0) + Date.now() - t; });
+	});
 	const wrapErr = (fn) => (...a) => { try { const r = fn(...a); return r instanceof Promise ? r.catch((e) => { st.err = String(e && e.stack || e); return E.IO; }) : r; } catch (e) { if (e instanceof Exit) throw e; st.err = String(e && e.stack || e); return E.IO; } };
 
 	const wasi = {
@@ -149,7 +200,7 @@ async function runWasm(env, ctx, job, argv) {
 			const d = dv(); for (let i = 0; i < 64; i += 8) d.setBigUint64(p + i, 0n, true);
 			if (["/src", "/work", "/out", "/"].includes(path.replace(/\/$/, "") || "/")) { d.setUint8(p + 16, 3); return 0; }
 			return headSize(keyOf(path)).then((s) => { if (s < 0) return E.NOENT; d.setUint8(p + 16, 4); d.setBigUint64(p + 32, BigInt(s), true); return 0; });
-		})),
+		}), "path_filestat_get"),
 		path_open: S(wrapErr((dirfd, lk, pp, pl, of, rb, ri, ff, fdp) => {
 			const path = "/" + str(pp, pl).replace(/^\/+/, "").replace(/\/+$/, ""), key = keyOf(path), fd = nextFd++;
 			const done = (f) => { fds.set(fd, f); dv().setUint32(fdp, fd, true); return 0; };
@@ -161,15 +212,16 @@ async function runWasm(env, ctx, job, argv) {
 			const write = (rb & 0x40n) !== 0n, creat = (of & 1) !== 0;
 			if (write || creat) {
 				if (isMem(path)) return done({ kind: "m", key, data: new Uint8Array(1 << 16), size: 0, pos: 0, dirty: true });
-				return done({ kind: "w", key, buf: [], bufLen: 0, pos: 0, mp: null, parts: [] });
+				return done({ kind: "w", key, buf: [], bufLen: 0, pos: 0, mp: null, parts: [], up: [], pn: 0 });
 			}
 			const viaCache = path.startsWith("/src/");
 			return headSize(key).then(async (s) => {
 				if (s < 0) return E.NOENT;
 				if (isMem(path)) { const o = await env.R.get(key); const b = new Uint8Array(await o.arrayBuffer()); memFileBytes += b.length; return done({ kind: "m", key, data: b, size: b.length, pos: 0, dirty: false }); }
+				if (!viaCache) openAhead(key, s);
 				return done({ kind: "r", key, size: s, pos: 0, viaCache });
 			});
-		})),
+		}), "path_open"),
 		fd_readdir(fd, bp, bl, cookie, used) {
 			const f = fds.get(fd); if (!f || f.kind !== "dir") return E.BADF;
 			const m = u8(); let o = 0;
@@ -193,14 +245,14 @@ async function runWasm(env, ctx, job, argv) {
 			if (f.kind !== "r") return E.BADF;
 			const fin = (d) => { const k = scatter(ip, n, d); f.pos += k; dv().setUint32(nr, k, true); return 0; };
 			const r = readAt(f, f.pos, want(ip, n)); return r instanceof Promise ? r.then(fin) : fin(r);
-		})),
+		}), "fd_read"),
 		fd_pread: S(wrapErr((fd, ip, n, off, nr) => {
 			const f = fds.get(fd); if (!f) return E.BADF; off = Number(off);
 			if (f.kind === "m") { dv().setUint32(nr, scatter(ip, n, f.data.subarray(Math.min(off, f.size), f.size)), true); return 0; }
 			if (f.kind !== "r") return E.BADF;
 			const fin = (d) => { dv().setUint32(nr, scatter(ip, n, d), true); return 0; };
 			const r = readAt(f, off, want(ip, n)); return r instanceof Promise ? r.then(fin) : fin(r);
-		})),
+		}), "fd_pread"),
 		fd_write: S(wrapErr((fd, ip, n, nw) => {
 			const b = gather(ip, n);
 			if (fd === 1 || fd === 2) { if (outN[fd] < OUT_MAX) { out[fd].push(b.subarray(0, OUT_MAX - outN[fd])); outN[fd] += b.length; } dv().setUint32(nw, b.length, true); return 0; }
@@ -209,10 +261,10 @@ async function runWasm(env, ctx, job, argv) {
 			if (f.kind !== "w") return E.BADF;
 			f.buf.push(b); f.bufLen += b.length; f.pos += b.length; dv().setUint32(nw, b.length, true);
 			return f.bufLen >= PART ? flushParts(f, false).then(() => 0) : 0;
-		})),
+		}), "fd_write"),
 		fd_pwrite(fd, ip, n, off, nw) { const f = fds.get(fd); if (!f || f.kind !== "m") return E.BADF; return mput(f, gather(ip, n), Number(off), nw, false); },
-		fd_close: S(wrapErr((fd) => { const f = fds.get(fd); if (!f) return E.BADF; fds.delete(fd); if (f.kind === "r" || f.kind === "dir") return 0; return closeFile(f).then(() => 0); })),
-		path_unlink_file: S(wrapErr((dirfd, pp, pl) => { const key = keyOf("/" + str(pp, pl).replace(/^\/+/, "")); sizes.delete(key); return env.R.delete(key).then(() => 0); })),
+		fd_close: S(wrapErr((fd) => { const f = fds.get(fd); if (!f) return E.BADF; fds.delete(fd); if (f.kind === "r" || f.kind === "dir") return 0; return closeFile(f).then(() => 0); }), "fd_close"),
+		path_unlink_file: S(wrapErr((dirfd, pp, pl) => { const key = keyOf("/" + str(pp, pl).replace(/^\/+/, "")); sizes.delete(key); return env.R.delete(key).then(() => 0); }), "path_unlink_file"),
 		path_rename(fd1, p1, l1, fd2, p2, l2) { renames.push(["/" + str(p1, l1).replace(/^\/+/, ""), "/" + str(p2, l2).replace(/^\/+/, "")]); return 0; },
 	};
 	function mput(f, b, off, nw, advance) {
@@ -262,8 +314,14 @@ export default {
 		else if (rest === "assemble") argv = ["repack64", "assemble", "/work", "/out"];
 		else if ((r = /^bucket\/(\d{1,3})\/(\d{1,3})$/.exec(rest)) && +r[1] < +r[2] && +r[2] <= 256) argv = ["repack64", "bucket", "/work", r[1], r[2]];
 		else return json({ error: "not found" }, 404);
+		if (argv[1] === "bucket") {
+			const sh = u.searchParams.get("shard"), name = sh && /^\d{1,3}$/.test(sh) ? `${job}-s${sh}` : `${job}-${argv[3]}`;
+			const stub = ctx.exports.BucketShard.get(ctx.exports.BucketShard.idFromName(name));
+			const r = await stub.fetch(new Request("https://shard.internal/run", { method: "POST", body: JSON.stringify({ job, argv }), headers: { "x-shard": name } }));
+			return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+		}
 		const tq = Date.now();
-		const res = await locked(() => runWasm(env, ctx, job, argv));
+		const res = await locked(() => runWasm(env, ctx.exports, job, argv));
 		return json({ ...res, queuedMs: Date.now() - tq - res.ms, colo: req.cf?.colo }, res.code === 0 ? 200 : 500);
 	},
 };
