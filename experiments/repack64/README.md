@@ -105,9 +105,9 @@ objects. `mkbig.sh` is deterministic (seed 42), but the pack layout can differ w
 
 | file | what |
 |---|---|
-| `repack64.c` | the repacker: `plan`, `bucket`, `assemble`, `all`, `oomtest` |
+| `repack64.c` | the repacker: `plan [--gc <refs>]`, `bucket`, `assemble`, `all`, `oomtest`. `--gc` keeps only objects reachable from the ref tips in `<refs>` (one 40-hex oid per line): 1 bit per idx entry, an in-memory oid table of at most 2^20 objects (20 MiB) and a walk stack of at most 2^20 commits/trees/tags; past either limit, or when a reachable object is missing, it exits 2 without pruning |
 | `run-wasm.mjs` | node WASI runner. Checks the module's declared max and runs it with `WebAssembly.Memory({ maximum: 1024 })`; prints peak pages |
 | `build.sh` | fetches and verifies zlib 1.3.1, builds native, wasm and `gen` |
-| `gen.c`, `mkbig.sh` | synthetic repo: `gen` writes a `git fast-import` stream (JS-like text edited per commit, incompressible binaries) plus an overlapping second pack |
+| `gen.c`, `mkbig.sh` | synthetic repo (`GEN_REF` picks the branch): `gen` writes a `git fast-import` stream (JS-like text edited per commit, incompressible binaries) plus an overlapping second pack |
 | `bench.sh` | `oomtest`, `real`, `big <name>`, `negative` |
 | `data/` | the raw outputs behind the tables: `<repo>.<native\|wasm>.{out,err,fsck}`, `<repo>.stock.err`, `*.vp.tail` (last lines of `verify-pack -v`), `r1g.*`, `r10g.big.*` (summary, plan, bucket0-7, assemble, buckets.tsv, stock runs), `negative.txt`, `oomtest.txt`, `mkbig-*.log`, `summary.json`. Local paths were replaced with `$WORK` and `.` |

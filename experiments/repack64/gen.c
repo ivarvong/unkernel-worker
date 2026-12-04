@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* gen.c: emit a git fast-import stream for a synthetic repo.
- *   gen <binary_bytes> <text_files> <commits> <files_per_commit> <seed>
+ *   gen <binary_bytes> <text_files> <commits> <files_per_commit> <seed>   (GEN_REF=<ref> overrides refs/heads/main)
  * Text: <text_files> JS-like files (~6-12 KB) in 50 dirs; each commit edits <files_per_commit> files (a few lines changed),
  *       so every version deltas against the previous one. Binary: incompressible PRNG blobs, sizes 1-4 MiB (40%),
  *       8-64 MiB (40%), 100-300 MiB (20%), added after the first 20 commits until <binary_bytes> is reached. */
@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
   uint64_t binsofar = 0; int nbin = 0; uint64_t *buf = malloc(64 << 20);
   int bincommits = nc - 20; uint64_t per_bin_commit = bincommits > 0 ? binbytes / bincommits + 1 : 0;
   for (int c = 0; c < nc; c++) {
-    printf("commit refs/heads/main\nmark :%d\ncommitter Gen <gen@example.com> %d +0000\ndata 16\ncommit %08d\n", c + 1, 1700000000 + c * 600, c);
+    printf("commit %s\nmark :%d\ncommitter Gen <gen@example.com> %d +0000\ndata 16\ncommit %08d\n", getenv("GEN_REF") ? getenv("GEN_REF") : "refs/heads/main", c + 1, 1700000000 + c * 600, c);
     if (c) printf("from :%d\n", c);
     if (c == 0) for (int i = 0; i < nf; i++) emit_file(i, &F[i]);
     else for (int k = 0; k < per; k++) {
