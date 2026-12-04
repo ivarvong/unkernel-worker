@@ -13,10 +13,11 @@ import { cacheKey, materialize, type InstallScript } from "./materialize.ts";
 import { depPacks, type PackRow } from "./dep-packs.ts";
 import { binOnKnode, binsOf, GUEST_PLATFORM, type Bin } from "./bins.ts";
 import { CACHE_VERSION } from "./cache-version.ts";
-import { CODE_EXT, importGraph } from "./deps-graph.ts";
+import { CODE_EXT, importGraph, type EdgeCache } from "./deps-graph.ts";
 import { TarWriter } from "./materialize.ts";
 import { PY_SPLIT } from "./py-split.ts";
 import { pyCacheKey, pyMaterialize } from "./py-materialize.ts";
+import { memoIndexPath, mergeMemoIndex, readMemoIndex, type IndexPut } from "./memo-index.ts";
 
 /** The python runtime pack (tools/ci-runtime/pack.py): R2 ci/runtime/python3.json names the tar at deps/<depKey>.tar
  * (DepCache) and the sha256 of its data/py/bin/python3, which must be a bundled native slot's (src/native-tools.ts). */
@@ -58,9 +59,12 @@ type Run = {
 	phases: { ingestMs: number; depsMs: number; planMs: number; memoMs: number } | null;
 };
 /** Memo counters. hits = cacheHits (Workers Caching served it) + r2Hits (JobMemo read R2 on a cache miss). */
-type MemoStats = { lookups: number; hits: number; cacheHits: number; r2Hits: number; fills: number; fillErrors: number };
+type MemoStats = { lookups: number; hits: number; cacheHits: number; r2Hits: number; fills: number; fillErrors: number; index: MemoIndexRow };
+/** The memo index (memo-index.ts) this run read and merged. "read": one R2 get answered every lookup; "fallback": the
+ * read threw, so the keys went to JobMemo one by one. */
+type MemoIndexRow = { mode: "read" | "fallback"; found: boolean; keys: number; bytes: number; hits: number; error: string | null; put: IndexPut | null };
 /** One memo lookup: where a pass came from, or a miss. */
-export type MemoHit = { key: string; source: "cache" | "r2" | "miss"; rc: number | null; ms: number | null };
+export type MemoHit = { key: string; source: "cache" | "r2" | "index" | "miss"; rc: number | null; ms: number | null };
 export type MemoFetcher = { fetch(r: Request): Promise<Response> };
 /** Look one key up in JobMemo. A 200 is a stored pass, from the cache (cf-cache-status HIT) or from R2 (a miss there). */
 export async function memoLookup(memo: MemoFetcher, key: string): Promise<MemoHit> {
@@ -380,7 +384,7 @@ export class CIRunBase extends DurableObject<Env> {
 	}
 
 	async start(runId: string, req: RunRequest, submitColo: string | null = null): Promise<{ runId: string }> {
-		const r: Run = { runId, req, state: "queued", error: null, createdAt: Date.now(), startedAt: null, finishedAt: null, versions: { start: this.env.VERSION?.id ?? null, end: null }, ingest: null, jobs: [], tasks: [], installs: [], shards: [], planErrors: [], knodeSha256: "", python: null, memo: { lookups: 0, hits: 0, cacheHits: 0, r2Hits: 0, fills: 0, fillErrors: 0 }, colo: { submit: submitColo, run: null }, phases: null };
+		const r: Run = { runId, req, state: "queued", error: null, createdAt: Date.now(), startedAt: null, finishedAt: null, versions: { start: this.env.VERSION?.id ?? null, end: null }, ingest: null, jobs: [], tasks: [], installs: [], shards: [], planErrors: [], knodeSha256: "", python: null, memo: { lookups: 0, hits: 0, cacheHits: 0, r2Hits: 0, fills: 0, fillErrors: 0, index: { mode: "read", found: false, keys: 0, bytes: 0, hits: 0, error: null, put: null } }, colo: { submit: submitColo, run: null }, phases: null };
 		await this.#put(r);
 		await this.#event("queued", { repo: req.repo, sha: req.sha });
 		await this.ctx.storage.setAlarm(Date.now());
@@ -519,7 +523,8 @@ export class CIRunBase extends DurableObject<Env> {
 		// Import graphs (deps-graph.ts) of the knode tasks' entry scripts: the memo key's scope and the node_modules overlay.
 		const graphOf = new Map<string, ReturnType<typeof importGraph>>();
 		const has = (q2: string) => q2 in index.files, code = (q2: string) => index.code[q2] ?? null;
-		for (const t of p.tasks) if (t.entry !== null && t.entry in index.files && !graphOf.has(t.entry)) graphOf.set(t.entry, importGraph(t.entry, has, code));
+		const edges: EdgeCache = new Map();
+		for (const t of p.tasks) if (t.entry !== null && t.entry in index.files && !graphOf.has(t.entry)) graphOf.set(t.entry, importGraph(t.entry, has, code, edges));
 		const skipped = new Set(cfg.skip);
 		r.tasks = [];
 		// Build tasks so far per job, with their keys: a later task of the job runs them first in its VM (a knode VM has no
@@ -547,27 +552,40 @@ export class CIRunBase extends DurableObject<Env> {
 		await this.#event("graph", { entries: graphOf.size, exact: [...graphOf.values()].filter((g) => g.exact).length, external: [...graphOf.values()].filter((g) => g.external).length, why: [...new Set([...graphOf.values()].flatMap((g) => (g.why === null ? [] : [g.why.replace(/^[^:]*: /, "")])))].slice(0, 20) });
 		await this.#event("planned", { jobs: r.jobs.map((j) => j.id), tasks: r.tasks.length, skipped: r.tasks.filter((t) => t.state === "skipped").map((t) => t.id), unsupported: r.jobs.flatMap((j) => j.unsupported.map((u) => `${j.id}: ${u}`)) });
 
-		// Memo lookups: Workers Caching in front of JobMemo (never the Cache API), R2 behind it. Batches of MEMO_BATCH keys
-		// through MemoLookup (one invocation each, MEMO_BATCHES batches in flight); straight to JobMemo if it is not exported.
-		const tm = Date.now();
+		// Memo lookups: one read of this (repo, salt)'s memo index (memo-index.ts) answers every key; a key it lacks runs.
+		// If the read throws: batches of MEMO_BATCH keys through MemoLookup (one invocation each, MEMO_BATCHES in flight),
+		// Workers Caching in front of JobMemo (never the Cache API), R2 behind it; straight to JobMemo if not exported.
+		// A timer turn first: a Worker's clock stands still through CPU work, so without it the plan's CPU shows as memoMs.
+		const tm = await new Promise<number>((res) => setTimeout(() => res(Date.now()), 0));
 		const pending = r.tasks.filter((t) => t.state === "pending");
 		const byKey = new Map(pending.map((t) => [t.key, t]));
-		const batches: string[][] = [];
-		for (let i = 0; i < pending.length; i += MEMO_BATCH) batches.push(pending.slice(i, i + MEMO_BATCH).map((t) => t.key));
-		const ml = ex.MemoLookup;
+		const idxPath = await memoIndexPath(r.req.repo, r.req.salt);
+		const idx = await readMemoIndex(env.GOLDEN, idxPath).catch((e: unknown) => String((e as Error).message ?? e).slice(0, 300));
 		const hits: MemoHit[] = [];
-		await pool(batches, MEMO_BATCHES, async (b) => { hits.push(...(await (ml ? ml.lookup(b) : Promise.all(b.map((k) => memoLookup(memo, k)))))); });
+		// This run's passes, merged into the index once, at the end: fills as they finish, and (fallback) JobMemo hits.
+		const passes = new Map<string, number | null>();
+		if (typeof idx === "string") {
+			r.memo.index = { ...r.memo.index, mode: "fallback", error: idx };
+			const batches: string[][] = [];
+			for (let i = 0; i < pending.length; i += MEMO_BATCH) batches.push(pending.slice(i, i + MEMO_BATCH).map((t) => t.key));
+			const ml = ex.MemoLookup;
+			await pool(batches, MEMO_BATCHES, async (b) => { hits.push(...(await (ml ? ml.lookup(b) : Promise.all(b.map((k) => memoLookup(memo, k)))))); });
+		} else {
+			r.memo.index = { ...r.memo.index, found: idx.found, keys: idx.keys.size, bytes: idx.bytes };
+			for (const t of pending) { const ms = idx.keys.get(t.key); hits.push(ms === undefined ? { key: t.key, source: "miss", rc: null, ms: null } : { key: t.key, source: "index", rc: 0, ms }); }
+		}
 		for (const h of hits) {
 			r.memo.lookups++;
 			const t = byKey.get(h.key);
 			if (h.source === "miss" || t === undefined) continue;
-			r.memo.hits++; if (h.source === "cache") r.memo.cacheHits++; else r.memo.r2Hits++;
+			r.memo.hits++;
+			if (h.source === "index") r.memo.index.hits++; else { passes.set(h.key, h.ms); if (h.source === "cache") r.memo.cacheHits++; else r.memo.r2Hits++; }
 			Object.assign(t, { state: "passed", rc: 0, ms: h.ms, cached: true });
 		}
 		r.colo = { ...r.colo, run: await coloP };
 		r.phases = { ingestMs: td - ti, depsMs: tp - td, planMs: tm - tp, memoMs: Date.now() - tm };
 		await this.#put(r);
-		await this.#event("memo", { lookups: r.memo.lookups, hits: r.memo.hits, cacheHits: r.memo.cacheHits, r2Hits: r.memo.r2Hits, colo: r.colo, phases: r.phases });
+		await this.#event("memo", { lookups: r.memo.lookups, hits: r.memo.hits, cacheHits: r.memo.cacheHits, r2Hits: r.memo.r2Hits, index: r.memo.index, colo: r.colo, phases: r.phases });
 
 		// Shards: knode misses round-robin over at most maxVMs VMs (minus one per guest job); guest tasks of a job share
 		// one VM, after the job's node install and dependency install.
@@ -641,7 +659,7 @@ export class CIRunBase extends DurableObject<Env> {
 			const val = btoa(JSON.stringify({ rc: 0, ms: t.ms, vm: t.vm, at: Date.now() }));
 			const res = await memo.fetch(new Request(`https://ci-memo/memo/${t.key}`, { headers: { "x-memo-put": val } })).catch(() => null);
 			await res?.body?.cancel();
-			if (res?.ok) r.memo.fills++; else r.memo.fillErrors++;
+			if (res?.ok) { r.memo.fills++; passes.set(t.key, t.ms); } else r.memo.fillErrors++;
 		};
 		type Shard = { placement: Placement; job: string | null; tasks: TaskRow[] };
 		const runShard = async ({ s, i }: { s: Shard; i: number | string }): Promise<void> => {
@@ -747,6 +765,8 @@ export class CIRunBase extends DurableObject<Env> {
 		});
 		r.state = r.planErrors.length || r.jobs.some((j) => j.state === "failed") ? "failed" : r.jobs.some((j) => j.state === "unsupported") ? "unsupported" : r.jobs.length ? "passed" : "failed";
 		if (!r.jobs.length) r.error = "no jobs discovered";
+		// A pass this run's index merge loses only runs again next time (memo-index.ts); it is counted, never fatal.
+		r.memo.index.put = await mergeMemoIndex(env.GOLDEN, idxPath, passes);
 		r.finishedAt = Date.now(); r.versions.end = this.env.VERSION?.id ?? null;
 		await this.#put(r);
 		await this.#event("finished", { state: r.state, wallMs: r.finishedAt - (r.startedAt ?? r.finishedAt) });

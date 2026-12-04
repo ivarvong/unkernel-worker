@@ -63,20 +63,33 @@ function resolveRel(from: string, spec: string, has: (p: string) => boolean): st
 	return cands.find(has) ?? null;
 }
 
-/** The import graph of `entry`. `text(p)` is a code file's source (null: not kept, so the graph is inexact if reached). */
-export function importGraph(entry: string, has: (p: string) => boolean, text: (p: string) => string | null): Graph {
+/** One file's import edges: a static specifier, or null for a non-literal import()/require(). */
+type Edges = readonly (string | null)[];
+/** Edges per file, shared by every importGraph call over one checkout (a file is scanned once, not once per entry that
+ * reaches it: 54 entries of one repo re-scanned the same sources for 1.06 s, local 2026-12-04). */
+export type EdgeCache = Map<string, Edges | "unindexed">;
+const edgesOf = (f: string, text: (p: string) => string | null, cache: EdgeCache): Edges | "unindexed" => {
+	const hit = cache.get(f);
+	if (hit !== undefined) return hit;
+	const src = text(f);
+	const out: Edges | "unindexed" = src === null ? "unindexed" : ((): Edges => { const { code, strs } = scan(src); return [...code.matchAll(SPEC)].map((m) => (m[3] !== undefined ? null : strs[Number(m[1] ?? m[2])]!)); })();
+	cache.set(f, out);
+	return out;
+};
+
+/** The import graph of `entry`. `text(p)` is a code file's source (null: not kept, so the graph is inexact if reached).
+ * `cache`: pass one EdgeCache for all entries of a checkout (same `text`), so each file is scanned once. */
+export function importGraph(entry: string, has: (p: string) => boolean, text: (p: string) => string | null, cache: EdgeCache = new Map()): Graph {
 	const seen = new Set<string>([entry]), todo = [entry];
 	let external = false, why: string | null = null, closed = true;
 	const inexact = (w: string, opaque = false) => { why ??= w; if (!opaque) closed = false; };
 	while (todo.length) {
 		const f = todo.pop()!;
 		if (f.endsWith(".json")) continue;
-		const src = text(f);
-		if (src === null) { inexact(`${f}: source not indexed`); continue; }
-		const { code, strs } = scan(src);
-		for (const m of code.matchAll(SPEC)) {
-			if (m[3] !== undefined) { inexact(`${f}: non-literal import()/require()`); continue; }
-			const spec = strs[Number(m[1] ?? m[2])]!;
+		const edges = edgesOf(f, text, cache);
+		if (edges === "unindexed") { inexact(`${f}: source not indexed`); continue; }
+		for (const spec of edges) {
+			if (spec === null) { inexact(`${f}: non-literal import()/require()`); continue; }
 			if (spec.startsWith(".") || spec.startsWith("/")) {
 				const p = spec.startsWith("/") ? null : resolveRel(f, spec, has);
 				if (p === null) { inexact(`${f}: unresolved ${spec.slice(0, 100)}`); continue; }

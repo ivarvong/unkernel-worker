@@ -29,3 +29,18 @@ test("import graph: a bare package is external; fs, non-literal import() and unr
 	assert.match(importGraph("b.ts", has, text).why ?? "", /node:fs/);
 	assert.deepEqual(["b.ts", "c.ts", "d.ts", "e.ts"].map((f) => importGraph(f, has, text).closed), [true, false, false, true]);
 });
+
+test("import graph: one EdgeCache across entries gives the same graphs and scans each file once", () => {
+	const fs: Record<string, string> = {
+		"t1.ts": "import './lib/a.ts'; import 'pkg';", "t2.ts": "import './lib/a.ts'; import './lib/b.ts';", "t3.ts": "await import(x); import './lib/gone.ts';",
+		"lib/a.ts": "import './b.ts'; import 'node:fs';", "lib/b.ts": "export const b = require('./c.js');", "lib/c.ts": "export {}",
+	};
+	const [has, text] = repo(fs);
+	const reads = new Map<string, number>();
+	const counted = (p: string) => { reads.set(p, (reads.get(p) ?? 0) + 1); return text(p); };
+	const cache = new Map();
+	const shared = ["t1.ts", "t2.ts", "t3.ts"].map((e) => importGraph(e, has, counted, cache));
+	assert.deepEqual(shared, ["t1.ts", "t2.ts", "t3.ts"].map((e) => importGraph(e, has, text)));
+	assert.deepEqual([...reads.values()].every((n) => n === 1), true);
+	assert.deepEqual(shared.map((g) => [g.external, g.exact, g.closed]), [[true, false, true], [false, false, true], [false, false, false]]);
+});
