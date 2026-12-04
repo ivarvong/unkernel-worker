@@ -1,0 +1,40 @@
+plan: packs=2 in_entries=60364 unique=53458 dups=6906 commits=150 trees=7794 blobs=45514 tags=0 max_bucket=779 0.32s
+buckets[0,256): whole=49152 delta=4300 big_copy=6 big_delta_copy=0 fallback_copy=0 inflated_in=669044785 out=1171087908 max_bucket_s=2.45 (b165) 109.18s
+assemble: objects=53458 pack_bytes=1171087940 large_offsets=0 runs=1 pack=pack-2be7e41bf13597882fe239d7a4abc98223d805a0 5.13s
+arena: peak 15.05 MiB of 44 MiB
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 114.64s
+      114.73 real       105.44 user         3.45 sys
+           207699968  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               14882  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 520  voluntary context switches
+              393547  involuntary context switches
+        936840530251  instructions retired
+        281075258686  cycles elapsed
+           167757912  peak memory footprint
+rc=0
+total 2291056
+-rw-r--r--@ 1 user  staff     1497896 Dec  3 15:33 pack-2be7e41bf13597882fe239d7a4abc98223d805a0.idx
+-rw-r--r--@ 1 user  staff  1171087940 Dec  3 15:33 pack-2be7e41bf13597882fe239d7a4abc98223d805a0.pack
+verify-pack rc=0
+chain length = 7: 6 objects
+chain length = 8: 2 objects
+$WORK/r1g.git/../r1g.out.wasm/pack-2be7e41bf13597882fe239d7a4abc98223d805a0.pack: ok
+fsck rc=0 lines=       0
+count: 0
+size: 0
+in-pack: 53458
+packs: 1
+size-pack: 1145103
+prune-packable: 0
+garbage: 0
+size-garbage: 0

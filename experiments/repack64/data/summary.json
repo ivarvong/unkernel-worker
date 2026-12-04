@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-03",
+  "machine": "Apple M5 Pro, 48 GiB, macOS; git 2.50.1, node 24.20.0, zig 0.16.0; n=1 per row",
+  "cap": { "runner_maximum_pages": 1024, "module_declared_max_pages": 1024, "arena_mib": 44 },
+  "real": [
+    { "repo": "tj/commander.js", "objects": 7874, "input_pack_bytes": 4250066, "stock_pack_bytes": 2870277, "ours_pack_bytes": 3246346, "stock_s": 1.35, "stock_max_rss_bytes": 83705856, "native_s": 2.13, "wasm_s": 5.28, "wasm_peak_pages": 770, "verify_pack_rc": 0, "fsck_rc": 0, "native_wasm_identical": true },
+    { "repo": "nodejs/undici", "objects": 43388, "input_pack_bytes": 20141691, "stock_pack_bytes": 13665738, "ours_pack_bytes": 16093396, "stock_s": 3.65, "native_s": 6.97, "wasm_s": 15.08, "wasm_peak_pages": 770, "verify_pack_rc": 0, "fsck_rc": 0, "native_wasm_identical": true },
+    { "repo": "facebook/zstd", "objects": 67341, "input_pack_bytes": 43097454, "stock_pack_bytes": 26904058, "ours_pack_bytes": 29794479, "stock_s": 11.90, "native_s": 14.94, "wasm_s": 39.14, "wasm_peak_pages": 770, "verify_pack_rc": 0, "fsck_rc": 0, "native_wasm_identical": true }
+  ],
+  "r1g": { "packs": 2, "input_pack_bytes": 1250763447, "unique_objects": 53458, "dups_dropped": 6906, "ours_pack_bytes": 1171087940, "wasm_s": 114.64, "wasm_peak_pages": 770, "arena_peak_mib": 15.05, "stock_no_reuse_pack_bytes": 1011245032, "stock_s": 30.73, "stock_max_rss_bytes": 4357816320, "verify_pack_rc": 0, "fsck_rc": 0 },
+  "r10g": { "packs": 6, "input_pack_bytes": 13864937418, "idx_entries": 242435, "unique_objects": 227467, "dups_dropped": 14968, "ours_pack_bytes": 11174480285, "ours_idx_bytes": 7824220, "large_offsets": 181759, "objects_past_4gib": 147377, "max_offset": 11174477274, "plan_s": 16.2, "buckets_s": 247, "assemble_s": 37.3, "wasm_peak_pages": 770, "arena_peak_mib": 19.63, "verify_pack_rc": 0, "verify_pack_s": 64.5, "fsck_rc": 0, "fsck_s": 97.2, "pack_sha256": "b1ea55b443a346f52124481c68f7cb9aa53d5aafe550879bcd77528f3760ea24", "idx_sha256": "b82d10a3ad4a176bfa7bb209be101a48654985a838c700c6a5778b05ed4db8dd", "stock_pack_objects": { "stopped_at_s": 390.1, "max_rss_bytes": 11860754432, "finished": false }, "stock_tuned_caches": { "stopped_at_s": 152.5, "max_rss_bytes": 367181824, "finished": false } },
+  "negative": { "pack_bit_flip_verify_pack_rc": 1, "idx_crc_bit_flip_verify_pack_rc": 1 },
+  "oomtest": { "extra_1mib_mallocs": 9, "pages_at_null": 1013 }
+}

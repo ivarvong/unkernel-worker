@@ -1,0 +1,39 @@
+plan: packs=1 in_entries=67341 unique=67341 dups=0 commits=12286 trees=32377 blobs=22666 tags=12 max_bucket=1555 0.40s
+buckets[0,256): whole=17120 delta=50220 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=1129409486 out=29794447 max_bucket_s=1.03 (b190) 14.34s
+assemble: objects=67341 pack_bytes=29794479 large_offsets=0 runs=1 pack=pack-67de9fd2dc8e3c4d4a59685abb4434c143191647 0.20s
+arena: peak 17.83 MiB of 44 MiB
+       14.94 real        13.49 user         1.01 sys
+            28065792  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1895  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 401  voluntary context switches
+               43792  involuntary context switches
+        131842448863  instructions retired
+         44025136713  cycles elapsed
+            27623784  peak memory footprint
+rc=0
+total 61888
+-rw-r--r--@ 1 user  staff   1886620 Dec  3 15:28 pack-67de9fd2dc8e3c4d4a59685abb4434c143191647.idx
+-rw-r--r--@ 1 user  staff  29794479 Dec  3 15:28 pack-67de9fd2dc8e3c4d4a59685abb4434c143191647.pack
+verify-pack rc=0
+chain length = 49: 195 objects
+chain length = 50: 620 objects
+$WORK/facebook_zstd.git/../zstd.out.native/pack-67de9fd2dc8e3c4d4a59685abb4434c143191647.pack: ok
+fsck rc=0 lines=      29
+count: 0
+size: 0
+in-pack: 67341
+packs: 1
+size-pack: 30938
+prune-packable: 0
+garbage: 0
+size-garbage: 0

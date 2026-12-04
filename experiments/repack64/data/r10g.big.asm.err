@@ -1,0 +1,21 @@
+assemble: objects=227467 pack_bytes=11174480285 large_offsets=181759 runs=2 pack=pack-6c9b09c54abfeb6a697cc2ccd68b7906047cdfac 37.28s
+arena: peak 5.94 MiB of 44 MiB
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=767 pages = 47.94 MiB; rc=0; 37.29s
+       37.35 real        32.84 user         3.01 sys
+           202653696  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               14050  page reclaims
+                  73  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                1931  voluntary context switches
+               41334  involuntary context switches
+        596744981792  instructions retired
+        104909436481  cycles elapsed
+           163907624  peak memory footprint

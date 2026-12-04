@@ -1,0 +1,25 @@
+gen: commits=300 text_files=2000 binaries=173 binary_bytes=10301048576
+build_s=421 dup_pack_s=1
+total 27166584
+-r--r--r--@ 1 user  staff      420176 Dec  3 15:38 pack-07c027726998a1e7c39378aabbb9548dd8f6fd7e.idx
+-r--r--r--@ 1 user  staff   214034655 Dec  3 15:38 pack-07c027726998a1e7c39378aabbb9548dd8f6fd7e.pack
+-r--r--r--@ 1 user  staff       59924 Dec  3 15:38 pack-07c027726998a1e7c39378aabbb9548dd8f6fd7e.rev
+-r--r--r--@ 1 user  staff     1562808 Dec  3 15:36 pack-269689b848234a844df4e74a8c78510cf8e351b9.idx
+-r--r--r--@ 1 user  staff  3221219978 Dec  3 15:36 pack-269689b848234a844df4e74a8c78510cf8e351b9.pack
+-r--r--r--@ 1 user  staff     1553448 Dec  3 15:35 pack-3a6e7e45e1ec95dd43b7c077d2b5df7323a2737e.idx
+-r--r--r--@ 1 user  staff  3221220756 Dec  3 15:35 pack-3a6e7e45e1ec95dd43b7c077d2b5df7323a2737e.pack
+-r--r--r--@ 1 user  staff      361460 Dec  3 15:38 pack-4f0f7349907dfafac2e4838212038fa65ccfcfaa.idx
+-r--r--r--@ 1 user  staff   873226878 Dec  3 15:38 pack-4f0f7349907dfafac2e4838212038fa65ccfcfaa.pack
+-r--r--r--@ 1 user  staff     1497828 Dec  3 15:37 pack-5ee660c899840c818bdb2b4b0db750661dd64231.idx
+-r--r--r--@ 1 user  staff  3189365201 Dec  3 15:37 pack-5ee660c899840c818bdb2b4b0db750661dd64231.pack
+-r--r--r--@ 1 user  staff     1935212 Dec  3 15:33 pack-f7ecdd4669db91b2e9ebad4e23395eea716a79c6.idx
+-r--r--r--@ 1 user  staff  3145869950 Dec  3 15:33 pack-f7ecdd4669db91b2e9ebad4e23395eea716a79c6.pack
+13583292	$WORK/r10g.git/objects
+count: 0
+size: 0
+in-pack: 242435
+packs: 6
+size-pack: 13547137
+prune-packable: 0
+garbage: 0
+size-garbage: 0

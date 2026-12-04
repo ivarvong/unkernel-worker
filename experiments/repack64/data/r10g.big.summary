@@ -1,0 +1,57 @@
+input:
+total 27166584
+-r--r--r--@ 1 user  staff      420176 Dec  3 15:38 pack-07c027726998a1e7c39378aabbb9548dd8f6fd7e.idx
+-r--r--r--@ 1 user  staff   214034655 Dec  3 15:38 pack-07c027726998a1e7c39378aabbb9548dd8f6fd7e.pack
+-r--r--r--@ 1 user  staff       59924 Dec  3 15:38 pack-07c027726998a1e7c39378aabbb9548dd8f6fd7e.rev
+-r--r--r--@ 1 user  staff     1562808 Dec  3 15:36 pack-269689b848234a844df4e74a8c78510cf8e351b9.idx
+-r--r--r--@ 1 user  staff  3221219978 Dec  3 15:36 pack-269689b848234a844df4e74a8c78510cf8e351b9.pack
+-r--r--r--@ 1 user  staff     1553448 Dec  3 15:35 pack-3a6e7e45e1ec95dd43b7c077d2b5df7323a2737e.idx
+-r--r--r--@ 1 user  staff  3221220756 Dec  3 15:35 pack-3a6e7e45e1ec95dd43b7c077d2b5df7323a2737e.pack
+-r--r--r--@ 1 user  staff      361460 Dec  3 15:38 pack-4f0f7349907dfafac2e4838212038fa65ccfcfaa.idx
+-r--r--r--@ 1 user  staff   873226878 Dec  3 15:38 pack-4f0f7349907dfafac2e4838212038fa65ccfcfaa.pack
+-r--r--r--@ 1 user  staff     1497828 Dec  3 15:37 pack-5ee660c899840c818bdb2b4b0db750661dd64231.idx
+-r--r--r--@ 1 user  staff  3189365201 Dec  3 15:37 pack-5ee660c899840c818bdb2b4b0db750661dd64231.pack
+-r--r--r--@ 1 user  staff     1935212 Dec  3 15:33 pack-f7ecdd4669db91b2e9ebad4e23395eea716a79c6.idx
+-r--r--r--@ 1 user  staff  3145869950 Dec  3 15:33 pack-f7ecdd4669db91b2e9ebad4e23395eea716a79c6.pack
+13583292	$WORK/r10g.git/objects
+plan rc=0
+bucket pid 24143 rc=0
+bucket pid 24144 rc=0
+bucket pid 24145 rc=0
+bucket pid 24146 rc=0
+bucket pid 24147 rc=0
+bucket pid 24148 rc=0
+bucket pid 24149 rc=0
+bucket pid 24150 rc=0
+bucket phase wall_s=247 (8 procs x 32 buckets)
+11327632	$WORK/r10g.work
+assemble rc=0
+total 21853624
+-rw-r--r--@ 1 user  staff      7824220 Dec  3 15:43 pack-6c9b09c54abfeb6a697cc2ccd68b7906047cdfac.idx
+-rw-r--r--@ 1 user  staff  11174480285 Dec  3 15:43 pack-6c9b09c54abfeb6a697cc2ccd68b7906047cdfac.pack
+
+real	1m4.486s
+user	0m59.818s
+sys	0m4.022s
+verify-pack rc=0
+chain length = 6: 43 objects
+chain length = 7: 11 objects
+chain length = 8: 1 object
+$WORK/r10g.out/pack-6c9b09c54abfeb6a697cc2ccd68b7906047cdfac.pack: ok
+b1ea55b443a346f52124481c68f7cb9aa53d5aafe550879bcd77528f3760ea24  $WORK/r10g.out/pack-6c9b09c54abfeb6a697cc2ccd68b7906047cdfac.pack
+b82d10a3ad4a176bfa7bb209be101a48654985a838c700c6a5778b05ed4db8dd  $WORK/r10g.out/pack-6c9b09c54abfeb6a697cc2ccd68b7906047cdfac.idx
+
+real	1m37.209s
+user	1m5.873s
+sys	0m8.702s
+fsck rc=0 lines=       0
+count: 0
+size: 0
+in-pack: 227467
+packs: 1
+size-pack: 10920219
+prune-packable: 0
+garbage: 0
+size-garbage: 0
+  194934
+BIG_DONE

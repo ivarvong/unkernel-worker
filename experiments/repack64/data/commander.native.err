@@ -1,0 +1,39 @@
+plan: packs=1 in_entries=7874 unique=7874 dups=0 commits=1609 trees=2510 blobs=3700 tags=55 max_bucket=190 0.07s
+buckets[0,256): whole=2711 delta=5163 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=109948395 out=3246314 max_bucket_s=0.71 (b178) 1.99s
+assemble: objects=7874 pack_bytes=3246346 large_offsets=0 runs=1 pack=pack-70a82b5d2107b17c346a46ac3414dcecb649a8e8 0.06s
+arena: peak 18.83 MiB of 44 MiB
+        2.13 real         1.88 user         0.17 sys
+            24461312  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1675  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 195  voluntary context switches
+                3969  involuntary context switches
+         17860947788  instructions retired
+          5929428951  cycles elapsed
+            24002896  peak memory footprint
+rc=0
+total 6784
+-rw-r--r--@ 1 user  staff   221544 Dec  3 15:27 pack-70a82b5d2107b17c346a46ac3414dcecb649a8e8.idx
+-rw-r--r--@ 1 user  staff  3246346 Dec  3 15:27 pack-70a82b5d2107b17c346a46ac3414dcecb649a8e8.pack
+verify-pack rc=0
+chain length = 49: 4 objects
+chain length = 50: 4 objects
+$WORK/tj_commander.js.git/../commander.out.native/pack-70a82b5d2107b17c346a46ac3414dcecb649a8e8.pack: ok
+fsck rc=0 lines=       0
+count: 0
+size: 0
+in-pack: 7874
+packs: 1
+size-pack: 3386
+prune-packable: 0
+garbage: 0
+size-garbage: 0

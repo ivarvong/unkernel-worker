@@ -1,0 +1,21 @@
+time: command terminated abnormally
+      390.10 real       359.60 user        12.14 sys
+         11860754432  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1248188  page reclaims
+              649645  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  32  voluntary context switches
+              563127  involuntary context switches
+        615570570049  instructions retired
+        973350495929  cycles elapsed
+          5522898400  peak memory footprint
+       0
+src/run-big.sh: line 27: ulimit: virtual memory: cannot modify limit: Invalid argument

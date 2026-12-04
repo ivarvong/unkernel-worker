@@ -1,0 +1,7 @@
+flip offset 8046698 byte 0x15 -> 0x14
+error: inflate: data stream error (invalid distance too far back)
+fatal: pack has bad object at offset 8046005: inflate returned -3
+verify-pack rc=1
+idx flip crc byte at 868892
+fatal: sha1 file '$WORK/neg/pack-85c8921b23526fbd099ed84ef4cc46ae3e55ef94.idx' validation error
+verify-pack rc=1

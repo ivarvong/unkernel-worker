@@ -1,0 +1,21 @@
+plan: packs=6 in_entries=242435 unique=227467 dups=14968 commits=300 trees=15694 blobs=211473 tags=0 max_bucket=3475 16.19s
+arena: peak 1.22 MiB of 44 MiB
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 16.20s
+       16.25 real         0.52 user         3.05 sys
+           205111296  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               12709  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+              145136  voluntary context switches
+               10637  involuntary context switches
+         16053467828  instructions retired
+          9328411376  cycles elapsed
+           164644952  peak memory footprint
