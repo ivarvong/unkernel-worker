@@ -1,0 +1,1 @@
+{"repo": "nodejs_undici", "job": "u1", "fan": 64, "prod_total_s": 112.57406520843506, "buckets_wall_s": 45.27210974693298, "isolates": 6, "pack": "pack-6130568304dded26bb64beedef3802e70bd8dce2", "pack_bytes": 14740861, "vp_rc": 0, "fsck_rc": 0}

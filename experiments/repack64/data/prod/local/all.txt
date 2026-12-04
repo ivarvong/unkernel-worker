@@ -1,0 +1,92 @@
+== tj_commander.js native
+plan: packs=1 in_entries=7874 unique=7874 dups=0 commits=1609 trees=2510 blobs=3700 tags=55 max_bucket=2619 0.09s
+names: trees_walked=2510 trees_too_big=0 entries=50511 runs=1 named=4763 unnamed=3111 join_s=0.02
+buckets[0,256): whole=2485 delta=5389 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=109948395 out=3013229 max_bucket_s=1.58 (b164) 2.00s
+assemble: objects=7874 pack_bytes=3013261 large_offsets=0 runs=1 pack=pack-d34d4adf657b9fdf7618d76543ecf041a3053bc8 0.06s
+        2.34 real         1.92 user         0.16 sys
+            29622272  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=       0
+pack_bytes 3013261
+== tj_commander.js wasm
+plan: packs=1 in_entries=7874 unique=7874 dups=0 commits=1609 trees=2510 blobs=3700 tags=55 max_bucket=2619 0.09s
+names: trees_walked=2510 trees_too_big=0 entries=50511 runs=1 named=4763 unnamed=3111 join_s=0.02
+buckets[0,256): whole=2485 delta=5389 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=109948395 out=3013229 max_bucket_s=4.49 (b164) 5.38s
+assemble: objects=7874 pack_bytes=3013261 large_offsets=0 runs=1 pack=pack-d34d4adf657b9fdf7618d76543ecf041a3053bc8 0.07s
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 5.55s
+        5.59 real         5.30 user         0.22 sys
+            90537984  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=       0
+pack_bytes 3013261
+== nodejs_undici native
+plan: packs=1 in_entries=43388 unique=43388 dups=0 commits=5315 trees=19760 blobs=18202 tags=111 max_bucket=14214 0.56s
+names: trees_walked=19760 trees_too_big=0 entries=579507 runs=5 named=32703 unnamed=10685 join_s=0.04
+buckets[0,256): whole=12568 delta=30819 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=306920739 out=14740829 max_bucket_s=3.79 (b164) 5.85s
+assemble: objects=43388 pack_bytes=14740861 large_offsets=0 runs=1 pack=pack-6130568304dded26bb64beedef3802e70bd8dce2 0.09s
+        6.51 real         5.81 user         0.64 sys
+            42237952  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=       0
+pack_bytes 14740861
+== nodejs_undici wasm
+plan: packs=1 in_entries=43388 unique=43388 dups=0 commits=5315 trees=19760 blobs=18202 tags=111 max_bucket=14214 0.72s
+names: trees_walked=19760 trees_too_big=0 entries=579507 runs=5 named=32703 unnamed=10685 join_s=0.07
+buckets[0,256): whole=12568 delta=30819 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=306920739 out=14740829 max_bucket_s=9.00 (b164) 12.85s
+assemble: objects=43388 pack_bytes=14740861 large_offsets=0 runs=1 pack=pack-6130568304dded26bb64beedef3802e70bd8dce2 0.13s
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 13.70s
+       13.75 real        13.04 user         0.69 sys
+           104136704  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=       0
+pack_bytes 14740861
+== facebook_zstd native
+plan: packs=1 in_entries=67341 unique=67341 dups=0 commits=12286 trees=32377 blobs=22666 tags=12 max_bucket=6789 1.03s
+names: trees_walked=32377 trees_too_big=0 entries=567901 runs=5 named=43857 unnamed=23484 join_s=0.04
+buckets[0,256): whole=18431 delta=48909 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=1129409486 out=29947536 max_bucket_s=5.44 (b158) 13.60s
+assemble: objects=67341 pack_bytes=29947568 large_offsets=0 runs=1 pack=pack-f7acdce6d3e2e97e44a770faf232768c401eb944 0.17s
+       14.81 real        13.49 user         1.09 sys
+            34439168  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=      29
+pack_bytes 29947568
+== facebook_zstd wasm
+plan: packs=1 in_entries=67341 unique=67341 dups=0 commits=12286 trees=32377 blobs=22666 tags=12 max_bucket=6789 1.08s
+names: trees_walked=32377 trees_too_big=0 entries=567901 runs=5 named=43857 unnamed=23484 join_s=0.07
+buckets[0,256): whole=18431 delta=48909 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=1129409486 out=29947536 max_bucket_s=14.94 (b158) 35.66s
+assemble: objects=67341 pack_bytes=29947568 large_offsets=0 runs=1 pack=pack-f7acdce6d3e2e97e44a770faf232768c401eb944 0.17s
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 36.92s
+       36.96 real        35.71 user         1.18 sys
+           103612416  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=      29
+pack_bytes 29947568
+== neondatabase_neon native
+plan: packs=1 in_entries=155412 unique=155412 dups=0 commits=18946 trees=82562 blobs=53904 tags=0 max_bucket=33794 3.20s
+names: trees_walked=82562 trees_too_big=0 entries=1799643 runs=14 named=118693 unnamed=36719 join_s=0.14
+buckets[0,256): whole=41379 delta=114032 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=2302214381 out=59908722 max_bucket_s=17.33 (b165) 29.93s
+assemble: objects=155412 pack_bytes=59908754 large_offsets=0 runs=2 pack=pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c 0.30s
+       33.45 real        29.59 user         3.04 sys
+            34439168  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=       0
+pack_bytes 59908754
+== neondatabase_neon wasm
+plan: packs=1 in_entries=155412 unique=155412 dups=0 commits=18946 trees=82562 blobs=53904 tags=0 max_bucket=33794 3.45s
+names: trees_walked=82562 trees_too_big=0 entries=1799643 runs=14 named=118693 unnamed=36719 join_s=0.33
+buckets[0,256): whole=41379 delta=114032 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=2302214381 out=59908722 max_bucket_s=44.96 (b165) 73.24s
+assemble: objects=155412 pack_bytes=59908754 large_offsets=0 runs=2 pack=pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c 0.31s
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 77.00s
+       77.04 real        73.73 user         3.02 sys
+           103612416  maximum resident set size
+rc=0
+verify-pack rc=0
+fsck rc=0 lines=       0
+pack_bytes 59908754

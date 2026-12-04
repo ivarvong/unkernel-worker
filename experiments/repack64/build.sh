@@ -22,3 +22,5 @@ zig cc -target wasm32-wasi -O2 -I"$Z" -o "$B/repack64.wasm" "$E/repack64.c" $ZS 
   -Wl,--max-memory=67108864 -Wl,-z,stack-size=1048576 -Wl,--import-memory -Wl,--export-memory -Wl,--strip-debug
 clang -O2 -Wall -o "$B/gen" "$E/gen.c"
 ls -l "$B/repack64" "$B/repack64.wasm" "$B/gen"
+# Worker build: drop the zero .bss data (44 MiB arena) so the module is 134 KB; the host gives it a fresh (zeroed) memory.
+node "$E/strip-zero.mjs" "$B/repack64.wasm" "$B/repack64.min.wasm" && cp "$B/repack64.min.wasm" "$E/worker/src/repack64.wasm"
