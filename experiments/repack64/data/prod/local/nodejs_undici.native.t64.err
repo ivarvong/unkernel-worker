@@ -1,0 +1,32 @@
+plan: packs=1 in_entries=43388 unique=43388 dups=0 commits=5315 trees=19760 blobs=18202 tags=111 max_bucket=14214 0.57s
+names: trees_walked=19760 trees_too_big=0 entries=579507 runs=5 named=32703 unnamed=10685 join_s=0.04
+buckets[0,256): whole=12568 delta=30819 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=306920739 out=14738350 max_bucket_s=3.88 (b164) 5.95s
+assemble: objects=43388 pack_bytes=14738382 large_offsets=0 runs=1 pack=pack-159588e255968cb10a72d3cb6dbd2dfc4070b30e 0.08s
+arena: peak 23.79 MiB of 44 MiB
+        6.61 real         5.89 user         0.66 sys
+            42237952  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                2760  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  26  voluntary context switches
+                3288  involuntary context switches
+         52794121100  instructions retired
+         19013959844  cycles elapsed
+            41779536  peak memory footprint
+rc=0
+total 31168
+-rw-r--r--@ 1 ivar  staff   1215936 Dec  3 22:42 pack-159588e255968cb10a72d3cb6dbd2dfc4070b30e.idx
+-rw-r--r--@ 1 ivar  staff  14738382 Dec  3 22:42 pack-159588e255968cb10a72d3cb6dbd2dfc4070b30e.pack
+verify-pack rc=0
+chain length = 49: 119 objects
+chain length = 50: 305 objects
+$WORK/local/out.nodejs_undici.native/pack-159588e255968cb10a72d3cb6dbd2dfc4070b30e.pack: ok
+fsck rc=0 lines=       0

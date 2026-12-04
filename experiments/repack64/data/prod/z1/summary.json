@@ -1,0 +1,1 @@
+{"repo": "facebook_zstd", "job": "z1", "fan": 64, "prod_total_s": 177.03814911842346, "buckets_wall_s": 84.66402101516724, "isolates": 7, "pack": "pack-f7acdce6d3e2e97e44a770faf232768c401eb944", "pack_bytes": 29947568, "vp_rc": 0, "fsck_rc": 0}

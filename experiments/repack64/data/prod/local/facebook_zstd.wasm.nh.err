@@ -1,0 +1,33 @@
+plan: packs=1 in_entries=67341 unique=67341 dups=0 commits=12286 trees=32377 blobs=22666 tags=12 max_bucket=6789 1.08s
+names: trees_walked=32377 trees_too_big=0 entries=567901 runs=5 named=43857 unnamed=23484 join_s=0.07
+buckets[0,256): whole=18431 delta=48909 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=1129409486 out=29947536 max_bucket_s=14.94 (b158) 35.66s
+assemble: objects=67341 pack_bytes=29947568 large_offsets=0 runs=1 pack=pack-f7acdce6d3e2e97e44a770faf232768c401eb944 0.17s
+arena: peak 18.55 MiB of 44 MiB
+wasm: declared min=723 max=1024 pages; runner maximum=1024 pages (64 MiB); peak=770 pages = 48.13 MiB; rc=0; 36.92s
+       36.96 real        35.71 user         1.18 sys
+           103612416  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                6522  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 155  voluntary context switches
+               11040  involuntary context switches
+        494521478852  instructions retired
+        106441636416  cycles elapsed
+            63326272  peak memory footprint
+rc=0
+total 62184
+-rw-r--r--@ 1 ivar  staff   1886620 Dec  3 22:44 pack-f7acdce6d3e2e97e44a770faf232768c401eb944.idx
+-rw-r--r--@ 1 ivar  staff  29947568 Dec  3 22:44 pack-f7acdce6d3e2e97e44a770faf232768c401eb944.pack
+verify-pack rc=0
+chain length = 49: 297 objects
+chain length = 50: 979 objects
+$WORK/local/out.facebook_zstd.wasm/pack-f7acdce6d3e2e97e44a770faf232768c401eb944.pack: ok
+fsck rc=0 lines=      29

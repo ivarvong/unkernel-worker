@@ -1,0 +1,147 @@
+put pack-9bc5dc321fb7cb80525b2ab93b4d822c449df04f.idx 4352608 200 2.6s 
+put pack-9bc5dc321fb7cb80525b2ab93b4d822c449df04f.pack 84677870 200 44.0s 
+upload_s 46.5
+plan 500 57.5s rc 2 peak 769 isolate cf28b913 repack64: fatal: bad type (errno 59)
+  {'blkHit': 40218, 'blkMiss': 4729, 'blkBytes': 2472419372, 'r2Puts': 3, 'r2Parts': 0, 'r2Gets': 0, 'cachedFetch': 4729, 'cfHit': 4574}
+plan 200 729.5s rc 0 peak 769 isolate d715e6b8 plan: packs=1 in_entries=155412 unique=155412 dups=0 commits=18946 trees=82562 blobs=53904 tags=0 max_bucket=33794 729.21s
+names: trees_walked=82562 trees_too_big=0 entries=1799643 runs=14 named=118693 unnamed=36719 join_s=23.94
+arena: peak 4.98 MiB of 44 MiB
+  {'blkHit': 1509434, 'blkMiss': 95852, 'blkBytes': 25048069542, 'r2Puts': 272, 'r2Parts': 2, 'r2Gets': 199, 'cachedFetch': 95653, 'cfHit': 95330}
+bucket 0 4 200 2.3s rc 0 peak 767 iso ec022d23 run 1 q 0 colo EWR buckets[0,4): whole=1146 delta=50 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=859161 out=588739 max_bucket_s=0.68 (b0) 1.28s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2759, "blkMiss": 41, "blkBytes": 9766304, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 37, "cfHit": 37}
+bucket 4 8 200 105.4s rc 0 peak 767 iso ec022d23 run 51 q 103534 colo EWR buckets[4,8): whole=1139 delta=47 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=861589 out=564735 max_bucket_s=0.28 (b4) 0.57s
+arena: peak 8.19 MiB of 44 MiB   {"blkHit": 2790, "blkMiss": 4, "blkBytes": 66416, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 8 12 200 8.0s rc 0 peak 767 iso ec022d23 run 6 q 6450 colo EWR buckets[8,12): whole=1157 delta=35 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=848868 out=572743 max_bucket_s=0.12 (b10) 0.37s
+arena: peak 8.18 MiB of 44 MiB   {"blkHit": 2756, "blkMiss": 4, "blkBytes": 66752, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 12 16 200 35.9s rc 0 peak 767 iso ec022d23 run 18 q 34268 colo EWR buckets[12,16): whole=1139 delta=50 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=873622 out=586790 max_bucket_s=0.19 (b12) 0.49s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2797, "blkMiss": 4, "blkBytes": 66584, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 16 20 200 99.8s rc 0 peak 767 iso ec022d23 run 45 q 98165 colo EWR buckets[16,20): whole=1136 delta=43 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=894366 out=589107 max_bucket_s=0.11 (b17) 0.35s
+arena: peak 8.20 MiB of 44 MiB   {"blkHit": 2756, "blkMiss": 4, "blkBytes": 66024, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 20 24 200 8.6s rc 0 peak 767 iso d715e6b8 run 6 q 6907 colo EWR buckets[20,24): whole=1108 delta=58 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=833802 out=566410 max_bucket_s=0.27 (b20) 0.65s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2658, "blkMiss": 41, "blkBytes": 9764624, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 37, "cfHit": 37}
+bucket 24 28 200 4.4s rc 0 peak 767 iso ec022d23 run 3 q 3008 colo EWR buckets[24,28): whole=1137 delta=55 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=851432 out=572839 max_bucket_s=0.10 (b26) 0.34s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2835, "blkMiss": 4, "blkBytes": 66752, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 28 32 200 2.1s rc 0 peak 767 iso d715e6b8 run 4 q 0 colo EWR buckets[28,32): whole=1152 delta=45 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=899707 out=587272 max_bucket_s=0.69 (b28) 0.97s
+arena: peak 8.23 MiB of 44 MiB   {"blkHit": 2746, "blkMiss": 41, "blkBytes": 9766360, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 37, "cfHit": 37}
+bucket 32 36 200 31.2s rc 0 peak 767 iso ec022d23 run 15 q 29213 colo EWR buckets[32,36): whole=1130 delta=27 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=822799 out=559447 max_bucket_s=0.65 (b32) 0.94s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2625, "blkMiss": 39, "blkBytes": 9239832, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 35, "cfHit": 35}
+bucket 36 40 200 40.3s rc 0 peak 767 iso ec022d23 run 23 q 38423 colo EWR buckets[36,40): whole=1163 delta=54 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=912148 out=589548 max_bucket_s=0.27 (b36) 0.69s
+arena: peak 8.23 MiB of 44 MiB   {"blkHit": 2876, "blkMiss": 4, "blkBytes": 68152, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 40 44 200 85.7s rc 0 peak 767 iso ec022d23 run 36 q 83387 colo EWR buckets[40,44): whole=1138 delta=39 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=1094399 out=602754 max_bucket_s=0.71 (b40) 1.06s
+arena: peak 8.61 MiB of 44 MiB   {"blkHit": 2731, "blkMiss": 38, "blkBytes": 8978808, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 34, "cfHit": 34}
+bucket 44 48 200 96.6s rc 0 peak 767 iso ec022d23 run 42 q 93987 colo EWR buckets[44,48): whole=1121 delta=69 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=918601 out=563758 max_bucket_s=1.04 (b44) 1.46s
+arena: peak 8.31 MiB of 44 MiB   {"blkHit": 2834, "blkMiss": 39, "blkBytes": 9241680, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 35, "cfHit": 35}
+bucket 48 52 200 98.6s rc 0 peak 767 iso ec022d23 run 44 q 96820 colo EWR buckets[48,52): whole=1105 delta=50 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=852834 out=572702 max_bucket_s=0.31 (b50) 0.64s
+arena: peak 8.18 MiB of 44 MiB   {"blkHit": 2709, "blkMiss": 4, "blkBytes": 64680, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 52 56 200 103.0s rc 0 peak 767 iso ec022d23 run 48 q 101334 colo EWR buckets[52,56): whole=1121 delta=39 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=918589 out=611122 max_bucket_s=0.16 (b55) 0.44s
+arena: peak 8.18 MiB of 44 MiB   {"blkHit": 2692, "blkMiss": 4, "blkBytes": 64960, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 56 60 200 101.5s rc 0 peak 767 iso ec022d23 run 46 q 99366 colo EWR buckets[56,60): whole=1145 delta=32 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=867820 out=587171 max_bucket_s=0.46 (b57) 0.73s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2770, "blkMiss": 4, "blkBytes": 65912, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 0, "cfHit": 0}
+bucket 60 64 200 2.5s rc 0 peak 767 iso 9f22c2dc run 2 q 727 colo EWR buckets[60,64): whole=1170 delta=46 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=904294 out=604286 max_bucket_s=0.38 (b60) 0.78s
+arena: peak 8.17 MiB of 44 MiB   {"blkHit": 2792, "blkMiss": 39, "blkBytes": 9243136, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 35, "cfHit": 35}
+bucket 64 68 200 3.3s rc 0 peak 767 iso ec022d23 run 2 q 2070 colo EWR buckets[64,68): whole=1 delta=1 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=3352 out=1421 max_bucket_s=0.21 (b65) 0.21s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 7, "blkMiss": 2, "blkBytes": 262256, "r2Puts": 9, "r2Parts": 0, "r2Gets": 1, "cachedFetch": 1, "cfHit": 1}
+bucket 68 72 200 27.8s rc 0 peak 767 iso ec022d23 run 11 q 26104 colo EWR buckets[68,72): whole=10 delta=1255 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=2278478 out=354192 max_bucket_s=0.38 (b69) 0.67s
+arena: peak 8.90 MiB of 44 MiB   {"blkHit": 5163, "blkMiss": 15, "blkBytes": 3216568, "r2Puts": 9, "r2Parts": 0, "r2Gets": 3, "cachedFetch": 12, "cfHit": 12}
+bucket 72 76 200 78.5s rc 0 peak 767 iso ec022d23 run 29 q 76966 colo EWR buckets[72,76): whole=10 delta=87 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=141570 out=19001 max_bucket_s=0.20 (b75) 0.48s
+arena: peak 8.20 MiB of 44 MiB   {"blkHit": 310, "blkMiss": 14, "blkBytes": 2626872, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 10, "cfHit": 10}
+bucket 76 80 200 87.7s rc 0 peak 767 iso ec022d23 run 38 q 85725 colo EWR buckets[76,80): whole=9 delta=1291 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=2306485 out=275619 max_bucket_s=0.33 (b79) 0.68s
+arena: peak 8.87 MiB of 44 MiB   {"blkHit": 4785, "blkMiss": 22, "blkBytes": 5053536, "r2Puts": 9, "r2Parts": 0, "r2Gets": 3, "cachedFetch": 19, "cfHit": 19}
+bucket 80 84 200 6.8s rc 0 peak 767 iso ec022d23 run 5 q 4662 colo EWR buckets[80,84): whole=90 delta=883 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=1173175 out=146061 max_bucket_s=0.53 (b80) 1.08s
+arena: peak 8.56 MiB of 44 MiB   {"blkHit": 3462, "blkMiss": 52, "blkBytes": 12637400, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 48, "cfHit": 48}
+bucket 84 88 200 33.8s rc 0 peak 767 iso ec022d23 run 16 q 30938 colo EWR buckets[84,88): whole=111 delta=1231 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=1981700 out=229471 max_bucket_s=0.70 (b85) 1.74s
+arena: peak 8.77 MiB of 44 MiB   {"blkHit": 4690, "blkMiss": 58, "blkBytes": 13974142, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 54, "cfHit": 54}
+bucket 88 92 200 1.9s rc 0 peak 767 iso 54ce9906 run 1 q 0 colo EWR buckets[88,92): whole=14 delta=1611 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=2769883 out=482941 max_bucket_s=0.42 (b89) 0.85s
+arena: peak 9.01 MiB of 44 MiB   {"blkHit": 6160, "blkMiss": 44, "blkBytes": 10838904, "r2Puts": 9, "r2Parts": 0, "r2Gets": 3, "cachedFetch": 41, "cfHit": 41}
+bucket 92 96 200 80.9s rc 0 peak 767 iso ec022d23 run 31 q 78838 colo EWR buckets[92,96): whole=23 delta=901 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=1504975 out=262415 max_bucket_s=0.35 (b93) 0.95s
+arena: peak 8.67 MiB of 44 MiB   {"blkHit": 3562, "blkMiss": 21, "blkBytes": 4508192, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 17, "cfHit": 17}
+bucket 96 100 200 22.2s rc 0 peak 767 iso ec022d23 run 7 q 7633 colo EWR buckets[96,100): whole=7422 delta=19996 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=17642680 out=3715628 max_bucket_s=7.46 (b97) 13.51s
+arena: peak 9.35 MiB of 44 MiB   {"blkHit": 91103, "blkMiss": 2020, "blkBytes": 527171634, "r2Puts": 9, "r2Parts": 0, "r2Gets": 8, "cachedFetch": 2012, "cfHit": 2012}
+bucket 100 104 200 63.0s rc 0 peak 767 iso ec022d23 run 26 q 41906 colo EWR buckets[100,104): whole=9911 delta=27447 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=29511977 out=4399847 max_bucket_s=10.28 (b101) 20.03s
+arena: peak 11.74 MiB of 44 MiB   {"blkHit": 130880, "blkMiss": 2473, "blkBytes": 646206646, "r2Puts": 9, "r2Parts": 0, "r2Gets": 11, "cachedFetch": 2462, "cfHit": 2462}
+bucket 104 108 200 7.1s rc 0 peak 767 iso d715e6b8 run 5 q 1849 colo EWR buckets[104,108): whole=1228 delta=886 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=812820 out=229086 max_bucket_s=4.03 (b104) 4.45s
+arena: peak 8.45 MiB of 44 MiB   {"blkHit": 7223, "blkMiss": 216, "blkBytes": 55436126, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 212, "cfHit": 212}
+bucket 108 112 200 42.2s rc 0 peak 767 iso ec022d23 run 25 q 40655 colo EWR buckets[108,112): whole=7 delta=482 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=786908 out=102148 max_bucket_s=0.24 (b108) 0.36s
+arena: peak 8.47 MiB of 44 MiB   {"blkHit": 1902, "blkMiss": 8, "blkBytes": 1600248, "r2Puts": 9, "r2Parts": 0, "r2Gets": 2, "cachedFetch": 6, "cfHit": 6}
+bucket 112 116 200 10.5s rc 0 peak 767 iso d715e6b8 run 8 q 8692 colo EWR buckets[112,116): whole=12 delta=1345 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=2225347 out=269355 max_bucket_s=0.45 (b115) 0.79s
+arena: peak 8.86 MiB of 44 MiB   {"blkHit": 5113, "blkMiss": 10, "blkBytes": 1392070, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 6, "cfHit": 6}
+bucket 116 120 200 83.1s rc 0 peak 767 iso ec022d23 run 34 q 81713 colo EWR buckets[116,120): whole=6 delta=835 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=1375507 out=188401 max_bucket_s=0.19 (b118) 0.47s
+arena: peak 8.65 MiB of 44 MiB   {"blkHit": 3388, "blkMiss": 9, "blkBytes": 1357816, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 5, "cfHit": 5}
+bucket 120 124 200 26.3s rc 0 peak 767 iso ec022d23 run 10 q 24155 colo EWR buckets[120,124): whole=16 delta=3432 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=5613294 out=645171 max_bucket_s=0.47 (b123) 0.93s
+arena: peak 9.35 MiB of 44 MiB   {"blkHit": 12716, "blkMiss": 30, "blkBytes": 7270976, "r2Puts": 9, "r2Parts": 0, "r2Gets": 3, "cachedFetch": 27, "cfHit": 27}
+bucket 124 128 200 23.8s rc 0 peak 767 iso ec022d23 run 8 q 21910 colo EWR buckets[124,128): whole=14 delta=1995 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=3578006 out=544269 max_bucket_s=0.56 (b125) 0.78s
+arena: peak 9.16 MiB of 44 MiB   {"blkHit": 7763, "blkMiss": 15, "blkBytes": 3258232, "r2Puts": 9, "r2Parts": 0, "r2Gets": 3, "cachedFetch": 12, "cfHit": 12}
+bucket 128 132 200 81.4s rc 0 peak 767 iso ec022d23 run 32 q 80515 colo EWR buckets[128,132): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 132 136 200 4.9s rc 0 peak 767 iso ec022d23 run 4 q 4089 colo EWR buckets[132,136): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 136 140 200 34.7s rc 0 peak 767 iso ec022d23 run 17 q 33573 colo EWR buckets[136,140): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 140 144 200 63.9s rc 0 peak 768 iso ec022d23 run 27 q 62674 colo EWR buckets[140,144): whole=2 delta=1 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=2186521 out=247290 max_bucket_s=0.09 (b140) 0.09s
+arena: peak 11.76 MiB of 44 MiB   {"blkHit": 13, "blkMiss": 3, "blkBytes": 524456, "r2Puts": 9, "r2Parts": 0, "r2Gets": 1, "cachedFetch": 2, "cfHit": 2}
+bucket 144 148 200 37.5s rc 0 peak 767 iso ec022d23 run 20 q 36257 colo EWR buckets[144,148): whole=1 delta=37 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=337961 out=7757 max_bucket_s=0.24 (b146) 0.24s
+arena: peak 8.45 MiB of 44 MiB   {"blkHit": 132, "blkMiss": 6, "blkBytes": 1312848, "r2Puts": 9, "r2Parts": 0, "r2Gets": 1, "cachedFetch": 5, "cfHit": 5}
+bucket 148 152 200 41.0s rc 0 peak 767 iso ec022d23 run 24 q 39847 colo EWR buckets[148,152): whole=11 delta=18 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=82467 out=11694 max_bucket_s=0.18 (b148) 0.32s
+arena: peak 8.25 MiB of 44 MiB   {"blkHit": 94, "blkMiss": 11, "blkBytes": 2360920, "r2Puts": 9, "r2Parts": 0, "r2Gets": 2, "cachedFetch": 9, "cfHit": 9}
+bucket 152 156 200 88.4s rc 0 peak 767 iso ec022d23 run 39 q 87138 colo EWR buckets[152,156): whole=3 delta=14 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=21702 out=5305 max_bucket_s=0.13 (b152) 0.24s
+arena: peak 8.14 MiB of 44 MiB   {"blkHit": 56, "blkMiss": 4, "blkBytes": 525240, "r2Puts": 9, "r2Parts": 0, "r2Gets": 2, "cachedFetch": 2, "cfHit": 2}
+bucket 156 160 200 93.4s rc 0 peak 768 iso ec022d23 run 40 q 87854 colo EWR buckets[156,160): whole=99 delta=1753 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=69413599 out=1060363 max_bucket_s=3.86 (b157) 4.41s
+arena: peak 14.68 MiB of 44 MiB   {"blkHit": 6893, "blkMiss": 160, "blkBytes": 40998176, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 156, "cfHit": 156}
+bucket 160 164 200 77.2s rc 0 peak 768 iso ec022d23 run 28 q 63577 colo EWR buckets[160,164): whole=573 delta=4059 big_copy=1 big_delta_copy=0 fallback_copy=0 inflated_in=273393931 out=6186896 max_bucket_s=7.06 (b163) 11.98s
+arena: peak 17.79 MiB of 44 MiB   {"blkHit": 17083, "blkMiss": 545, "blkBytes": 141565780, "r2Puts": 9, "r2Parts": 0, "r2Gets": 4, "cachedFetch": 541, "cfHit": 538}
+bucket 164 168 200 101.6s rc 0 peak 768 iso 9f22c2dc run 4 q 2771 colo EWR buckets[164,168): whole=3599 delta=43733 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=1868858012 out=31204968 max_bucket_s=72.67 (b165) 97.56s
+arena: peak 19.98 MiB of 44 MiB   {"blkHit": 177435, "blkMiss": 5996, "blkBytes": 1567982070, "r2Puts": 7, "r2Parts": 5, "r2Gets": 12, "cachedFetch": 5984, "cfHit": 5971}
+bucket 168 172 200 106.0s rc 0 peak 767 iso ec022d23 run 52 q 104800 colo EWR buckets[168,172): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 172 176 200 28.2s rc 0 peak 767 iso ec022d23 run 12 q 27500 colo EWR buckets[172,176): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 176 180 200 82.0s rc 0 peak 767 iso ec022d23 run 33 q 81111 colo EWR buckets[176,180): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 180 184 200 2.4s rc 0 peak 767 iso 54ce9906 run 2 q 1560 colo EWR buckets[180,184): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 184 188 200 38.8s rc 0 peak 767 iso ec022d23 run 22 q 37692 colo EWR buckets[184,188): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 188 192 200 97.2s rc 0 peak 767 iso ec022d23 run 43 q 96138 colo EWR buckets[188,192): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 192 196 200 83.7s rc 0 peak 767 iso ec022d23 run 35 q 82826 colo EWR buckets[192,196): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 196 200 200 102.3s rc 0 peak 767 iso 9f22c2dc run 5 q 101114 colo EWR buckets[196,200): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 1, "blkMiss": 2, "blkBytes": 524288, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 2, "cfHit": 2}
+bucket 200 204 200 3.0s rc 0 peak 767 iso 9f22c2dc run 3 q 2241 colo EWR buckets[200,204): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 204 208 200 102.0s rc 0 peak 767 iso ec022d23 run 47 q 100744 colo EWR buckets[204,208): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 208 212 200 103.5s rc 0 peak 767 iso ec022d23 run 49 q 102533 colo EWR buckets[208,212): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 212 216 200 24.3s rc 0 peak 767 iso ec022d23 run 9 q 23530 colo EWR buckets[212,216): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 216 220 200 36.7s rc 0 peak 767 iso ec022d23 run 19 q 35456 colo EWR buckets[216,220): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 220 224 200 1.3s rc 0 peak 767 iso 9f22c2dc run 1 q 0 colo EWR buckets[220,224): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 1, "blkMiss": 2, "blkBytes": 524288, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 2, "cfHit": 2}
+bucket 224 228 200 9.0s rc 0 peak 767 iso d715e6b8 run 7 q 8224 colo EWR buckets[224,228): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 228 232 200 104.0s rc 0 peak 767 iso ec022d23 run 50 q 102988 colo EWR buckets[228,232): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 232 236 200 38.0s rc 0 peak 767 iso ec022d23 run 21 q 37007 colo EWR buckets[232,236): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 236 240 200 94.3s rc 0 peak 767 iso ec022d23 run 41 q 93064 colo EWR buckets[236,240): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 1, "blkMiss": 2, "blkBytes": 524288, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 2, "cfHit": 2}
+bucket 240 244 200 29.4s rc 0 peak 767 iso ec022d23 run 14 q 28674 colo EWR buckets[240,244): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 244 248 200 79.1s rc 0 peak 767 iso ec022d23 run 30 q 78188 colo EWR buckets[244,248): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 248 252 200 28.9s rc 0 peak 767 iso ec022d23 run 13 q 28012 colo EWR buckets[248,252): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+bucket 252 256 200 86.1s rc 0 peak 767 iso ec022d23 run 37 q 85213 colo EWR buckets[252,256): whole=0 delta=0 big_copy=0 big_delta_copy=0 fallback_copy=0 inflated_in=0 out=0 max_bucket_s=0.00 (b-1) 0.00s
+arena: peak 8.13 MiB of 44 MiB   {"blkHit": 3, "blkMiss": 0, "blkBytes": 0, "r2Puts": 9, "r2Parts": 0, "r2Gets": 0, "cachedFetch": 0, "cfHit": 0}
+buckets_wall_s 106.1 requests 64 ok True isolates 4 max_peak 768
+assemble 200 57.3s rc 0 peak 766 pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c
+ assemble: objects=155412 pack_bytes=59908754 large_offsets=0 runs=2 pack=pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c 56.87s
+arena: peak 5.94 MiB of 44 MiB
+ [['/out/tmp.pack', '/out/pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c.pack'], ['/out/tmp.idx', '/out/pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c.idx']] 
+prod_total_s 892.9 (plan+buckets+assemble, excl upload)
+get pack 200 59908754 174.4s
+get idx 200 4352608 1.2s
+verify-pack rc 0 ['chain length = 49: 737 objects', 'chain length = 50: 2039 objects', '$WORK/prod/n1/pack-8ba5189e8005525cdf0ff0ccccf88971d5d0df0c.pack: ok']
+fsck rc 0 lines 0 count: 0 size: 0 in-pack: 155412 packs: 1 size-pack: 62755 prune-packable: 0 garbage: 0 size-garbage: 0 
