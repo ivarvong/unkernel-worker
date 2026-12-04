@@ -1,6 +1,6 @@
 # git on kwlibc in prod, and unmodified aarch64 ELFs in a 32 MiB AOT arena in prod (2026-12-04 03:36–04:10 UTC)
 
-Scope: account ivar-individual-account only, Worker `unkernel-aot2` only. No other Worker was touched (unkernel-env, -mpl, -repack and -redis-poc were left alone). All guests ran at 64 MiB (`memoryMiB: 64` echoed in every `/run` reply), and no Cache API was used.
+Scope: one account only, Worker `unkernel-native` only. No other Worker was touched. All guests ran at 64 MiB (`memoryMiB: 64` echoed in every `/run` reply), and no Cache API was used.
 
 Each deploy ran `npm run check` rc=0 chained with `&&` before `cf deploy`:
 - **v172b89fc**: kwnative kernel `b20ac666…` plus the PR #71 NativeExit fix (base `e8cbb99`), with git in native slot 08.
@@ -33,13 +33,13 @@ Branch `kwnative-git` was pushed. No PR was opened.
    - **`src/native-wasi.ts` needs a per-process memory cap**, like WasmHost's KWMEM admission, before NATIVE_EXEC serves anything heavier than this.
 
 ## PROD vs LINUX ARM64 CONTAINER — Part A: `git` on kwlibc (tj/commander.js @ a5a7dc08, 7,874 objects, 4.23 MiB pack; n=3 medians)
-**Prod setup:** `unkernel-aot2`, VM `kwn64`, 64 MiB guest, git = `/data/wasm/lbin/git` (kwlibc, wasm-native).
+**Prod setup:** `unkernel-native`, VM `kwn64`, 64 MiB guest, git = `/data/wasm/lbin/git` (kwlibc, wasm-native).
 
 **Why the prod numbers are differences:** the DO clock does not advance during native compute. In the same boot, `/proc/uptime` moved 0.06 s across a native fsck and 23.15 s across an interpreted one. So each prod number is per-run = (HTTP wall at R2 reps − HTTP wall at R1 reps) / (R2 − R1), with each command in its own request pair:
 - R = 1 vs 5 for fsck and repack.
 - R = 1 vs 21 for status, log and diff.
 
-**Container setup:** colima `pi-ci`, `alpine:3.24` linux/arm64 on an Apple M5 Pro with 8 vCPU, stock `git 2.54.1`, repo copied to the container's overlay fs. Each number is a single run's wall time, after one warm-up run.
+**Container setup:** colima, `alpine:3.24` linux/arm64 on an Apple M5 Pro with 8 vCPU, stock `git 2.54.1`, repo copied to the container's overlay fs. Each number is a single run's wall time, after one warm-up run.
 
 **Same command on both sides:** the commands are identical (`cmds.sh`), including the `| sha256sum | cut` pipeline. In prod that pipeline is the guest's interpreted busybox.
 
@@ -57,7 +57,7 @@ Branch `kwnative-git` was pushed. No PR was opened.
 - **Interpreted clone time.** Setting up the repo took 26.1 s with the guest's interpreted git. kwlibc git has no https transport (NO_CURL).
 
 ## PROD vs LINUX ARM64 CONTAINER — Part B: 32 MiB-arena AOT, unmodified aarch64 ELFs (n=3 medians)
-**Prod setup:** `POST /aot` on `unkernel-aot2`, which runs a Worker Loader isolate (`src/aot-host.ts`, host `src/aot/aotrun.js.txt`). The isolate's clock is frozen during compute (per-rep `Date.now` and `performance.now` deltas were 0), so:
+**Prod setup:** `POST /aot` on `unkernel-native`, which runs a Worker Loader isolate (`src/aot-host.ts`, host `src/aot/aotrun.js.txt`). The isolate's clock is frozen during compute (per-rep `Date.now` and `performance.now` deltas were 0), so:
 - Prod per-run = (Worker-side `wallMs` with 4 reps − with 1 rep) / 3. `wallMs` is the outer Worker's clock around the Loader RPC.
 - Pairs that hit a fresh Loader isolate (`isolateRun == 1`, which includes compile) are marked cold. Each median uses the warm pairs.
 
@@ -100,7 +100,7 @@ A reset that happens after a reply cannot be seen in the reply. The prior sessio
 - **`types/wasm.d.ts`**: adds `*.bin` and `*.txt` module types.
 - **`.gitignore`**: `src/aot/*.bin`. They are built by `experiments/kwnative-git/aot/build.sh`, and their sha256 are in `aot/bins.sha256`.
 - **`experiments/kwnative-git/`**: the git build (`git/build-git.sh`, `kwspawn.c`, `patch.py`), the AOT recipe (`aot/`, including `aot3-mask-mempages.diff`: MASK and MEMPAGES env), the prod runners (`pr.py`, `aot.py`), the bench scripts, the analysis (`anA.py`, `anB.py`), the container scripts and outputs (`lx/`), and the raw replies (`raw/`).
-- **Not committed, as in the prior branch:** the kwnative kernel `src/unkernel.wasm` (`b20ac666…`) and its `src/warm.ts` KERNEL_SHA, the native slots `src/native/` (slot08 = git), and `cloudflare.config.ts`, which is a copy of `cloudflare.config.unkernel-aot2.ts`.
+- **Not committed, as in the prior branch:** the kwnative kernel `src/unkernel.wasm` (`b20ac666…`) and its `src/warm.ts` KERNEL_SHA, the native slots `src/native/` (slot08 = git), and `cloudflare.config.ts`, which is a copy of `cloudflare.config.unkernel-native.ts`.
 - **The guest's kwlibc git** is at `/data/wasm/lbin/git` in VM kwn64 (sha checked on PUT).
 
 ## Not done / gaps

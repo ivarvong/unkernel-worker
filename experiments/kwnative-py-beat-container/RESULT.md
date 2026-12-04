@@ -3,7 +3,7 @@
 ## Verdict: NOT DONE. No prod suite run. No repo found that meets every constraint.
 The one candidate that met the container criteria is **tornado** ([tornadoweb/tornado](https://github.com/tornadoweb/tornado) `378bb5b97d3d5e32d31e92df43114c705315dc5b`). Its official runner, `python3 -B -m tornado.test.runtests`, gave `Ran 1799 tests in 29.022s`, `OK (skipped=136)` (n=1, `alpine:3.21.10` plus apk python3 3.12.16, `--cpus 1`, zero pip installs).
 
-It cannot pass in prod. On `unkernel-aot2` (64 MiB VM `ci16s00`), `python3.kwlibc.wasm` raises **`RuntimeError: can't start new thread`** on `threading.Thread.start()` (measured, `raw/sockprobe.json`). Loopback sockets worked in the same probe. tornado's suite relies on threads: asyncio `getaddrinfo` goes through `run_in_executor`, and 8 test files use threading or executors (grep, `tornado/test/*`). So 0 failures is not reachable (analyzed, not run).
+It cannot pass in prod. On `unkernel-native` (64 MiB VM `ci16s00`), `python3.kwlibc.wasm` raises **`RuntimeError: can't start new thread`** on `threading.Thread.start()` (measured, `raw/sockprobe.json`). Loopback sockets worked in the same probe. tornado's suite relies on threads: asyncio `getaddrinfo` goes through `run_in_executor`, and 8 test files use threading or executors (grep, `tornado/test/*`). So 0 failures is not reachable (analyzed, not run).
 
 **Blocker for this whole class:** without threads in the kwlibc python, every zero-install unittest suite we found at ≥12 s either uses threads (tornado, more-itertools, dulwich) or has a single test over 1.5 s (more-itertools, sqlglot).
 

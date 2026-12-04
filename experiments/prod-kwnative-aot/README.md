@@ -1,6 +1,6 @@
-# unkernel-aot2 in production: kwnative + kwlibc, git.wasm, and the AOT stack (2026-12-03, 14:41–15:22 UTC)
+# unkernel-native in production: kwnative + kwlibc, git.wasm, and the AOT stack (2026-12-03, 14:41–15:22 UTC)
 
-Account ivar-individual-account only. Worker `unkernel-aot2` only (unkernel-env, unkernel-mpl and unkernel-redis-poc were not touched). VM `kwn64`. All guests ran at 64 MiB (`memoryMiB: 64`, echoed back as `memoryMiB: 64` in every reply). No Cache API was used. Branch `prod-kwnative-aot` (bb6805c + the results commit) was pushed. No PR was opened.
+One account only. Worker `unkernel-native` only. VM `kwn64`. All guests ran at 64 MiB (`memoryMiB: 64`, echoed back as `memoryMiB: 64` in every reply). No Cache API was used. Branch `prod-kwnative-aot` (bb6805c + the results commit) was pushed. No PR was opened.
 
 ## Verdict
 1. **git.wasm in a 64 MiB guest: PASS, with 0 isolate resets.** Deploy v23677ce4 (pinned kernel 0ae9), 13 consecutive requests, all in VM isolate `bb8b8b17`. `isolateRun` counted 1→13, with `recycles 0` and `replays 0`. Measured with the host ms of `results[0].ms`, n=3:
@@ -52,8 +52,8 @@ Account ivar-individual-account only. Worker `unkernel-aot2` only (unkernel-env,
 
 **Suite 3:** not run (see Verdict 3). **x-native and x-interpreted in prod are not measured.**
 
-## Artifacts and API (so prod-runner can call the same things)
-- **Endpoint:** `https://unkernel-aot2.ivar-individual-account.workers.dev`. It is behind Cloudflare Access: send header `cf-access-token: $(cloudflared access token -app=<url>)`, plus `authorization: Bearer $RUN_TOKEN` (RUN_TOKEN is in `.env`, mode 600, copied from 2026-12-02-unkernel-aot-fast).
+## Outputs and API (so prod-runner can call the same things)
+- **Endpoint:** `$UNKERNEL_URL` (the deployed Worker). If it is behind Cloudflare Access, send header `cf-access-token: <token>`, plus `authorization: Bearer $RUN_TOKEN` (RUN_TOKEN is in `.env`, mode 600).
   - Python's default UA gets a 403; send `user-agent: curl/8.7.1`.
 - **Run:** `POST /run/<vm>` with `{"cmds":[...], "memoryMiB":64, "timeoutSec":600, "outMax":20000}`.
   - Check reply fields `isolate.id`, `isolateRun`, `recycles`, `replays`, `synced`, `disk.saveErrors`, `logs[]` ("isolate exceeded its memory limit"), and `results[i].{ms,code,out,wasmExec}`.
@@ -68,7 +68,7 @@ Account ivar-individual-account only. Worker `unkernel-aot2` only (unkernel-env,
   - kwrun is built from tools/wasmexec/kwrun.c with build-id `kwrun-native-v1` (`wx/`).
   - tcc failed to build: its download returned "tar: Error is not recoverable".
 - **Workloads:** `wl/payload-1mb.json` (sha256 `469067…`) and `wl/tree.tgz` (`882c4c…`), at `/data/b/` in the guest. git.wasm is `f5f1a0e9…`, from 2026-12-01-unkernel-byref.
-- **Deploy config:** `cloudflare.config.unkernel-aot2.ts` (committed). Copy it to `cloudflare.config.ts` before `npx cf deploy`. `npm run check` passed before both deploys (13 tests).
+- **Deploy config:** `cloudflare.config.unkernel-native.ts` (committed). Copy it to `cloudflare.config.ts` before `npx cf deploy`. `npm run check` passed before both deploys (13 tests).
 
 ## Not done / gaps
 - The isolate reset is not root-caused and not fixed. The next step is to record each run's `memory.buffer.byteLength` at release, drop `task.umem` and the instance on `wasm_native_release`, and settle `_start_c`. Then repeat `bis-jq4` to check for 0 resets.

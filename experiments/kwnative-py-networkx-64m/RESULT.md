@@ -1,4 +1,4 @@
-# Wave 8: networkx 3.7 suite on unkernel-aot2 with 64 MiB guests (2026-12-04, ~45 min box)
+# Wave 8: networkx 3.7 suite on unkernel-native with 64 MiB guests (2026-12-04, ~45 min box)
 
 ## Verdict: NOT DONE. No win, and resets remain.
 All 9,720 items ran in prod, and the counts match the container except for 3 items. But the wall time was 44–62 s against the container's 63.78 s, and isolates still reset. The goal of guest + python ≤ 64 MiB **cannot be met**: `import networkx, pytest` alone ends at 56.0 MB of wasm memory (measured in prod), and one test needs about 146 MB of heap on its own (measured natively).
@@ -31,7 +31,7 @@ What the 3 differing items are:
 - Each pytest process costs about 2.3 s of startup in prod, so this multiplies the wall time. That cost is why P1 and P2 are slow.
 
 ## Next steps (not done)
-1. Allow guest `memoryMiB` below 64 (16/24) in `index.ts:851`, after checking that the kernel boots and how warm snapshots are keyed. Deploy `unkernel-aot2`.
+1. Allow guest `memoryMiB` below 64 (16/24) in `index.ts:851`, after checking that the kernel boots and how warm snapshots are keyed. Deploy `unkernel-native`.
 2. In `kwsys.c`, grow in 1 MiB steps and join both neighbours. Rebuild kwlibc and python3, and redeploy slot09.
 3. Count `test_very_large_empty_graph` as infeasible under 128 MB, or ask for a larger isolate.
 4. Get one pytest process per shard below about 71 MB.

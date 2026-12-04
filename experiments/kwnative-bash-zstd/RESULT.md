@@ -1,6 +1,6 @@
-# Wave 10: `zstd` and `qjs` (quickjs-ng) as kwlibc wasm64 tasks on unkernel-aot2, 48 MiB guest (2026-12-04 06:45–07:30 UTC)
+# Wave 10: `zstd` and `qjs` (quickjs-ng) as kwlibc wasm64 tasks on unkernel-native, 48 MiB guest (2026-12-04 06:45–07:30 UTC)
 
-Scope: account ivar-individual-account only, Worker `unkernel-aot2` only, no Cache API. One deploy, **bbfbb48e**, run as `npm run check` rc=0 `&&` `cf deploy`. It adds zstd in native slot 11 and qjs in slot 12. Slots 00–10 are unchanged and no source code changed.
+Scope: one account only, Worker `unkernel-native` only, no Cache API. One deploy, **bbfbb48e**, run as `npm run check` rc=0 `&&` `cf deploy`. It adds zstd in native slot 11 and qjs in slot 12. Slots 00–10 are unchanged and no source code changed.
 
 ## Verdict
 **Prod (48 MiB guest, kwlibc wasm64) vs a real Linux arm64 container (`alpine:3.21.10 --cpus 1`), same sources on both sides. All numbers measured.**

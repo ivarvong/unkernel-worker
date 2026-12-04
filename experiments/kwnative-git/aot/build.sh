@@ -1,7 +1,7 @@
 #!/bin/bash
 # build.sh: bench32 + Lua 5.4.7 aarch64 static ELFs -> AOT wasm (ABI3, arena mask 0x01ffffff, memory 512 512) -> src/aot/*.bin
 # Needs zig 0.16, wasm-opt, python3 with capstone (PYTHONPATH=$CAPSTONE_PY), and lua.a64 (zig cc -target aarch64-linux-musl
-# -static -O2 -fno-vectorize -DLUA_USE_POSIX, 2026-12-02-unkernel-aot). aot3.py: 2026-12-02-unkernel-aot-native + aot3-mask-mempages.diff.
+# -static -O2 -fno-vectorize -DLUA_USE_POSIX). aot3.py: the AOT translator of an earlier experiment + aot3-mask-mempages.diff.
 set -euo pipefail; cd "$(dirname "$0")"; S=../../../src/aot
 F="--enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --enable-multivalue --enable-simd --enable-relaxed-simd --enable-exception-handling"
 zig cc -target aarch64-linux-musl -static -O2 -fno-vectorize -fno-slp-vectorize -o bench32.a64 bench32.c

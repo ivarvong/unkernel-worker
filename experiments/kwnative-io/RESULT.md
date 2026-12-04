@@ -1,6 +1,6 @@
-# Wave 12: where `zstd -d` to `/data` spends its time on unkernel-aot2 (2026-12-04, 48 MiB guest)
+# Wave 12: where `zstd -d` to `/data` spends its time on unkernel-native (2026-12-04, 48 MiB guest)
 
-Scope: account ivar-individual-account, Worker `unkernel-aot2` only, no Cache API. One deploy, **4f8065aa** (`npm run check` rc=0 `&&` `cf deploy`). It adds only a token-gated diagnostic route, `POST /run/<vm>/wbench`, and changes no data path.
+Scope: one account, Worker `unkernel-native` only, no Cache API. One deploy, **4f8065aa** (`npm run check` rc=0 `&&` `cf deploy`). It adds only a token-gated diagnostic route, `POST /run/<vm>/wbench`, and changes no data path.
 
 ## Verdict: NOT FIXED. Narrowed, not root-caused to one line
 No speedup shipped, so there is no After column. Of the three things the brief suggested, chunk size, CowDisk per-block work and DO SQLite, the data clears all three. What remains is CPU that this wave could not split further without a guest-kernel profile.
@@ -9,13 +9,13 @@ No speedup shipped, so there is no After column. Of the three things the brief s
 |---|---|---|
 | wall, `/data` | 0.37–0.70 s (n=6 pairs, median ~0.38) | HTTP (R6−R1)/5 |
 | wall, `/tmp` (tmpfs) | ~0 s (R6 3.95 s < R1 4.28 s, n=1) | same |
-| **CPU, `/data`** | **150–339 ms** (base n=6: 285, 159, 339, 167, 295, 150) | wobs `cpuTimeMs` (R6−R1)/5 |
+| **CPU, `/data`** | **150–339 ms** (base n=6: 285, 159, 339, 167, 295, 150) | o11y `cpuTimeMs` (R6−R1)/5 |
 | CPU, `/tmp` | ~4 ms (n=1) | same |
 | guest block requests | **24 writes, 10.8 MB, avg ~440 KiB**; the sync after adds 13 more (2 MB) and a 63 MB discard | guest `/sys/block/wdb/stat` |
-| DO SQLite insert, 64 MiB in 1 MiB rows + 1 sync | **CPU 99–110 ms (n=3) ≈ 21 ms per 12.8 MB**; wall 362–519 ms | new `wbench` route on scratch DO `wbench1`, wobs |
+| DO SQLite insert, 64 MiB in 1 MiB rows + 1 sync | **CPU 99–110 ms (n=3) ≈ 21 ms per 12.8 MB**; wall 362–519 ms | new `wbench` route on scratch DO `wbench1`, o11y |
 | host JS (CowDisk + SqlStore log + dirty-cap gate) | **45–65 ms CPU per 12.8 MB (n=5)**; SQLite inside that ~5 ms | `hostpath.ts`, real code over node:sqlite (simulated, Mac) |
-| `/data` remount `nodiscard` / `nodiscard,commit=30` + 30 s dirty expiry | CPU/run medians 220 / 257 ms vs base 167 ms (n=3 each): **no effect** | `ab2.sh`, wobs |
-| `disk.compactMiB: 0` | CPU/run [125, ~0, 204] vs base [285, 159, 339] (n=3) | `ab.sh`, wobs |
+| `/data` remount `nodiscard` / `nodiscard,commit=30` + 30 s dirty expiry | CPU/run medians 220 / 257 ms vs base 167 ms (n=3 each): **no effect** | `ab2.sh`, o11y |
+| `disk.compactMiB: 0` | CPU/run [125, ~0, 204] vs base [285, 159, 339] (n=3) | `ab.sh`, o11y |
 
 1. **The bottleneck is CPU in the `/data` write path, not waiting on storage.** In base3 the elapsed time grew 345 ms per run and CPU grew 339 ms per run.
    - Sync waits add a lot of request-to-request noise: syncMs per request is 267–3890 ms, and most requests have one 1–2 s sync in R1 and R6 alike. They are not a consistent per-run cost.
@@ -47,4 +47,4 @@ Isolate health this wave: every `/run` reply had `saveErrors 0`, 0 memory-limit 
 - No speedup, no After benchmark, no 20-run 0-reset proof after a fix.
 - The guest kernel was not profiled. The "~100–250 ms in the guest ext4 path" figure is by elimination.
 - sqlite3 file-DB I/O was not separately profiled. It is presumably the same path.
-- wobs rows were matched to requests by order and time, not by request id.
+- o11y rows were matched to requests by order and time, not by request id.

@@ -1,6 +1,6 @@
 # kwnative (NATIVE_EXEC=1) DO isolate memory leak: root-caused, fixed, proven in prod (2026-12-03, 19:40–20:15 UTC)
 
-Account ivar-individual-account only; Worker `unkernel-aot2` only (version **e5c0657c**, kwnative kernel `b20ac666…`, deployed after `npm run check` rc=0 with `&&`). VM `kwn64`, every request `memoryMiB: 64`. No Cache API. Branch `prod-kwnative-aot` pushed (fix `b48f12e` + results commit); no PR.
+One account only; Worker `unkernel-native` only (version **e5c0657c**, kwnative kernel `b20ac666…`, deployed after `npm run check` rc=0 with `&&`). VM `kwn64`, every request `memoryMiB: 64`. No Cache API. Branch `prod-kwnative-aot` pushed (fix `b48f12e` + results commit); no PR.
 
 ## Verdict
 1. **Root cause (measured).** An exited wasm-native Linux program never released its Instance, Memory or JSPI stack.
@@ -51,8 +51,8 @@ Account ivar-individual-account only; Worker `unkernel-aot2` only (version **e5c
 - Prod exercised only the exit_group release. Release on a successful exec or a fatal signal is covered only by the unit test's "release in another syscall" case.
 - The isolate change after `fix-bis-jq20-2` is unexplained (see 6).
 - Interpreted-jq outputs were not verified in the warm runs. The prep and verify commands had the old `/usr/bin/cd` bug, but the timed reps ran correctly.
-- Not committed (the deploy used them as before): the kwnative kernel (`src/unkernel.wasm` b20ac666, gitignored), the `src/warm.ts` KERNEL_SHA, and `cloudflare.config.ts` (a copy of `cloudflare.config.unkernel-aot2.ts`). fetch-kernel.sh still pins 0ae9.
+- Not committed (the deploy used them as before): the kwnative kernel (`src/unkernel.wasm` b20ac666, gitignored), the `src/warm.ts` KERNEL_SHA, and `cloudflare.config.ts` (a copy of `cloudflare.config.unkernel-native.ts`). fetch-kernel.sh still pins 0ae9.
 - No Suite 3 and no git.wasm re-run.
 
 ## Files
-- Work folder `~/.pi/agent/work/2026-12-03-unkernel-kwnative-fix/`: `LOG.md`, `raw/*.json` (every reply), `runs.out`, `warm.out`, `warm2.out`, `jq20b.out`, `an.py`, `jq20.sh`, `warm.sh`, `warm2.sh`, `pr.py`, `oldleak.mjs`, `nat/`, `q-*.json|out` (wobs).
+- Work folder (not committed): `LOG.md`, `raw/*.json` (every reply), `runs.out`, `warm.out`, `warm2.out`, `jq20b.out`, `an.py`, `jq20.sh`, `warm.sh`, `warm2.sh`, `pr.py`, `oldleak.mjs`, `nat/`, `q-*.json|out` (o11y).

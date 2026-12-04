@@ -1,6 +1,6 @@
-# Wave 9: smaller kwnative guests, `nodejs/undici` git, and `sqlite3.kwlibc.wasm` on unkernel-aot2 (2026-12-04 06:15–06:55 UTC)
+# Wave 9: smaller kwnative guests, `nodejs/undici` git, and `sqlite3.kwlibc.wasm` on unkernel-native (2026-12-04 06:15–06:55 UTC)
 
-Scope: account ivar-individual-account only, Worker `unkernel-aot2` only, no Cache API. Both deploys ran `npm run check` rc=0 chained with `&&` before `cf deploy`:
+Scope: one account only, Worker `unkernel-native` only, no Cache API. Both deploys ran `npm run check` rc=0 chained with `&&` before `cf deploy`:
 - **vf581567e**: `memoryMiB` floor 16 for kwnative, plus sqlite3 in native slot 10.
 - **v411b937b**: floor corrected to 48 (the measured kernel guard).
 
@@ -21,7 +21,7 @@ Branch `kwnative-git` was pushed. No PR was opened.
    - So roughly 0.6 s of the ~1.0 s per run is the file I/O path through the guest kernel. That split is analysed, not profiled.
 
 ## (a) `nodejs/undici` @ `9f380873`, 37,810 objects, 18.05 MiB pack: prod 48 MiB guest vs Linux arm64 container (n=3 medians)
-**Prod setup:** `unkernel-aot2` vf581567e, VM `kwn64`, `memoryMiB: 48` echoed in every reply, kwlibc git 2.54.1 (wasm-native).
+**Prod setup:** `unkernel-native` vf581567e, VM `kwn64`, `memoryMiB: 48` echoed in every reply, kwlibc git 2.54.1 (wasm-native).
 - Per run = (HTTP wall at R2 − at R1) / (R2 − R1), with R = 1 vs 11 for status, log and diff, and 1 vs 4 for fsck.
 - The commands, including the git memory config, are identical to wave 7's `cmds.sh` and are run the same way on both sides.
 

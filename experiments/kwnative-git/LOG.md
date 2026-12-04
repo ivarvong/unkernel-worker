@@ -1,10 +1,10 @@
 # LOG Fri Dec  4 03:38:11 UTC 2026
-- worktree ~/.pi/agent/worktrees.noindex/unkernel-kwnative-git branch kwnative-git from origin/prod-kwnative-aot e8cbb99
+- worktree on branch kwnative-git from origin/prod-kwnative-aot e8cbb99
 - reuse kwlibc sysroot + kwcc + kwlibc libz.a from unkernel-kbuild/cs/kw (built 2026-12-03 prod-kwnative)
 - git 2.54.1 tarball sha256 ad722a5f…; patch run-command.c start_command: KW_POSIX_SPAWN path (posix_spawn + file actions instead of fork) so repack/fsck children work
-- 03:41:54 git.kwlibc.wasm built: 4,233,312 B sha256 5be928b7… (1.49 MB gz), 30 s build in ukbuild; bundled slot08 with 8 prior kwlibc tools; npm run check rc=0 && cf deploy unkernel-aot2 v172b89fc (kwnative b20ac666 + NativeExit fix, upload 19.4 MB / gz 7.0 MB)
+- 03:41:54 git.kwlibc.wasm built: 4,233,312 B sha256 5be928b7… (1.49 MB gz), 30 s build in ukbuild; bundled slot08 with 8 prior kwlibc tools; npm run check rc=0 && cf deploy unkernel-native v172b89fc (kwnative b20ac666 + NativeExit fix, upload 19.4 MB / gz 7.0 MB)
 - 03:44:16 a-once: all 5 cmds run wasm-native in prod (status/log/diff/fsck/repack); repack's pack-objects child spawned via KW_POSIX_SPAWN; memEnd peak 59.6 MB (pack-objects). Isolate changed 7abf8ae0 -> f6648ddc before a-once with no memLimit log (after a-tprobe, whose uncapped native fsck had memEnd 82 MB). Started benchA.sh pid 29958
-- 03:47:59 benchA done: 32 requests isolate f6648ddc isolateRun 1..32 recycles 0 memLimitLogs 0. Linux container (alpine:3.24 arm64 colima-pi-ci, git 2.54.1, repo on overlay) lx/run3.out, checksums equal. Started benchA2 (status/log/diff R 1 vs 21) pid 41597
+- 03:47:59 benchA done: 32 requests isolate f6648ddc isolateRun 1..32 recycles 0 memLimitLogs 0. Linux container (alpine:3.24 arm64 colima, git 2.54.1, repo on overlay) lx/run3.out, checksums equal. Started benchA2 (status/log/diff R 1 vs 21) pid 41597
 - 03:53:46 Part B: bench32.c (sha 8 MB, chase L=2^19, argv kernel filter) zig -O2 -fno-vectorize -fno-slp-vectorize aarch64-linux-musl static; aot3 ABI3 M MASK=0x01ffffff memory 512 512 (+FMA=relaxed for bench); aotrun.js host (arena layout <32 MiB, first-fit mmap). node: all ck = Linux container; lua b32.lua (tab 250k, str 100k) ok, peakMapped 23.1 MB
 - 03:55:57 benchA2 done (19 req). src/aot-host.ts + POST /aot (Loader isolate, globalOutbound null); npm run check rc=0 && deploy v0befbf9d (upload 24.6 MB / gz 8.56 MB)
 - 03:57:05 anA.py: Part A medians (prod/linux): status 0.025/0.0028 log 0.031/0.0032 diff 0.104/0.0153 fsck 0.735/0.375 repack 2.817/1.803 s; all checksums equal. 50 requests, 2 DO isolates (f6648ddc x32 then 3e432af8 from A2-status-R1-1, isolateRun=1, no memLimit log), memLimitLogs 0, saveErrors 0

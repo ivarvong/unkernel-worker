@@ -2,11 +2,11 @@
 # pr.py run VM TAG CMD...   -> POST /run/VM (memoryMiB 64), saves raw/TAG.json, prints per-cmd ms/code/out tail + isolate
 # pr.py put VM LOCAL GUESTPATH
 import sys, json, os, time, urllib.request
-URL = "https://unkernel-aot2.ivar-individual-account.workers.dev"
+URL = os.environ["UNKERNEL_URL"]
 W = os.path.dirname(os.path.abspath(__file__))
 env = dict(l.strip().split("=", 1) for l in open(os.path.join(W, ".env")) if "=" in l)
 import subprocess
-AT = subprocess.run(["cloudflared", "access", "token", "-app=" + URL], capture_output=True, text=True).stdout.strip()
+AT = os.environ.get("ACCESS_TOKEN", "")  # a Cloudflare Access token, if the Worker is behind Access
 H = {"authorization": "Bearer " + env["RUN_TOKEN"], "user-agent": "curl/8.7.1", "cf-access-token": AT}
 def req(method, path, body, ctype):
     r = urllib.request.Request(URL + path, data=body, method=method, headers={**H, "content-type": ctype})

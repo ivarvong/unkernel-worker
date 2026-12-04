@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # aot.py TAG PROG REPS [args...] -> POST /aot, saves raw/TAG.json, prints per-rep summary + HTTP wall
 import sys, json, os, time, urllib.request, subprocess
-URL = "https://unkernel-aot2.ivar-individual-account.workers.dev"
+URL = os.environ["UNKERNEL_URL"]
 W = os.path.dirname(os.path.abspath(__file__))
 env = dict(l.strip().split("=", 1) for l in open(os.path.join(W, ".env")) if "=" in l)
-AT = subprocess.run(["cloudflared", "access", "token", "-app=" + URL], capture_output=True, text=True).stdout.strip()
+AT = os.environ.get("ACCESS_TOKEN", "")  # a Cloudflare Access token, if the Worker is behind Access
 H = {"authorization": "Bearer " + env["RUN_TOKEN"], "user-agent": "curl/8.7.1", "cf-access-token": AT, "content-type": "application/json"}
 tag, prog, reps, args = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4:]
 r = urllib.request.Request(URL + "/aot", data=json.dumps({"prog": prog, "args": args, "reps": reps}).encode(), method="POST", headers=H)

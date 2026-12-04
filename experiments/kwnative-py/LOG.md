@@ -1,7 +1,7 @@
 # LOG Fri Dec  4 04:41:02 UTC 2026
 - 04:42:32 CPython 3.12.16 tarball sha256 b5796915… (python.org API) in cs/kw/py; build-py.sh (native 3.12 build python, then kwcc cross, MODULE_BUILDTYPE=static) started pid 3868
 - 04:46:50 python3.kwlibc.wasm built (make rc=0; first run's make was SIGPIPEd by my | head): 9,389,666 B sha256 5529ff60…, gz -9 2,555,573 B; static: _json math zlib _md5 _sha1 _sha2 _sha3 _blake2 _struct binascii select _socket _datetime _decimal pyexpat unicodedata CJK codecs …; missing: ssl/_hashlib/ctypes/sqlite/bz2/lzma/readline/curses/uuid. stdlib pylib.tar.gz 6,357,279 B (d8b9db27…, 22 MB, 519 pyc). Bundled slot09.
-- 04:48:12 npm run check rc=0 (18 pass) && cf deploy unkernel-aot2 v8e55f643 (upload 33.8 MB / gz 11.17 MB; python3 in slot09)
+- 04:48:12 npm run check rc=0 (18 pass) && cf deploy unkernel-native v8e55f643 (upload 33.8 MB / gz 11.17 MB; python3 in slot09)
 - 04:50:19 fresh VM kwpy64 failed (no /data/wasm/install.sh binfmt -> kwwasi vsock 1021 reset); switched to VM kwn64 (has /data/wasm/kwrun native launcher). FIRST LIGHT: python3 print(1) rc=0 (native, memEnd 17.1 MB, 2288 ms first run), smoke.py rc=0 sha256 805e2dee…
 - 04:50:30 prod s3: cpu.py (with hashlib) sum=be753732231f rc=0; imports.py IMPORTS ok rc=0 (memEnd 27.5 MB); json+hashlib smoke 805e2dee… rc=0
 - 04:50:57 Linux container (alpine:3.21.10 arm64 --cpus 1, python 3.12.16 = same version) lx/run1.out: pass 0.0083 smoke 0.0161 imports 0.0576 cpu 0.2904 s medians, smoke20 0.2862 s; all outputs equal prod. Started bench.sh pid 27987

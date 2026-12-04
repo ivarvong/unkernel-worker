@@ -1,6 +1,6 @@
-# Real CPython 3.12.16 on kwlibc, wasm-native in prod (unkernel-aot2, 64 MiB guest) vs a Linux arm64 container (2026-12-04 04:40–05:00 UTC)
+# Real CPython 3.12.16 on kwlibc, wasm-native in prod (unkernel-native, 64 MiB guest) vs a Linux arm64 container (2026-12-04 04:40–05:00 UTC)
 
-Scope: account ivar-individual-account, Worker `unkernel-aot2` only, version **`8e55f643`** (deployed after `npm run check` rc=0, 18 tests passed, chained with `&&`). Every guest ran at `memoryMiB: 64`. No Cache API. Branch `kwnative-git` pushed, no PR.
+Scope: one account, Worker `unkernel-native` only, version **`8e55f643`** (deployed after `npm run check` rc=0, 18 tests passed, chained with `&&`). Every guest ran at `memoryMiB: 64`. No Cache API. Branch `kwnative-git` pushed, no PR.
 
 ## Verdict
 - **It works, with no profile and no stubs.** Stock CPython 3.12.16, cross-compiled with `kwcc` against `kwlibc`, runs in prod as a wasm-native Linux task. That covers `json`, `hashlib` (`_sha2`/`_md5`, no OpenSSL), `zlib`, `math`, `struct`, `decimal`, `asyncio`, `http.client`, `random`, `argparse`, `dataclasses` and `typing`.
@@ -9,7 +9,7 @@ Scope: account ivar-individual-account, Worker `unkernel-aot2` only, version **`
 - **0 isolate resets.** 38 requests (including 5 file PUTs) ran in one DO isolate: `48a42b4c`, isolateRun 1→38 with no gaps, recycles 0, 0 memory-limit logs, saveErrors 0. They included 209 wasm-native python processes, all exit 0, and 3 boots of 20 consecutive `python3` runs (`bis-py20-1..3`).
 
 ## PROD vs LINUX ARM64 CONTAINER
-Prod per-run = (HTTP wall with R2 reps − with R1 reps) / (R2 − R1), each in its own request, in the same boot after a `python3 -c pass` prep. R = 1 vs 11, or 1 vs 4 for cpu. This method is needed because the DO clock does not advance during native compute (python's `perf_counter` reads 0.000 in prod). Container: `alpine:3.21.10` arm64, `docker --cpus 1` on colima `pi-ci` (M5 Pro), single-run wall from `date +%s.%N` after one warm-up. Commands are identical on both sides (`lx/cmds.sh`), including the `| sed` in cpu, which is interpreted busybox in the guest.
+Prod per-run = (HTTP wall with R2 reps − with R1 reps) / (R2 − R1), each in its own request, in the same boot after a `python3 -c pass` prep. R = 1 vs 11, or 1 vs 4 for cpu. This method is needed because the DO clock does not advance during native compute (python's `perf_counter` reads 0.000 in prod). Container: `alpine:3.21.10` arm64, `docker --cpus 1` on colima (M5 Pro), single-run wall from `date +%s.%N` after one warm-up. Commands are identical on both sides (`lx/cmds.sh`), including the `| sed` in cpu, which is interpreted busybox in the guest.
 
 | command | prod per-run (s) [3 runs] | Linux container (s) [3 runs] | prod ÷ Linux | output (both sides) | python wasm memEnd |
 |---|---|---|---|---|---|

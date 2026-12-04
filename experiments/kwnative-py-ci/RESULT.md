@@ -1,4 +1,4 @@
-# Wave 5: a real public Python suite fanned out across 64 MiB DOs (unkernel-aot2 `8e55f643`) vs a Linux arm64 container (2026-12-04 ~05:00–05:20 UTC)
+# Wave 5: a real public Python suite fanned out across 64 MiB DOs (unkernel-native `8e55f643`) vs a Linux arm64 container (2026-12-04 ~05:00–05:20 UTC)
 
 ## Verdict: prod did NOT beat the container
 Prod ran the full suite correctly: 1329 tests across 16 parallel 64 MiB DOs, 0 failures, 0 resets, 0 saveErrors, and the negative control returned rc=1. On wall-clock it was **1.47x slower** than one container CPU: **5.85 s vs 3.99 s** (medians, n=3).
@@ -18,7 +18,7 @@ The cause is one test, `TestParsers.test_lexer_token_limit`. It takes 0.88 s in 
 | saveErrors | 0 | — |
 | negative control | `assertEqual(1, 2)` injected into `tests/test_trees.py::test_deepcopy` on shard 12 → that shard exited with code 1 (`FAIL: test_deepcopy`), **runner rc=1**, Ran 1329 | — |
 
-- **What the wall times cover.** Prod: from the first request sent to the last reply received, by the client (`fanout.sh`); this includes each `pr.py`'s `cloudflared access token` call. Container: `date +%s.%N` around `python3 -B -m tests`, after one warm-up.
+- **What the wall times cover.** Prod: from the first request sent to the last reply received, by the client (`fanout.sh`); this includes each `pr.py`'s access-token lookup. Container: `date +%s.%N` around `python3 -B -m tests`, after one warm-up.
 - **Cold or warm.** Every test executed on every run; there is no result memo anywhere. Run F1 had 9 of 16 shards in fresh isolates (`isolateRun`=1). In F2/F3 all isolates were warm (module already compiled).
 - **Container anomaly (measured, not explained).** n=1 took 20.465 s of wall, but unittest reported `Ran 1329 tests in 3.754s`, so about 16.7 s was spent outside the tests (likely colima/IO). It did not recur in n=2/3. It is included in the median.
 - **Prod's `Ran ... in 0.00Xs` is not a timing.** The DO clock does not advance during native compute (same as wave 4). Use the HTTP wall times.

@@ -1,5 +1,5 @@
 import subprocess as sp, time, shutil, os, hashlib, statistics as st
-O="/Users/ivar/.pi/agent/work/2026-12-03-unkernel-prod-kwnative/wl"; R={"jq":[], "tarx":[], "tarc":[], "getppid_us":[]}
+O=os.environ["WL"]; R={"jq":[], "tarx":[], "tarc":[], "getppid_us":[]}
 for i in range(3):
   t=time.perf_counter(); out=sp.run(["jq",".",O+"/payload-1mb.json"],capture_output=True,check=True).stdout; R["jq"].append(time.perf_counter()-t); sha=hashlib.sha256(out).hexdigest()[:16]
   shutil.rmtree("x",ignore_errors=True); os.mkdir("x")

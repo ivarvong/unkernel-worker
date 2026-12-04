@@ -1,6 +1,6 @@
-# Wave 2 on unkernel-aot2: undici with kwlibc git, and python3 in a 32 MiB AOT arena (2026-12-04 ~04:10–05:00 UTC)
+# Wave 2 on unkernel-native: undici with kwlibc git, and python3 in a 32 MiB AOT arena (2026-12-04 ~04:10–05:00 UTC)
 
-Scope: account ivar-individual-account, Worker `unkernel-aot2`, deployed version `v0befbf9d`. There was **no new deploy**. All guests were 64 MiB, and no Cache API was used.
+Scope: one account, Worker `unkernel-native`, deployed version `v0befbf9d`. There was **no new deploy**. All guests were 64 MiB, and no Cache API was used.
 
 ## Verdict
 1. **Part A (undici, 43,388 objects, 20,141,691 B pack): partial, and there was one reset.**
@@ -24,7 +24,7 @@ Scope: account ivar-individual-account, Worker `unkernel-aot2`, deployed version
 - **Repo:** `nodejs/undici` @ `dd54d98c`, uploaded as pack, idx and packed-refs. The sha256 on PUT matched: pack `7098f4c2…`, idx `024b55fe…`. The repo was set up with kwlibc git (`init` + `reset --hard`).
 - **Commands:** the same as `cmds.sh` on both sides: `core.deltaBaseCacheLimit=8m`, `packedGitLimit=32m`, `packedGitWindowSize=4m`, `pack.windowMemory=8m`, `pack.threads=1`.
 - **Prod timing:** per-run = (HTTP wall at 21 reps − at 1 rep) / 20, each pair in its own request, n=3. The DO clock is frozen during native compute. The resolution is about ±15 ms per run, and one status pair came out negative.
-- **Container:** `alpine:3.24` arm64, colima `pi-ci`, `--cpus 1`, git 2.54.1. Each number is the wall time of one run after a warm-up.
+- **Container:** `alpine:3.24` arm64, colima, `--cpus 1`, git 2.54.1. Each number is the wall time of one run after a warm-up.
 
 | command | prod per-run s [3 runs] | Linux s [3 runs] | prod ÷ Linux | output (prod = Linux) | prod wasm memEnd | Linux max RSS |
 |---|---|---|---|---|---|---|

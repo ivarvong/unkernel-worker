@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# py.py TAG JSONBODY : POST /aot/py on unkernel-aot2, save raw/TAG.json, print a one-line summary (HTTP wall incl.)
+# py.py TAG JSONBODY : POST /aot/py on unkernel-native, save raw/TAG.json, print a one-line summary (HTTP wall incl.)
 import sys, json, os, time, urllib.request, urllib.error, subprocess, hashlib, re
-URL = "https://unkernel-aot2.ivar-individual-account.workers.dev"
+URL = os.environ["UNKERNEL_URL"]
 W = os.path.dirname(os.path.abspath(__file__))
 env = dict(l.strip().split("=", 1) for l in open(os.path.join(W, ".env")) if "=" in l)
-AT = subprocess.run(["cloudflared", "access", "token", "-app=" + URL], capture_output=True, text=True).stdout.strip()
+AT = os.environ.get("ACCESS_TOKEN", "")  # a Cloudflare Access token, if the Worker is behind Access
 tag, body = sys.argv[1], sys.argv[2].encode()
 r = urllib.request.Request(URL + "/aot/py", data=body, method="POST", headers={"authorization": "Bearer " + env["RUN_TOKEN"], "user-agent": "curl/8.7.1", "cf-access-token": AT, "content-type": "application/json"})
 t = time.time()

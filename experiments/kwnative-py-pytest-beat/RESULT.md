@@ -3,7 +3,7 @@
 ## Verdict: NOT DONE. Prod did not complete the suite; 29 of 32 shards reset their isolate (memory).
 pytest itself works on `python3.kwlibc.wasm`: 3 shards ran to completion, 0 failures. But the python process grows to **89.9 MB of wasm memory** (all 32 shards, `memEnd` in `raw/P2-*.json`). On top of the 64 MiB guest that is over the isolate limit, so 29 shards hit `Durable Object's isolate exceeded its memory limit and was reset`. There is no wall-clock comparison, and no negative control, because there is no green prod run.
 
-| | PROD (32 × 64 MiB DOs, `python3.kwlibc.wasm`, `unkernel-aot2` `8e55f643`) | REAL LINUX ARM64 CONTAINER (`alpine:3.21.10`, `--cpus 1`, Python 3.12.16) |
+| | PROD (32 × 64 MiB DOs, `python3.kwlibc.wasm`, `unkernel-native` `8e55f643`) | REAL LINUX ARM64 CONTAINER (`alpine:3.21.10`, `--cpus 1`, Python 3.12.16) |
 |---|---|---|
 | suite | [networkx/networkx](https://github.com/networkx/networkx) tag `networkx-3.7`, commit `49ca2290b80c1389eb4d8d8e49dcba73f8fec016`. Tested from the PyPI wheel `networkx-3.7-py3-none-any.whl` (sha256 `e3fd2c13…`) on `PYTHONPATH` | same |
 | command | 32 LPT shards, each `python3 -B -m pytest -q -p no:cacheprovider --rootdir=. --doctest-modules --durations=10 <files / node ids>` | `pytest --doctest-modules --durations=10 --pyargs networkx` (the repo's `test-base` pixi task, minus `-n auto`) |

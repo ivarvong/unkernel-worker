@@ -1,6 +1,6 @@
-# Wave 3 on unkernel-aot2: unmodified dynamically linked Alpine python3 in prod, in a Loader isolate with fixed 32 MiB wasm memory (2026-12-04 ~04:05–04:35 UTC)
+# Wave 3 on unkernel-native: unmodified dynamically linked Alpine python3 in prod, in a Loader isolate with fixed 32 MiB wasm memory (2026-12-04 ~04:05–04:35 UTC)
 
-Scope: account ivar-individual-account, Worker `unkernel-aot2` only. Deployed versions: `66871e44` (first), then **`0800b419`** (all numbers below). Each deploy was gated by `npm run check` rc=0. Inputs come from R2 (`unkernel-aot2-golden`, `aot/py32h/`). Workers Cache and the Cache API were not used: the Loader callback does an R2 get only when it builds a new isolate.
+Scope: one account, Worker `unkernel-native` only. Deployed versions: `66871e44` (first), then **`0800b419`** (all numbers below). Each deploy was gated by `npm run check` rc=0. Inputs come from R2 (`unkernel-native-golden`, `aot/py32h/`). Workers Cache and the Cache API were not used: the Loader callback does an R2 get only when it builds a new isolate.
 
 ## Verdict
 - **It works in prod.** Unmodified Alpine 3.21.9 `python3` (ld-musl + libpython3.12 + math.so, dynamically linked, each AOT-translated) runs in a Worker Loader isolate with `globalOutbound: null` and one fixed `WebAssembly.Memory({initial: 512, maximum: 512})` (32 MiB).
@@ -11,7 +11,7 @@ Scope: account ivar-individual-account, Worker `unkernel-aot2` only. Deployed ve
 - **It is a profile build, not a general python3.** Functions never executed in the profile are stubs. `import json` fails loudly with `untranslated pc …` (code null, `error` set), never a wrong result. Profiled workloads: `print(1)`, `cpu_nohash.py`, `sys.exit(7)`, a SyntaxError, a raised ValueError, and frozen-clock runs of all of them.
 
 ## PROD vs LINUX ARM64 CONTAINER (unmodified dynamically linked Alpine 3.21.9 python3)
-| measure | prod `unkernel-aot2` v0800b419 | Linux arm64 container | x-container | prod interpreted guest | x-interpreted |
+| measure | prod `unkernel-native` v0800b419 | Linux arm64 container | x-container | prod interpreted guest | x-interpreted |
 |---|---|---|---|---|---|
 | `print(1)` cold isolate (R2 get + sha256 + compile + run) | **1,426 ms** host wall (HTTP 2.26 s), n=1 | not timed | — | — | — |
 | `print(1)` warm isolate | **190–236 ms** (n=3), then 97–154 ms (10 consecutive) | not timed | — | — | — |

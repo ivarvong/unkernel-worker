@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-// unkernel-aot2 (account ivar-individual-account): wasm-native processes (NATIVE_EXEC, kwnative kernel + kwlibc tools),
+// unkernel-native: wasm-native processes (NATIVE_EXEC, kwnative kernel + kwlibc tools),
 // by-ref R2 wasm modules through WasmHost and the Worker Loader (WASM_EXEC), and the AOT bench host (AotHost).
 import { bindings, exports, type CloudflareConfig } from "cf/config";
 
 export default {
 	worker: {
-		name: "unkernel-aot2",
+		name: "unkernel-native",
 		compatibilityDate: "2026-11-23",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "./src/index.ts",
@@ -17,7 +17,7 @@ export default {
 			VM: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
-			GOLDEN: bindings.r2({ name: "unkernel-aot2-golden" }),
+			GOLDEN: bindings.r2({ name: "unkernel-native-golden" }),
 			VERSION: bindings.versionMetadata(),
 			LOADER: bindings.workerLoader(),
 			WASM_EXEC: bindings.text("1"),
