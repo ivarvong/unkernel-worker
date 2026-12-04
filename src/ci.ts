@@ -289,8 +289,8 @@ export class CI extends DurableObject {
 			let mode = j.mode ?? "run";
 			// Up to the job API when the last pass needed more CPU than one invocation; never down: a job API job's
 			// CPU estimate (wall minus guest idle) reads low, and a demoted job that then hits the 300 s limit on
-			// /run/ pays for both (png-mem[noise-max]: 170 s estimated, > 300 s on /run/, r-mx1jqacp-aj01;
-			// png-mem[clean-isolate]: 311 s lost that way in r-mx1kcky8-nxi6).
+			// /run/ pays for both (one test case: 170 s estimated, > 300 s on /run/, r-mx1jqacp-aj01;
+			// another: 311 s lost that way in r-mx1kcky8-nxi6).
 			if (h && spec.adaptive !== false && typeof h.cpuMs === "number" && h.cpuMs > JOB_API_CPU_MS) mode = "job";
 			this.#sql.exec("INSERT INTO jobs (idx, name, cmd, mem, mode, timeout, state, max_hops, prio, expect_ms, budget_ms) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)",
 				i, j.name, j.cmd, j.memoryMiB ?? 96, mode, j.timeoutSec ?? 420, j.maxHops ?? null, h ? h.ms : 1e12 - i, h ? h.ms : null, j.budgetMs ?? null);
@@ -441,7 +441,7 @@ export class CI extends DurableObject {
 	}
 
 	#wrap(cmd: string, spec: RunSpec, mode: "run" | "job"): string {
-		const wd = spec.workdir ?? "/data/w/mpl";
+		const wd = spec.workdir ?? `/data/w/${spec.repo.replace(/\.git$/, "").split("/").pop() ?? "repo"}`;
 		// The job's own output goes to a file; the reply carries its tail. A stale git lock from an
 		// interrupted job would fail the next one. `setup` runs first (e.g. tmpfs mounts); with
 		// readonlyData a /run/ job then gets /data read-only: a write to /data after about 60 s of CPU

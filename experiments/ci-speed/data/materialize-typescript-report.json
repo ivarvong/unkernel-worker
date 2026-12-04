@@ -1,0 +1,42 @@
+{
+ "key": "npm-materialize/v1/0a6c3e2ec178bd03c8a5bba4e308cb9c0aded3ec896a143ae1e1bde9b56bbad2/linux-arm64-glibc",
+ "platform": {
+  "os": "linux",
+  "cpu": "arm64",
+  "libc": "glibc"
+ },
+ "wallS": 15.603779249999999,
+ "memBaseline": {
+  "rss": 88752128,
+  "heapUsed": 8905400,
+  "arrayBuffers": 2972692,
+  "external": 11974317
+ },
+ "memPeak": {
+  "rss": 331300864,
+  "heapUsed": 30514048,
+  "arrayBuffers": 45996977,
+  "external": 57211504
+ },
+ "lockfilePackages": 389,
+ "tarballs": 298,
+ "links": 5,
+ "bins": 27,
+ "binConflicts": [
+  "node_modules/.bin/tsc (also from node_modules/@typescript/native)",
+  "node_modules/.bin/tsc (also from node_modules/@typescript/typescript)",
+  "node_modules/.bin/tsc (also from node_modules/typescript)"
+ ],
+ "files": 18490,
+ "bytesIn": 113606046,
+ "bytesUnpacked": 496312277,
+ "bytesOut": 514478592,
+ "peakBufferedBytes": 23273804,
+ "skipped": 81,
+ "installScripts": [
+  "node_modules/@vscode/vsce-sign {\"postinstall\":\"node ./src/postinstall.js\"}",
+  "node_modules/dprint {\"postinstall\":\"node ./install.cjs\"}",
+  "node_modules/esbuild {\"postinstall\":\"node install.js\"}"
+ ],
+ "warnings": []
+}

@@ -16,7 +16,19 @@ export default {
 		limits: { cpuMs: 300000 },
 		exports: {
 			VM: exports.durableObject({ storage: "sqlite" }),
+			// Range images (src/range.ts): the only entrypoint with Workers Cache on; its fetch() responses are immutable blocks.
+			ImageRange: exports.worker({ cache: { enabled: true } }),
+			// CI server (src/ci-server, POST /ci/runs). Workers Cache is on for these read-only, content-addressed entrypoints:
+			// JobMemo (GET /memo/<key>), CheckoutCache (GET /checkout/<tree>/<key>, knode's Loader isolate reads it) and
+			// DepCache (GET /deps/<key>, host-materialized node_modules trees the guest reads through the gateway).
+			JobMemo: exports.worker({ cache: { enabled: true } }),
+			CheckoutCache: exports.worker({ cache: { enabled: true } }),
+			DepCache: exports.worker({ cache: { enabled: true } }),
+			// One run coordinator per POST /ci/runs (src/ci-server/run.ts).
+			CIRun: exports.durableObject({ storage: "sqlite" }),
 		},
+		// Workers Cache off for every other entrypoint; entries survive deploys (the key is content-addressed).
+		cache: { enabled: false, crossVersionCache: true },
 		env: {
 			// CI golden disks (src/golden.ts), created with `cf r2 buckets create --name unkernel-golden`.
 			GOLDEN: bindings.r2({ name: "unkernel-golden" }),
@@ -27,6 +39,10 @@ export default {
 			CI_DO: bindings.durableObject({ worker: "unkernel-ci", exportName: "CI" }),
 			// job.ts tells a hop that died across a deploy apart from one that died of its own (env.VERSION.id).
 			VERSION: bindings.versionMetadata(),
+			// knode (src/knode/host.ts): guest `knode` runs Node.js JS on the host V8 in a Worker Loader isolate. Off unless
+			// KNODE is "1" and LOADER is bound.
+			LOADER: bindings.workerLoader(),
+			KNODE: bindings.text("1"),
 			// Guest egress (net.ts egressPolicy): EGRESS is deliberately not set, which is the strict allowlist
 			// (npm, github, codeload, objects.githubusercontent, dl-cdn; ports 80/443; gateway GET/HEAD only).
 			// "open" is for trusted operator Workers only, never this one.

@@ -1,0 +1,11 @@
+# GHA run 45232586943, job 'test' steps (step, started, completed)
+Set up job	2026-11-23T17:54:03Z	2026-11-23T17:54:04Z
+Run actions/checkout@v7	2026-11-23T17:54:04Z	2026-11-23T17:54:06Z
+Run actions/setup-node@v7	2026-11-23T17:54:06Z	2026-11-23T17:54:09Z
+Run npm ci	2026-11-23T17:54:09Z	2026-11-23T17:54:11Z
+Run npm run check	2026-11-23T17:54:11Z	2026-11-23T17:54:13Z
+Oracle comparison, fuzz and unit suites (committed fixtures; no Python regeneration)	2026-11-23T17:54:13Z	2026-11-23T17:56:29Z
+Package builds and imports	2026-11-23T17:56:29Z	2026-11-23T17:56:30Z
+Post Run actions/setup-node@v7	2026-11-23T17:56:30Z	2026-11-23T17:56:30Z
+Post Run actions/checkout@v7	2026-11-23T17:56:30Z	2026-11-23T17:56:31Z
+Complete job	2026-11-23T17:56:31Z	2026-11-23T17:56:31Z

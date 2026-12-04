@@ -1,0 +1,144 @@
+{
+ "url": "https://<worker>",
+ "info": {
+  "version": "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576",
+  "features": {
+   "knode": true,
+   "wasmExec": false,
+   "nativeExec": false,
+   "nativeFn": false,
+   "checkoutCache": true,
+   "jobMemo": true
+  },
+  "memoryDefaultMiB": 96,
+  "memoryAllowedMiB": [
+   64
+  ]
+ },
+ "sha": "8befb5cddc461d9d3a29b4b8270efe2d559f9d00",
+ "checkout": "23d270c34357e5f680adc3670791cb3a28bd419e@/home/user/mpl",
+ "results": [
+  {
+   "suite": "ci-cold",
+   "label": "pb-cold-12031640",
+   "rc": 1,
+   "wallS": 61,
+   "runWallS": 57.3,
+   "jobs": 97,
+   "pass": 95,
+   "fail": [
+    "test:issue14.test rc=1",
+    "test:examples.test rc=1"
+   ],
+   "memoHits": 0,
+   "memoMiss": 97,
+   "memoFills": {
+    "HTTP/2 200": 95
+   },
+   "resets": 1,
+   "resetMarks": 1,
+   "vmResets": 0,
+   "loaderResets": 1,
+   "recycles": 0,
+   "reroutes": 6,
+   "peakVMs": 57,
+   "knodeViewMaxB": 3077193,
+   "knodeAttemptsMax": 35,
+   "ck": {
+    "marked": 76394,
+    "packHits": 569,
+    "packMisses": 0,
+    "errors": []
+   },
+   "prodS": 61,
+   "nativeS": 154,
+   "native": "GHA mpl CI 154 s",
+   "versions": [
+    "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576",
+    "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576"
+   ]
+  },
+  {
+   "suite": "ci-warm",
+   "label": "pb-warm-12031640",
+   "rc": 1,
+   "wallS": 36.7,
+   "runWallS": 34.8,
+   "jobs": 97,
+   "pass": 95,
+   "fail": [
+    "test:issue14.test rc=1",
+    "test:examples.test rc=1"
+   ],
+   "memoHits": 93,
+   "memoMiss": 4,
+   "memoFills": {
+    "HTTP/2 200": 2
+   },
+   "resets": 1,
+   "resetMarks": 1,
+   "vmResets": 0,
+   "loaderResets": 1,
+   "recycles": 0,
+   "reroutes": 0,
+   "peakVMs": 3,
+   "knodeViewMaxB": 3077218,
+   "knodeAttemptsMax": 24,
+   "ck": {
+    "marked": 96,
+    "packHits": 3,
+    "packMisses": 0,
+    "errors": []
+   },
+   "prodS": 36.7,
+   "nativeS": 154,
+   "native": "GHA mpl CI 154 s",
+   "versions": [
+    "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576",
+    "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576"
+   ]
+  },
+  {
+   "suite": "ci-neg",
+   "label": "pb-neg-12031640",
+   "rc": 1,
+   "wallS": 44.8,
+   "runWallS": 42.5,
+   "jobs": 97,
+   "pass": 94,
+   "fail": [
+    "test:pie.test rc=1",
+    "test:issue14.test rc=1",
+    "test:examples.test rc=1"
+   ],
+   "memoHits": 93,
+   "memoMiss": 4,
+   "memoFills": {
+    "HTTP/2 200": 1
+   },
+   "resets": 1,
+   "resetMarks": 1,
+   "vmResets": 0,
+   "loaderResets": 1,
+   "recycles": 0,
+   "reroutes": 0,
+   "peakVMs": 4,
+   "knodeViewMaxB": 3077242,
+   "knodeAttemptsMax": 24,
+   "ck": {
+    "marked": 106,
+    "packHits": 6,
+    "packMisses": 0,
+    "errors": []
+   },
+   "prodS": 44.8,
+   "nativeS": null,
+   "native": "must exit 1",
+   "negOk": true,
+   "versions": [
+    "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576",
+    "1d7fcce0-c5f9-429c-a8bb-22b0bd97a576"
+   ]
+  }
+ ]
+}

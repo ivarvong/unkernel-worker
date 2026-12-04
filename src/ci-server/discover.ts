@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: MIT
+// CI job discovery from a repository's own GitHub Actions workflows (src/ci-server/run.ts runs the plan). Pure: the
+// repository arrives as a file list (path -> content digest) plus the text of the few files discovery reads, so this
+// module knows nothing about any particular repository.
+//
+// Supported subset: jobs.<id>.steps[].run, env (workflow, job, step), working-directory (step and defaults.run),
+// strategy.matrix (cartesian product plus include/exclude), actions/checkout (the checkout), actions/setup-node (the
+// image's node), and npm ci / npm install / pnpm install / yarn install (the job's dependency install). Everything else
+// is reported as an unsupported step by name and makes its job "unsupported"; nothing is skipped silently.
+//
+// Fan-out: a step is one task, except a single-line `run:` that is a package.json script (npm run / npm test / pnpm /
+// yarn) whose body is an `&&` chain: each link becomes its own task (recursively through nested scripts). A repo-side
+// config (.unkernel/ci.json, or `config` in the request) may declare `split`s that replace one leaf command by a range
+// of tasks. Placement: a leaf that is `node <file>` with no flags runs on knode (host V8); any other leaf runs in the
+// guest with real node after the job's dependency install.
+import { parse } from "yaml";
+
+export type Placement = "knode" | "guest";
+export type Task = {
+	id: string; job: string; step: string; name: string;
+	/** The shell command as the guest runs it (env assignments prefixed, `node` kept; run.ts swaps in knode). */
+	cmd: string; cwd: string; env: Readonly<Record<string, string>>; placement: Placement;
+	/** The script a knode task runs (repo path), or null: its input digest leaves out other tasks' entry scripts. */
+	entry: string | null;
+	/** Shell that must run first in the same VM (a split's prepare), or null. */
+	prepare: string | null;
+};
+export type StepStatus = "checkout" | "setup-node" | "install" | "tasks" | "unsupported";
+export type StepReport = { name: string; status: StepStatus; reason: string | null; tasks: readonly string[] };
+export type Install = { cmd: string; cwd: string; lockfile: string | null };
+export type JobPlan = {
+	id: string; name: string; workflow: string; matrix: Readonly<Record<string, string>> | null;
+	steps: readonly StepReport[]; install: readonly Install[]; unsupported: readonly string[]; nodeVersion: string | null;
+};
+export type Plan = { jobs: readonly JobPlan[]; tasks: readonly Task[]; errors: readonly string[] };
+export type Split = { command: string; prepare: string | null; run: string; entry: string | null; from: number; to: number; step: number };
+export type CiConfig = { setup: string | null; split: readonly Split[] };
+export type RepoView = { has(path: string): boolean; text(path: string): string | null; list(): readonly string[] };
+
+const INSTALL = /^(npm (ci|install|i)|pnpm (install|i)|yarn( install)?)( .*)?$/;
+const NODE_EXT = /\.(m?js|cjs|m?ts|cts)$/;
+const MAX_DEPTH = 8;
+const MAX_MATRIX = 64;
+const MAX_TASKS = 2000;
+
+const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {});
+const str = (v: unknown): string | null => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null);
+const strMap = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(rec(v)).flatMap(([k, x]) => { const s = str(x); return s === null ? [] : [[k, s]]; }));
+
+/** .unkernel/ci.json (or the request's config): { setup?: string, split?: [{ command, run, prepare?, entry?, range: [from, to, step] }] }. */
+export function parseConfig(v: unknown): CiConfig | string {
+	const o = rec(v);
+	const setup = o.setup === undefined ? null : str(o.setup);
+	if (o.setup !== undefined && setup === null) return "config.setup: string";
+	const raw = o.split === undefined ? [] : o.split;
+	if (!Array.isArray(raw) || raw.length > 64) return "config.split: at most 64 entries";
+	const split: Split[] = [];
+	for (const s of raw.map(rec)) {
+		const r = Array.isArray(s.range) ? s.range : [];
+		const [from, to, step] = [r[0], r[1], r[2]].map((x) => (typeof x === "number" && Number.isInteger(x) ? x : NaN));
+		if (typeof s.command !== "string" || typeof s.run !== "string" || !(from! >= 0 && to! > from! && step! > 0) || Math.ceil((to! - from!) / step!) > 256)
+			return "config.split[]: { command: string, run: string, range: [from, to, step] (<= 256 tasks), prepare?: string, entry?: string }";
+		split.push({ command: s.command, run: s.run, prepare: str(s.prepare), entry: str(s.entry), from: from!, to: to!, step: step! });
+	}
+	return { setup, split };
+}
+
+/** Every workflow file in the repo, or the one asked for. */
+export function workflowPaths(repo: RepoView, workflow: string | null): readonly string[] {
+	return workflow !== null ? [workflow] : repo.list().filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p)).sort();
+}
+
+/** The cartesian product of strategy.matrix, then include/exclude; [null] if there is no matrix. */
+export function expandMatrix(strategy: unknown): (Record<string, string> | null)[] | string {
+	const m = rec(rec(strategy).matrix);
+	if (!Object.keys(m).length) return [null];
+	const axes = Object.entries(m).filter(([k]) => k !== "include" && k !== "exclude");
+	if (axes.some(([, v]) => !Array.isArray(v))) return "strategy.matrix: only literal lists (no ${{ }} expressions)";
+	let combos: Record<string, string>[] = [{}];
+	for (const [k, vs] of axes) combos = combos.flatMap((c) => (vs as unknown[]).map((v) => ({ ...c, [k]: str(v) ?? JSON.stringify(v) })));
+	if (!axes.length) combos = [];
+	const ex = Array.isArray(m.exclude) ? m.exclude.map(strMap) : [];
+	combos = combos.filter((c) => !ex.some((e) => Object.entries(e).every(([k, v]) => c[k] === v)));
+	for (const inc of Array.isArray(m.include) ? m.include.map(strMap) : []) combos.push(inc);
+	return combos.length > MAX_MATRIX ? `strategy.matrix: ${combos.length} combinations, at most ${MAX_MATRIX}` : combos;
+}
+
+/** ${{ matrix.k }} substituted; any other expression is left in place (the caller reports it). */
+const subst = (s: string, matrix: Record<string, string> | null): string =>
+	s.replace(/\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}/g, (all, k: string) => (matrix && k in matrix ? matrix[k]! : all));
+const hasExpr = (s: string): boolean => s.includes("${{");
+
+const join = (cwd: string, p: string): string => {
+	const parts = (cwd === "." ? [] : cwd.split("/")).concat(p.split("/"));
+	const out: string[] = [];
+	for (const x of parts) { if (x === "" || x === ".") continue; if (x === "..") out.pop(); else out.push(x); }
+	return out.join("/");
+};
+
+/** Leading VAR=value words of a shell command. */
+function splitEnv(cmd: string): { env: string[]; rest: string } {
+	const env: string[] = [];
+	let rest = cmd.trim();
+	for (let m = /^([A-Za-z_][A-Za-z0-9_]*=[^\s'"]*)\s+/.exec(rest); m; m = /^([A-Za-z_][A-Za-z0-9_]*=[^\s'"]*)\s+/.exec(rest)) { env.push(m[1]!); rest = rest.slice(m[0].length); }
+	return { env, rest };
+}
+
+/** True if a command is a plain `a && b && c` chain we may split: no quotes, pipes, ;, ||, subshells or loops. */
+const isPlainChain = (s: string): boolean => !/['"`|;$()<>\\\n]/.test(s.replace(/&&/g, ""));
+
+type Leaf = { cmd: string; placement: Placement; entry: string | null; prepare: string | null; name: string };
+
+/** The script name a package-manager command runs, or null. */
+function scriptOf(cmd: string): { script: string; extra: string; npm: boolean } | null {
+	const m = /^(?:npm (?:run(?:-script)?|run) ([A-Za-z0-9:._-]+)|npm (test|t)|pnpm (?:run )?([A-Za-z0-9:._-]+)|yarn (?:run )?([A-Za-z0-9:._-]+))(?:\s+--\s+(.*)|\s*)$/.exec(cmd.trim());
+	if (!m) return null;
+	const script = m[1] ?? (m[2] ? "test" : null) ?? m[3] ?? m[4] ?? null;
+	return script === null ? null : { script, extra: m[5] ?? "", npm: m[3] === undefined };
+}
+
+/** Expand one command into leaves (tasks), following package.json scripts. */
+function leaves(cmd: string, cwd: string, repo: RepoView, cfg: CiConfig, depth: number): Leaf[] | string {
+	const c = cmd.trim();
+	if (depth > MAX_DEPTH) return `script nesting deeper than ${MAX_DEPTH}: ${c}`;
+	const split = cfg.split.find((s) => s.command === c);
+	if (split) {
+		const out: Leaf[] = [];
+		for (let a = split.from; a < split.to; a += split.step) {
+			const b = Math.min(split.to, a + split.step);
+			const run = split.run.replaceAll("{from}", String(a)).replaceAll("{to}", String(b));
+			out.push({ cmd: run, placement: placementOf(run, cwd, repo, true), entry: split.entry ?? knodeEntry(c, cwd, repo, false), prepare: split.prepare, name: `${c} [${a}:${b}]` });
+		}
+		return out;
+	}
+	const sc = scriptOf(c);
+	if (sc) {
+		const pkg = repo.text(join(cwd, "package.json"));
+		let scripts: Record<string, unknown> = {};
+		try { scripts = rec(rec(pkg === null ? {} : JSON.parse(pkg)).scripts); } catch { return `${join(cwd, "package.json")}: not JSON`; }
+		const body = str(scripts[sc.script]);
+		if (body === null) return `package.json has no script "${sc.script}"`;
+		const full = sc.extra ? `${body} ${sc.extra}` : body;
+		// npm (and yarn 1) run pre<name> and post<name> around a script; pnpm does not by default.
+		const pre = sc.npm ? str(scripts[`pre${sc.script}`]) : null, post = sc.npm ? str(scripts[`post${sc.script}`]) : null;
+		const links = [...(pre === null ? [] : [pre]), ...(isPlainChain(full) ? full.split("&&") : [full]), ...(post === null ? [] : [post])];
+		const out: Leaf[] = [];
+		for (const l of links) { const r = leaves(l, cwd, repo, cfg, depth + 1); if (typeof r === "string") return r; out.push(...r); }
+		return out;
+	}
+	return [{ cmd: c, placement: placementOf(c, cwd, repo, false), entry: knodeEntry(c, cwd, repo, false), prepare: null, name: c }];
+}
+
+/** `node <file>` with no flags and a JS/TS file the repo has (or a prepare creates): knode. Anything else: guest. */
+function knodeEntry(cmd: string, cwd: string, repo: RepoView, prepared: boolean): string | null {
+	const { rest } = splitEnv(cmd);
+	const m = /^node\s+([^\s-][^\s]*)(\s+[^\s]+)*\s*$/.exec(rest);
+	if (!m || /['"`|;&$()<>\\]/.test(rest)) return null;
+	const file = join(cwd, m[1]!);
+	return NODE_EXT.test(file) && (prepared || repo.has(file)) ? file : null;
+}
+const placementOf = (cmd: string, cwd: string, repo: RepoView, prepared: boolean): Placement => (knodeEntry(cmd, cwd, repo, prepared) === null ? "guest" : "knode");
+
+const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"];
+
+export function plan(repo: RepoView, workflow: string | null, only: readonly string[] | null, cfg: CiConfig): Plan {
+	const jobs: JobPlan[] = [], tasks: Task[] = [], errors: string[] = [];
+	for (const wf of workflowPaths(repo, workflow)) {
+		const text = repo.text(wf);
+		if (text === null) { errors.push(`${wf}: not in the repository`); continue; }
+		let doc: Record<string, unknown>;
+		try { doc = rec(parse(text)); } catch (e) { errors.push(`${wf}: YAML: ${String((e as Error).message).slice(0, 200)}`); continue; }
+		const wfEnv = strMap(doc.env);
+		const wfDir = str(rec(rec(doc.defaults).run)["working-directory"]);
+		for (const [jid, jv] of Object.entries(rec(doc.jobs))) {
+			if (only !== null && !only.includes(jid)) continue;
+			const j = rec(jv);
+			const mx = expandMatrix(j.strategy);
+			if (typeof mx === "string") { jobs.push({ id: jid, name: jid, workflow: wf, matrix: null, steps: [], install: [], unsupported: [mx], nodeVersion: null }); continue; }
+			for (const matrix of mx) {
+				const id = matrix === null ? jid : `${jid}(${Object.values(matrix).join(",")})`;
+				const unsupported: string[] = [];
+				if (j.uses !== undefined) unsupported.push(`job uses: ${str(j.uses)} (reusable workflows)`);
+				if (j.services !== undefined) unsupported.push(`services: ${Object.keys(rec(j.services)).join(", ")}`);
+				if (j.container !== undefined) unsupported.push("container:");
+				const jobEnv = { ...wfEnv, ...strMap(j.env) };
+				const jobDir = str(rec(rec(j.defaults).run)["working-directory"]) ?? wfDir;
+				const steps: StepReport[] = [], install: Install[] = [];
+				let nodeVersion: string | null = null;
+				const rawSteps = Array.isArray(j.steps) ? j.steps.map(rec) : [];
+				rawSteps.forEach((s, i) => {
+					const uses = str(s.uses), run = str(s.run);
+					const sname = str(s.name) ?? (uses !== null ? uses : run !== null ? run.split("\n")[0]!.slice(0, 80) : `step ${i + 1}`);
+					const bad = (reason: string) => { steps.push({ name: sname, status: "unsupported", reason, tasks: [] }); unsupported.push(`${sname}: ${reason}`); };
+					if (s.if !== undefined) return bad(`if: ${str(s.if)} (conditions are not evaluated)`);
+					if (uses !== null) {
+						const a = uses.split("@")[0];
+						if (a === "actions/checkout") { steps.push({ name: sname, status: "checkout", reason: null, tasks: [] }); return; }
+						if (a === "actions/setup-node") { { const v = str(rec(s.with)["node-version"]); nodeVersion = v === null ? null : subst(v, matrix); } steps.push({ name: sname, status: "setup-node", reason: `node-version ${nodeVersion ?? "default"} -> the image's node (knode: host V8; guest: the image's node)`, tasks: [] }); return; }
+						return bad(`uses: ${uses} (only actions/checkout and actions/setup-node)`);
+					}
+					if (run === null) return bad("neither run: nor uses:");
+					if (s.shell !== undefined && s.shell !== "bash" && s.shell !== "sh") return bad(`shell: ${str(s.shell)}`);
+					const env = { ...jobEnv, ...strMap(s.env) };
+					const cwd = join(".", subst(str(s["working-directory"]) ?? jobDir ?? ".", matrix)) || ".";
+					const body = subst(run, matrix).trim();
+					if (hasExpr(body) || Object.values(env).some(hasExpr)) return bad("${{ }} expression other than matrix.*");
+					if (/\$GITHUB_(OUTPUT|ENV|PATH|STEP_SUMMARY)|\$\{GITHUB_(OUTPUT|ENV|PATH|STEP_SUMMARY)\}/.test(body)) return bad("writes $GITHUB_OUTPUT/ENV/PATH (step outputs are not supported)");
+					const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+					if (lines.length === 1 && INSTALL.test(lines[0]!)) {
+						const lock = LOCKFILES.map((f) => join(cwd, f)).find((f) => repo.has(f)) ?? null;
+						install.push({ cmd: lines[0]!, cwd, lockfile: lock });
+						steps.push({ name: sname, status: "install", reason: lock === null ? "no lockfile" : `lockfile ${lock}`, tasks: [] });
+						return;
+					}
+					const lv: Leaf[] | string = lines.length === 1 ? leaves(lines[0]!, cwd, repo, cfg, 0)
+						: [{ cmd: `set -e\n${lines.join("\n")}`, placement: "guest", entry: null, prepare: null, name: sname }];
+					if (typeof lv === "string") return bad(lv);
+					const ids: string[] = [];
+					for (const l of lv) {
+						if (tasks.length >= MAX_TASKS) { errors.push(`more than ${MAX_TASKS} tasks`); break; }
+						const tid = `${id}/${i + 1}${lv.length > 1 ? `.${ids.length + 1}` : ""}`;
+						ids.push(tid);
+						tasks.push({ id: tid, job: id, step: sname, name: l.name, cmd: l.cmd, cwd, env, placement: l.placement, entry: l.entry, prepare: l.prepare });
+					}
+					steps.push({ name: sname, status: "tasks", reason: null, tasks: ids });
+				});
+				jobs.push({ id, name: subst(str(j.name) ?? jid, matrix), workflow: wf, matrix, steps, install, unsupported, nodeVersion });
+			}
+		}
+	}
+	return { jobs, tasks, errors };
+}

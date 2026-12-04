@@ -489,6 +489,43 @@ if (process.env.E2E_NATIVEFN === "1") stages.push(["nativefn", async () => {
 	return `pack ${on.sha.slice(0, 12)} both ways, ${OBJECTS} objects, fsck 0/0; on ${res(j, 2).ms} ms (window ${on.nf.window}, sha1 ${on.nf.sha1}, crc32 ${on.nf.crc32}, deflate ${on.nf.deflate}, inflate ${on.nf.inflate}), off ${res(j, 3).ms} ms; threads=2 pack ${th.sha.slice(0, 12)} fsck 0, ${res(j, 4).ms} ms (conns ${th.nf.conns}, window ${th.nf.window})`;
 }]);
 
+if (process.env.E2E_WASM_IPACK === "1") stages.push(["wasm/index-pack", async () => {
+	// `git clone` with index-pack as whole-program wasm (tools/wasmexec/git: git-wrap overlay, kwrun, git.wasm; needs
+	// LOADER + GOLDEN + WASM_EXEC=1). No network: the source repo is made in the guest with fast-import (300 commits,
+	// 900 objects). The wasm clone's .idx must equal stock git's, fsck must pass, and the run must have used the
+	// write mirror (KWWM), and the loaded isolate's live bytes (module + every run in it, at their most) must stay
+	// within its 64 MiB budget. E2E_KWRUN / E2E_GIT_WASM: the built kwrun (aarch64) and git.wasm. E2E_WASM_KWMEM=<MiB>
+	// sets the run's wasm memory cap (KWMEM; default 32): a cap below what index-pack needs must fail the stage.
+	const kw = process.env.E2E_KWRUN ?? "", gw = process.env.E2E_GIT_WASM ?? "", dir = new URL("./wasmexec/git/", import.meta.url).pathname;
+	if (!existsSync(kw) || !existsSync(gw)) return { skip: "set E2E_KWRUN and E2E_GIT_WASM to the built kwrun and git.wasm" };
+	const vm = `${tag}-wip`;
+	for (const [path, file] of [["/home/user/kwrun", kw], ["/home/user/git.wasm", gw], ["/home/user/git-wrap", `${dir}git-wrap`], ["/home/user/mk-overlay.sh", `${dir}mk-overlay.sh`]]) {
+		const up = await fetch(`${BASE}/run/${vm}/file?path=${path}`, { method: "PUT", headers: auth, body: readFileSync(file) });
+		const uj = await up.json().catch(() => ({}));
+		must(up.ok && uj.code === 0, `upload ${path} ${up.status}`, uj);
+	}
+	const gen = `awk 'BEGIN{for(i=1;i<=300;i++){b="";for(j=1;j<=i;j++)b=b "line " j " of commit " int(j*7919%1000) "\\n"; printf "blob\\nmark :%d\\ndata %d\\n%s\\n",i,length(b),b; printf "commit refs/heads/main\\ncommitter t <t@e> %d +0000\\ndata 4\\nc%03d\\nM 100644 :%d f.txt\\nM 100644 :%d g%d.txt\\n\\n",1700000000+i,i,i,i,i%7}}'`;
+	const clone = (o, env = "") => `cd ~ && rm -rf ${o} && ${env} git clone -q --no-local file:///home/user/src ${o} 2>/dev/null; echo rc=$? idx=$(sha256sum ${o}/.git/objects/pack/*.idx | cut -c1-64) fsck=$(git -C ${o} fsck --full --strict >/dev/null 2>&1; echo $?)`;
+	const j = await run(vm, [
+		"sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { command -v git >/dev/null || sudo apk add -q git; } && sudo mkdir -p /usr/local/bin /usr/local/lib && sudo install -m755 ~/kwrun /usr/local/bin/kwrun && sudo install -m644 ~/git.wasm /usr/local/lib/git.wasm && { echo $(sha256sum /usr/local/lib/git.wasm | cut -c1-64) $(stat -c %s /usr/local/lib/git.wasm) | sudo tee /usr/local/lib/git.wasm.sha256 >/dev/null; } && sh ~/mk-overlay.sh ~/wx /usr/bin/git $(git --exec-path) ~/git-wrap",
+		`cd ~ && rm -rf src && git init -q src && ${gen} | git -C src fast-import --quiet && git -C src config pack.threads 1 && git -C src count-objects -v | grep in-pack`,
+		clone("stock"), clone("wasm", `GIT_EXEC_PATH=/home/user/wx${process.env.E2E_WASM_KWMEM ? ` KWMEM=${process.env.E2E_WASM_KWMEM}` : ""}`),
+	], { memoryMiB: 96, timeoutSec: 600 });
+	must(res(j, 0).code === 0 && res(j, 1).code === 0, "setup", brief(j));
+	const kv = (r) => Object.fromEntries(String(r.out ?? "").trim().split(/\s+/).map((x) => x.split("=")));
+	const stock = kv(res(j, 2)), wasm = kv(res(j, 3)), runs = res(j, 3).wasmExec?.runs ?? [], ip = runs.find((r) => r.wmHits > 0);
+	const ctx = { stock, wasm, runs, ...brief(j) };
+	must(stock.rc === "0" && stock.fsck === "0" && /^[0-9a-f]{64}$/.test(stock.idx), "stock clone", ctx);
+	must(wasm.rc === "0" && wasm.fsck === "0", "wasm clone rc or fsck", ctx);
+	must(wasm.idx === stock.idx, `wasm .idx ${wasm.idx} != stock ${stock.idx}`, ctx);
+	must(ip && ip.code === 0, "no wasm index-pack run with write-mirror hits (did the overlay fall back?)", ctx);
+	// The loaded isolate admits a run only if module + committed + the run's need fits the budget (wasmexec.ts SHIM),
+	// and the run's wasm memory never grows past its cap: both must hold for the run that happened.
+	const isoMax = ip.fixed + ip.adm.committed + ip.adm.need;
+	must(ip.budget === 64 * 1048576 && isoMax <= ip.budget && ip.memBytes <= ip.adm.capBytes, `loaded isolate reserved ${isoMax} B (budget ${ip.budget}), memory ${ip.memBytes} B (cap ${ip.adm.capBytes})`, ctx);
+	return `idx ${stock.idx.slice(0, 12)} both ways, fsck 0/0; wasm index-pack ${ip.calls} calls, ${ip.wmHits} mirror hits / ${ip.wmMiss} misses, launch ${ip.launchMs} ms, shim ${ip.shim} (${ip.shimRev}); isolate reserved ${isoMax} B (module ${ip.fixed}, committed ${ip.adm.committed}, need ${ip.adm.need}) <= 64 MiB; memory ${ip.memBytes} B <= cap ${ip.adm.capBytes}`;
+}]);
+
 if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	// Warm images (src/warm.ts; e2e.sh --warm): a web kernel with a long-lived guest process holding a secret only in
 	// its memory is made into an image; two NEW vms start from it. Checks: the process and its secret arrived in both
@@ -529,11 +566,82 @@ if (process.env.E2E_WARM === "1") stages.push(["warm", async () => {
 	must(a.uuid !== b.uuid, "uuid is the same in both clones", ctx);
 	must(/^[0-9a-f]{32}$/.test(a.machine_id) && a.machine_id !== b.machine_id, "machine-id is the same in both clones", ctx);
 	must(clones.every((x) => Math.abs(Number(x.date) - x.hostNow) <= 2), "the guest clock is not the host's", ctx);
+	// Read-through and the hot list (store.ts gchk, fillGolden): clone a holds the golden chunks its guest read; a new
+	// clone gets exactly those at clone time; its disk is then the golden, block for block (logical digest), and still
+	// is after a pool reset that keeps the read-through rows (the prepare of the same golden again).
+	const json = async (r) => ({ status: r.status, j: await r.json() });
+	const hot = await warm(`${img}/hot`, { vm: `${tag}-wa` });
+	must(hot.status === 200 && hot.j.ok && hot.j.chunks > 0, `hot list ${hot.status}`, hot.j);
+	const fc = `${tag}-wf`, fk = await warm(img, { vm: fc }, true);
+	must(fk.status === 200 && fk.j.ok && fk.j.fill?.chunks === hot.j.chunks, `fill clone: want ${hot.j.chunks} chunks`, fk.j);
+	const gd = await json(await fetch(`${BASE}/ci/golden/warm-${img}/digest`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ vm: `${tag}-wd` }) }));
+	const digest = async () => json(await fetch(`${BASE}/ci/vm/${fc}/digest`, { headers: auth }));
+	const d0 = await digest();
+	must(gd.status === 200 && /^[0-9a-f]{64}$/.test(gd.j.sha256 ?? "") && d0.j.sha256 === gd.j.sha256 && d0.j.gchkRows === hot.j.chunks, "a filled clone's disk is not the golden", { golden: gd.j, clone: d0.j });
+	const fp = await ex(fc, probe);
+	must(fp.start.boot?.path === "snapshot" && kv(fp.out).secret === secret, "the filled clone did not restore", fp.start);
+	const st = await fetch(`${BASE}/vm/${fc}/web/stop`, { method: "POST", headers: auth });
+	must(st.ok, `stop ${st.status}`);
+	const d1 = await digest();
+	must(d1.j.sha256 !== gd.j.sha256, "the clone's run changed nothing on its disk (the reset check would prove nothing)", d1.j);
+	const again = await warm(img, { vm: fc }, true);
+	must(again.status === 200 && again.j.ok && again.j.prepare?.reused === true, `re-clone ${again.status}`, again.j);
+	const d2 = await digest();
+	must(d2.j.sha256 === gd.j.sha256 && d2.j.gchkRows >= hot.j.chunks && d2.j.segRows === 0, "after a reset the disk is not the golden", { golden: gd.j.sha256, before: d1.j, after: d2.j });
 	const t = await warm(bad, { vm: `${tag}-wa`, tamperKernelSha: true }); // from clone a (its web kernel is up)
 	must(t.status === 200 && t.j.ok, `tampered create ${t.status}`, t.j);
 	const r = await warm(bad, { vm: `${tag}-wr` }, true);
 	must(r.status === 409 && r.j.refused === true && /kernel/.test(r.j.failed), `a mismatched kernel sha was not refused: ${r.status}`, r.j);
-	return `image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
+	return `hot list ${hot.j.chunks} chunks; fill clone digest = golden (${d0.j.blocks} blocks), changed by a run, = golden again after reset (gchk rows kept ${d2.j.gchkRows}); image ${c.j.parts} parts ${c.j.bytes} B; 2 clones restored (${a.restoreMs}/${b.restoreMs} ms), secret arrived, urandom/uuid/machine-id differ, clock ok; bad kernel sha -> 409`;
+}]);
+
+if (process.env.E2E_KNODE === "1") stages.push(["knode", async () => {
+	// knode (src/knode/host.ts, tools/knode/knode): the same scripts under the guest's interpreted node and under knode
+	// (host V8 in a Worker Loader isolate, fs/child_process/stdio bridged to the guest). Output and exit code must match:
+	// CJS + JSON + a local module, an ESM import, a file written and read back, execSync and an async spawn, a caught
+	// throw, process.exitCode 7; and an uncaught throw (exit 1, same first stderr line).
+	const root = new URL("..", import.meta.url).pathname, vm = `${tag}-kn`;
+	const up = await fetch(`${BASE}/run/${vm}/file?path=/home/user/.local/bin/knode`, { method: "PUT", headers: auth, body: readFileSync(`${root}tools/knode/knode`) });
+	const uj = await up.json().catch(() => ({}));
+	must(up.ok && uj.code === 0, `upload ${up.status}`, uj);
+	const files = {
+		"lib.cjs": "exports.twice = (x) => x * 2;\n",
+		"data.json": '{"n": 21}\n',
+		"m.mjs": "export const hello = (s) => `hello ${s}`;\nexport default 40;\n",
+		"t.cjs": [
+			"const fs = require('fs'), path = require('path'), cp = require('child_process');",
+			"const { twice } = require('./lib.cjs'); const { n } = require('./data.json');",
+			"console.log('cjs', twice(n));",
+			"fs.writeFileSync(path.join(__dirname, 'out.txt'), 'written ' + process.argv.slice(2).join(','));",
+			"console.log(fs.readFileSync(path.join(__dirname, 'out.txt'), 'utf8'), fs.existsSync('/nope'));",
+			"console.log('exec', cp.execSync('echo from-sh $KN_VAR').toString().trim());",
+			"try { JSON.parse('{'); } catch (e) { console.log('caught', e.name); }",
+			"console.error('to stderr');",
+			"const c = cp.spawn('sh', ['-c', 'echo spawned; exit 3']); let o = '';",
+			"c.stdout.on('data', (d) => o += d); c.on('close', (code) => { console.log('spawn', o.trim(), code); process.exitCode = 7; });",
+		].join("\n") + "\n",
+		"e.mjs": "import { hello } from './m.mjs';\nimport n, { readFileSync } from 'node:fs';\nimport { createRequire } from 'node:module';\nconst { twice } = createRequire(import.meta.url)('./lib.cjs');\nconsole.log('esm', hello('x'), twice(21), typeof n.statSync, readFileSync('data.json', 'utf8').trim());\nprocess.exit(5);\n",
+		"throw.cjs": "console.log('before');\nthrow new Error('boom');\n",
+	};
+	const write = Object.entries(files).map(([f, c]) => `printf '%s' '${Buffer.from(c).toString("base64")}' | base64 -d > ~/kn/${f}`).join(" && ");
+	const both = (bin, f, args = "") => `cd ~/kn && rm -f out.txt && KN_VAR=v1 PATH=$HOME/.local/bin:$PATH ${bin} ${f} ${args} > o.txt 2> e.txt; echo "rc=$?"; cat o.txt; echo ---; head -1 e.txt; cat out.txt 2>/dev/null; echo`;
+	const j = await run(vm, [
+		`sudo sed -i 's#^https://#http://#' /etc/apk/repositories && { test -x /usr/bin/node || sudo apk add -q nodejs; } && mkdir -p ~/kn && ${write} && ls ~/kn | wc -l`,
+		both("/usr/bin/node", "t.cjs", "a b"), both("knode", "t.cjs", "a b"),
+		both("/usr/bin/node", "throw.cjs"), both("knode", "throw.cjs"),
+		both("/usr/bin/node", "e.mjs"), both("knode", "e.mjs"),
+	], { memoryMiB: 128, timeoutSec: 600 });
+	must(res(j, 0).code === 0, "setup", brief(j));
+	const out = (i) => String(res(j, i).out ?? "");
+	const ctx = { node: out(1), knode: out(2), nodeThrow: out(3), knodeThrow: out(4), nodeEsm: out(5), knodeEsm: out(6), ...brief(j) };
+	must(/^rc=7$/m.test(out(1)) && /spawn spawned 3/.test(out(1)), "interpreted node did not give the expected output", ctx);
+	must(out(2) === out(1), "knode output or exit code differs from interpreted node (t.cjs)", ctx);
+	must(/^rc=5$/m.test(out(5)) && /esm hello x 42 function/.test(out(5)) && out(6) === out(5), "knode ESM output or exit code differs (e.mjs)", ctx);
+	// Uncaught throw: same stdout and exit code. stderr differs by design: node prints the source line and caret first;
+	// knode prints the error and stack only.
+	const so = (t) => t.split("\n---\n")[0];
+	must(/^rc=1$/m.test(out(3)) && so(out(4)) === so(out(3)) && /Error: boom/.test(out(4)), "knode uncaught throw differs from interpreted node", ctx);
+	return `t.cjs rc 7, e.mjs rc 5 identical both ways, throw.cjs rc 1 + stdout identical; t.cjs node ${res(j, 1).ms} ms, knode ${res(j, 2).ms} ms`;
 }]);
 
 let failed = 0;

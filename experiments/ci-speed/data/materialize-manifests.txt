@@ -1,0 +1,14 @@
+# sha256 of each manifest (path, mode, symlink target or sha256 per file); npm = npm ci --ignore-scripts --os=linux --cpu=arm64 in node:24-bookworm-slim, ours = src/ci-server/materialize.ts
+ec4d2f801abe56f193a0d688fcdfb82871e595ba498b3d6ee55f3f173d5aaf4d  mpl-npm.manifest
+ec4d2f801abe56f193a0d688fcdfb82871e595ba498b3d6ee55f3f173d5aaf4d  mpl-ours.manifest
+15d37419867de50e33a49b09c093ed226d67ebcc0debcbcb26bf69ea7cad005e  ts-npm.manifest
+15d37419867de50e33a49b09c093ed226d67ebcc0debcbcb26bf69ea7cad005e  ts-ours.manifest
+     973 mpl-npm.manifest
+     973 mpl-ours.manifest
+   21224 ts-npm.manifest
+   21224 ts-ours.manifest
+   44394 total
+# npm ci wall in container
+mpl npm_ci_wall_s 1.7947032451629639
+ts npm_ci_wall_s 7.279145240783691
+# TypeScript commit: 8f779bb80e90cdbdf065346cee4d9e475dabdeda

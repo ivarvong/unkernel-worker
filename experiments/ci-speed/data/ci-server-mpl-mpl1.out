@@ -1,0 +1,25 @@
+mpl1 runId r-mx7zh1oy-b1f9bedb
+state=failed serverWall=734.6s clientWall=736.1s (5 s poll) versions={'start': 'e4bc61e2-a2cc-47f3-9a12-4dd43824f3d6', 'end': 'e4bc61e2-a2cc-47f3-9a12-4dd43824f3d6'}
+{'jobs': 4, 'tasks': 106, 'passed': 84, 'cached': 0, 'failed': 19, 'notRun': 3, 'ran': 103, 'knode': 102, 'guest': 4, 'unsupportedSteps': 4, 'vms': 48, 'peakVMs': 48, 'reroutes': 6, 'vmResets': 0, 'loaderResets': 12, 'recycles': 2, 'setupFailures': 0, 'memo': {'lookups': 103, 'hits': 0, 'fills': 84, 'fillErrors': 0}}
+  test/4.1 failed None guest tsc -p . no RC line (the VM stopped before this task)
+  test/4.3 failed None guest oxlint src test tools scripts bench examples --ignore-pattern tools/li no RC line (the VM stopped before this task)
+  test/5.4 failed 1 knode node test/compare.ts [30:40] 
+  test/5.17 failed 1 knode node test/compare.ts [160:170] 
+  test/5.18 failed 1 knode node test/compare.ts [170:180] 
+  test/5.23 failed 1 knode node test/compare.ts [220:230] 
+  test/5.24 failed 1 knode node test/compare.ts [230:240] 
+  test/5.27 failed 1 knode node test/compare.ts [260:270] 
+  test/5.28 failed 1 knode node test/compare.ts [270:280] 
+  test/5.36 failed 1 knode node test/compare.ts [350:360] 
+  test/5.40 failed 1 knode node test/compare.ts [390:400] 
+  test/5.44 failed 1 knode node test/compare.ts [430:440] 
+  test/5.47 failed 1 knode node test/compare.ts [460:470] 
+  test/5.55 failed None guest node --expose-gc --test test/png-mem.test.ts no RC line (the VM stopped before this task)
+  test/5.71 failed 1 knode node test/issue14.test.ts 
+  test/5.88 failed 1 knode node test/examples.test.ts 
+  test/6 failed None guest Package builds and imports no RC line (the VM stopped before this task)
+  browser/8 not-run None knode node test/browser.test.ts job has unsupported steps
+  browser/9 not-run None knode node test/interactive.test.ts job has unsupported steps
+  browser/10 not-run None knode node test/zoom.test.ts job has unsupported steps
+  workers/5 failed 1 knode node test/workers.test.ts 
+  size/4 failed 1 knode node test/size.test.ts 

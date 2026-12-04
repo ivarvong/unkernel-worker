@@ -1,0 +1,28 @@
+{
+ "repo": "https://github.com/ivarvong/mpl",
+ "sha": "8befb5cddc461d9d3a29b4b8270efe2d559f9d00",
+ "workflow": ".github/workflows/ci.yml",
+ "salt": "repro-1",
+ "config": {
+  "setup": "sudo mount -t tmpfs -o mode=1777 tmpfs fixtures/out 2>/dev/null; mkdir -p fixtures/out",
+  "split": [
+   {
+    "command": "node test/compare.ts",
+    "prepare": "mkdir -p test/scratch && sed -e \"s#'\\\\.\\\\./#'../../#g\" -e \"s#from '\\\\./#from '../#\" -e 's/^for (const name of names) {/for (const name of names.slice(Number(process.env[\"S\"] ?? 0), Number(process.env[\"E\"] ?? names.length))) {/' test/compare.ts > test/scratch/compare_slice.ts",
+    "run": "S={from} E={to} node test/scratch/compare_slice.ts",
+    "entry": "test/compare.ts",
+    "range": [
+     0,
+     477,
+     10
+    ]
+   }
+  ]
+ },
+ "patch": [
+  {
+   "path": "test/pie.test.ts",
+   "append": "\nthrow new Error('negative control');\n"
+  }
+ ]
+}

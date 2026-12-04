@@ -1,0 +1,36 @@
+{
+ "key": "npm-materialize/v1/f5a5a5e498dfdd15c5dd11ba8e40c64e3e08db6d93d5e78de7d440ebfcab1233/linux-arm64-glibc",
+ "platform": {
+  "os": "linux",
+  "cpu": "arm64",
+  "libc": "glibc"
+ },
+ "wallS": 1.531537875,
+ "memBaseline": {
+  "rss": 88834048,
+  "heapUsed": 8905520,
+  "arrayBuffers": 2972692,
+  "external": 11974317
+ },
+ "memPeak": {
+  "rss": 183910400,
+  "heapUsed": 16366248,
+  "arrayBuffers": 28693047,
+  "external": 39842038
+ },
+ "lockfilePackages": 73,
+ "tarballs": 10,
+ "links": 0,
+ "bins": 5,
+ "binConflicts": [],
+ "files": 877,
+ "bytesIn": 24999347,
+ "bytesUnpacked": 78173034,
+ "bytesOut": 78911488,
+ "peakBufferedBytes": 16177742,
+ "skipped": 62,
+ "installScripts": [
+  "node_modules/esbuild {\"postinstall\":\"node install.js\"}"
+ ],
+ "warnings": []
+}

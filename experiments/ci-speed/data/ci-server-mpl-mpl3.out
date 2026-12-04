@@ -1,0 +1,15 @@
+mpl3 runId r-mx7zx7tb-d034d95a
+state=failed serverWall=668.4s clientWall=674.4s (5 s poll) versions={'start': 'e4bc61e2-a2cc-47f3-9a12-4dd43824f3d6', 'end': 'e4bc61e2-a2cc-47f3-9a12-4dd43824f3d6'}
+{'jobs': 4, 'tasks': 106, 'passed': 94, 'cached': 83, 'failed': 9, 'notRun': 3, 'ran': 20, 'knode': 102, 'guest': 4, 'unsupportedSteps': 4, 'vms': 17, 'peakVMs': 17, 'reroutes': 2, 'vmResets': 1, 'loaderResets': 1, 'recycles': 3, 'setupFailures': 0, 'memo': {'lookups': 103, 'hits': 83, 'fills': 11, 'fillErrors': 0}}
+  test/4.1 failed None guest tsc -p . no RC line (the VM stopped before this task)
+  test/4.3 failed None guest oxlint src test tools scripts bench examples --ignore-pattern tools/li no RC line (the VM stopped before this task)
+  test/5.55 failed None guest node --expose-gc --test test/png-mem.test.ts no RC line (the VM stopped before this task)
+  test/5.71 failed 1 knode node test/issue14.test.ts 
+  test/5.75 failed 1 knode node test/pie.test.ts 
+  test/5.88 failed 1 knode node test/examples.test.ts 
+  test/6 failed None guest Package builds and imports no RC line (the VM stopped before this task)
+  browser/8 not-run None knode node test/browser.test.ts job has unsupported steps
+  browser/9 not-run None knode node test/interactive.test.ts job has unsupported steps
+  browser/10 not-run None knode node test/zoom.test.ts job has unsupported steps
+  workers/5 failed 1 knode node test/workers.test.ts 
+  size/4 failed 1 knode node test/size.test.ts 

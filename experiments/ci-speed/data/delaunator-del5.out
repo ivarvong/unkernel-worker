@@ -1,0 +1,3 @@
+del5 runId r-mx7zrx0w-f62e6ce0
+state=passed serverWall=0.5s clientWall=6.6s (5 s poll) versions={'start': 'e4bc61e2-a2cc-47f3-9a12-4dd43824f3d6', 'end': 'e4bc61e2-a2cc-47f3-9a12-4dd43824f3d6'}
+{'jobs': 1, 'tasks': 4, 'passed': 4, 'cached': 4, 'failed': 0, 'notRun': 0, 'ran': 0, 'knode': 1, 'guest': 3, 'unsupportedSteps': 0, 'vms': 0, 'peakVMs': 0, 'reroutes': 0, 'vmResets': 0, 'loaderResets': 0, 'recycles': 0, 'setupFailures': 0, 'memo': {'lookups': 4, 'hits': 4, 'fills': 0, 'fillErrors': 0}}

@@ -6,6 +6,8 @@
 # stage), and removes everything, also on failure or Ctrl-C. Exit 0 only if every stage passed.
 #   --kprof  profiling on (KPROF_PERIOD=100000 in the dev server) and the "prof" stage
 #   --slow-store MS  add MS of latency after each data-disk commit (prod-like slow swap-out; E2E_HOOKS)
+#   --knode  the "knode" stage (src/knode, tools/knode/knode): the dev server gets KNODE=${KNODE:-1};
+#            KNODE=0 ./e2e.sh --knode --only knode shows the stage failing with the host side off
 #   --nativefn  the "nativefn" stage (tools/nativefn; skipped if not built). The dev server gets NATIVE_FN=${NATIVE_FN:-1}:
 #            NATIVE_FN=0 ./e2e.sh --nativefn --only nativefn shows the stage failing with the host side off
 #   --llmgw  the "llmgw" stage: the LLM gateway (src/net.ts) on, against tools/llmgw-mock.mjs with a random canary key
@@ -23,12 +25,13 @@
 # stopping would hot-reload this one mid-run (and this one would disturb theirs).
 set -uo pipefail
 CF=$(cd "$(dirname "$0")" && pwd)
-FULL=0 ONLY="" URL="" SECRETS="" KPROF=0 SLOW=0 NFN=0 LLMGW=0 LLMAI=0
+FULL=0 ONLY="" URL="" SECRETS="" KPROF=0 SLOW=0 NFN=0 KN=0 LLMGW=0 LLMAI=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--full) FULL=1 ;;
 		--kprof) KPROF=1 ;;
 		--nativefn) NFN=1 ;;
+		--knode) KN=1 ;;
 		--llmgw) LLMGW=1 ;;
 		--llmgw-ai) LLMAI=1 ;;
 		--warm) WARM=1 ;;
@@ -46,7 +49,7 @@ if [ -n "$URL" ]; then
 	[ -f "$SECRETS" ] || { echo "--url needs --secrets-file with VM_TOKEN and RUN_TOKEN" >&2; exit 2; }
 	tok() { grep "^$1=" "$SECRETS" | head -1 | cut -d= -f2-; }
 	echo "remote: $URL"
-	E2E_BASE="${URL%/}" E2E_RUN_TOKEN="$(tok RUN_TOKEN)" E2E_VM_TOKEN="$(tok VM_TOKEN)" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN node "$CF/tools/e2e.mjs"
+	E2E_BASE="${URL%/}" E2E_RUN_TOKEN="$(tok RUN_TOKEN)" E2E_VM_TOKEN="$(tok VM_TOKEN)" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN E2E_KNODE=$KN node "$CF/tools/e2e.mjs"
 	RC=$?; echo "e2e: $([ $RC = 0 ] && echo PASS || echo FAIL) in $(( $(date +%s) - T0 )) s"; exit $RC
 fi
 W=$(mktemp -d "${TMPDIR:-/tmp}/unkernel-e2e.XXXXXX") || exit 1
@@ -72,9 +75,9 @@ ln -s "$CF/node_modules" "$W/node_modules"
 export WRANGLER_REGISTRY_PATH="$W/registry"
 mkdir -p "$WRANGLER_REGISTRY_PATH"
 RUN_TOKEN=$(openssl rand -hex 24) VM_TOKEN=$(openssl rand -hex 24)
-( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars" )
+( umask 077; printf 'VM_TOKEN=%s\nRUN_TOKEN=%s\nISOLATE_BUDGET_MIB=1024\nE2E_HOOKS=1\n' "$VM_TOKEN" "$RUN_TOKEN" > "$W/.dev.vars"; [ $KPROF = 1 ] && echo KPROF_PERIOD=100000 >> "$W/.dev.vars"; [ "$SLOW" != 0 ] && echo "E2E_SAVE_DELAY_MS=$SLOW" >> "$W/.dev.vars"; [ $NFN = 1 ] && echo "NATIVE_FN=${NATIVE_FN:-1}" >> "$W/.dev.vars"; [ $KN = 1 ] && echo "KNODE=${KNODE:-1}" >> "$W/.dev.vars" )
 free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
-PORT=$(free_port) IPORT=$(free_port)
+PORT=${E2E_PORT:-$(free_port)} IPORT=${E2E_IPORT:-$(free_port)}
 if [ $LLMAI = 1 ]; then
 	( umask 077; printf 'LLM_GATEWAY=1\nLLM_UPSTREAM=binding\nLLM_FAKE_AI=1\nLLM_BUDGET=12\nLLM_TOKEN_BUDGET=700\nLLM_MAX_TOKENS=1024\nLLM_REASONING_MAX=low\n' >> "$W/.dev.vars" )
 fi
@@ -101,7 +104,7 @@ if ! grep -q "Ready on" "$W/dev.log"; then
 fi
 echo "dev server on 127.0.0.1:$PORT after $(( $(date +%s) - T0 )) s (state in $W, removed at exit)"
 
-E2E_BASE="http://127.0.0.1:$PORT" E2E_RUN_TOKEN="$RUN_TOKEN" E2E_VM_TOKEN="$VM_TOKEN" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN \
+E2E_BASE="http://127.0.0.1:$PORT" E2E_RUN_TOKEN="$RUN_TOKEN" E2E_VM_TOKEN="$VM_TOKEN" E2E_FULL=$FULL E2E_ONLY=$ONLY E2E_KPROF=$KPROF E2E_NATIVEFN=$NFN E2E_KNODE=$KN \
 	E2E_LLMGW=$LLMGW E2E_LLMGW_AI=$LLMAI E2E_WARM=${WARM:-0} E2E_LLM_TOKEN_BUDGET=700 E2E_LLM_BUDGET=12 E2E_DEV_VARS="$W/.dev.vars" E2E_LLM_MOCK_LOG="$W/llm-mock.jsonl" E2E_DEV_LOG="$W/dev.log" E2E_STATE_DIR="$W/.cloudflare" \
 	E2E_LOG="$W/fail.log" node "$CF/tools/e2e.mjs"
 RC=$?
