@@ -1,0 +1,2 @@
+{"tag": "P1", "wall_s": 5.763, "shards": 32, "passed": 0, "skipped": 0, "xfailed": 0, "failed": 0, "error": 0, "errors": 0, "codes_nonzero": 32, "saveErrors": 0, "memLimitLogs": 0, "recycles_replays": 2, "isolates": 30, "freshIsolates": 28, "maxShardHttp": 4.729, "rc": 1}
+{"tag": "P2", "wall_s": 19.606, "shards": 32, "passed": 757, "skipped": 56, "xfailed": 28, "failed": 0, "error": 0, "errors": 0, "codes_nonzero": 29, "saveErrors": 91, "memLimitLogs": 273, "recycles_replays": 2, "isolates": 31, "freshIsolates": 0, "maxShardHttp": 18.857, "rc": 1}

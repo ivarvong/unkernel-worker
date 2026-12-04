@@ -1,0 +1,14 @@
+# Wave 7 LOG
+- 2026-12-04T05:27:17Z setup: copied pr.py/.env/Dockerfile/kwrun/install.sh from wave 5 folder
+- 2026-12-04T05:28:12Z wheels: pytest 9.2.0, pluggy 1.7.0, iniconfig 2.3.1, packaging 26.4, pygments 2.21.0 (all py3-none-any, 0 .so); mpmath master needs hypothesis/pexpect/ipython so picked tag 1.3.0 b5c04506 (setup.cfg tests = pytest only)
+- 2026-12-04T05:29:25Z mpmath 1.3.0 container --cpus 1: 339 passed 2 xfailed in 34.68s wall 35.17 (o/c0.txt) BUT test_bessel_zeros_extra=15.85 s single test -> REJECT (can't beat with ~4x per-process slowdown). trying networkx
+- 2026-12-04T05:31:39Z networkx 3.7 (tag commit 49ca2290; repo run fails 'Mixed NetworkX configuration' w/o entry points -> use PyPI wheel networkx-3.7-py3-none-any e3fd2c13 on PYTHONPATH = pip install analog). Official test-base cmd minus -n auto: 8665 passed, 400 skipped, 741 xfailed in 59.80s, wall 60.915 (o/nx0.txt); max single test 0.98 s. PICKED (above 45 s target, but max test <1 s)
+- 2026-12-04T05:32:39Z collect-only: 9720 nodeids (o/nodeids.txt); container n=3 started bg pid 42720 -> o/c3.out
+- 2026-12-04T05:34:09Z prod setup py7s00: import networkx fails: ModuleNotFoundError _bz2 (python3.kwlibc.wasm lacks _bz2) raw/setup1-py7s00.json
+- 2026-12-04T05:35:53Z wrote shim/_bz2.py (pure-Python bzip2 decompressor, prod-only PYTHONPATH /data/shim); bit-exact on all 4 networkx .bz2 fixtures + multistream; corrupt combined CRC -> OSError
+- 2026-12-04T05:41:00Z container n=3 (exact cmd): pytest-reported 64.36/63.78/63.25 s, in-container date wall 81.8/48.2/64.3 (colima clock inconsistent). provisioned 32 VMs py7s00-31: 30 ok, py7s03/py7s27 put code=null -> retry
+- 2026-12-04T05:42:21Z P1: {"tag": "P1", "wall_s": 5.763, "shards": 32, "passed": 0, "skipped": 0, "xfailed": 0, "failed": 0, "error": 0, "errors": 0, "codes_nonzero": 32, "saveErrors": 0, "memLimitLogs": 0, "recycles_replays": 2, "isolates": 30, "freshIsolates": 28, "maxShardHttp": 4.729, "rc": 1}
+- 2026-12-04T05:42:28Z P1 invalid: /data/pt.out permission denied (all 32 rc=1; recycles_replays=2 noted)
+- 2026-12-04T05:42:48Z P2: {"tag": "P2", "wall_s": 19.606, "shards": 32, "passed": 757, "skipped": 56, "xfailed": 28, "failed": 0, "error": 0, "errors": 0, "codes_nonzero": 29, "saveErrors": 91, "memLimitLogs": 273, "recycles_replays": 2, "isolates": 31, "freshIsolates": 0, "maxShardHttp": 18.857, "rc": 1}
+- 2026-12-04T05:43:24Z P2 (cold, real run): 3/32 shards rc=0 (757 passed in those 3, 7-9 s pytest time, 10-19 s HTTP); 29 shards fail: python wasm memEnd 89.9-144 MB + 64 MiB guest -> 'isolate exceeded its memory limit and was reset' (273 memLimitLogs, 91 saveErrors), code 120. STOPPED: over 40 min box.
+- 2026-12-04T05:44:08Z RESULT.md written (NOT DONE: memory resets); committing
