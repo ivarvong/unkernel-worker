@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: MIT
+// pyrun.js: Linux/aarch64 syscall host for unmodified dynamically linked ELFs translated per module (aot4.py,
+// MASK=0x01ffffff, memory 512 512 = 32 MiB). Port of experiments/aot-py64/py/run6.mjs (ARENA=32) with a read-only
+// in-memory VFS instead of the host FS. Pure JS (no Node or Workers APIs): the same text runs under node and in a
+// Worker Loader isolate. The real musl ld.so (translated) loads libpython; the host maps exe + ld.so (binfmt_elf)
+// and instantiates one wasm module per ELF that ld.so mmaps, at its base. Cross-module jumps go through xcall(pc).
+// Layout: exe 0x400000, brk <= 4 MiB, mmap first fit [0x900000, 0x1e00000), ld.so 0x1e00000, stack top 0x2000000.
+// Limits: guest memory is fixed (no grow); mmap beyond 0x1e00000 returns -ENOMEM; stdout+stderr capped at outMax B
+// (rest dropped, `truncated` set); a cold (not profiled) function throws `untranslated pc` (never a wrong path).
+export const PAGES = 512, ARENA = PAGES * 65536;
+const PAGE = 4096, MMAP_LO = 0x00900000, MMAP_END = 0x01e00000, LD_BASE = 0x01e00000, STACK_TOP = 0x02000000, BRKMAX = 4 << 20, EXE_BASE = 0x00400000;
+const ENOENT = -2, EBADF = -9, EACCES = -13, ENOMEM = -12, EINVAL = -22, ENOTTY = -25, ENOSYS = -38, ESPIPE = -29, ENOTDIR = -20;
+const TE = new TextEncoder(), TD = new TextDecoder();
+class Exit { constructor(c) { this.code = c; } }
+
+// vfs.bin: u32le jsonLen, JSON {path: entry}, blob (see experiments/aot-py64/deploy/mkvfs.mjs)
+export function parseVfs(bin) {
+	const u8 = bin instanceof Uint8Array ? bin : new Uint8Array(bin);
+	const n = new DataView(u8.buffer, u8.byteOffset, 4).getUint32(0, true);
+	return { man: JSON.parse(TD.decode(u8.subarray(4, 4 + n))), blob: u8.subarray(4 + n) };
+}
+
+// mods: { "/usr/lib/libpython3.12.so.1.0": WebAssembly.Module, ... } keyed by resolved guest path
+export function runPy({ mods, vfs, argv, env = [], files = {}, memory, now, outMax = 65536 }) {
+	if (memory.buffer.byteLength !== ARENA) throw new Error(`memory of ${memory.buffer.byteLength} B, not ${ARENA}`);
+	const mem = memory, M8 = new Uint8Array(mem.buffer), MV = new DataView(mem.buffer), I32 = new Int32Array(mem.buffer);
+	M8.fill(0);
+	const { man, blob } = vfs;
+	const extra = {}; for (const [p, s] of Object.entries(files)) extra[p] = TE.encode(s);
+	const lst = (p) => extra[p] ? ['x', 0o644, extra[p].length] : man[p] ?? null;
+	const dataOf = (p) => { if (extra[p]) return extra[p]; const e = man[p]; return e[0] === 'f' ? blob.subarray(e[3], e[3] + e[2]) : null; };
+	const out = { 1: [], 2: [] }; let outN = 0, truncated = false;
+	const emit = (fd, b) => { const k = Math.min(b.length, outMax - outN); if (k < b.length) truncated = true; if (k > 0) { out[fd === 2 ? 2 : 1].push(b.slice(0, k)); outN += k; } };
+	const G = () => new WebAssembly.Global({ value: 'i64', mutable: true }, 0n);
+	const r = {}; for (let k = 0; k < 31; k++) r['x' + k] = G(); r.sp = G();
+	for (let k = 0; k < 32; k++) { r['vl' + k] = G(); r['vh' + k] = G(); }
+	r.tpidr = G(); r.nzcv = new WebAssembly.Global({ value: 'i32', mutable: true }, 0); r.ljval = G(); r.lj = new WebAssembly.Tag({ parameters: ['i64'] });
+	const X = (k) => r['x' + k].value, setX = (k, v) => { r['x' + k].value = BigInt.asIntN(64, BigInt(v)); };
+	const stats = { syscalls: 0, modules: [], xcalls: 0, peakMmap: 0 };
+	// address space: first-fit free list over [MMAP_LO, MMAP_END)
+	let mmapNext = MMAP_LO; const free_ = [];
+	const pg = (n) => Math.ceil(n / PAGE) * PAGE;
+	function alloc(len) {
+		const n = pg(len);
+		for (let i = 0; i < free_.length; i++) { const f = free_[i]; if (f.n >= n) { const a = f.a; f.a += n; f.n -= n; if (!f.n) free_.splice(i, 1); return a; } }
+		if (mmapNext + n > MMAP_END) return -1;
+		const a = mmapNext; mmapNext += n; stats.peakMmap = Math.max(stats.peakMmap, mmapNext); return a;
+	}
+	function unmap(a, len) {
+		const n = pg(len); if (a < MMAP_LO || a + n > mmapNext) return;
+		let i = 0; while (i < free_.length && free_[i].a < a) i++;
+		free_.splice(i, 0, { a, n });
+		for (let k = Math.max(0, i - 1); k < free_.length - 1;) { const x = free_[k], y = free_[k + 1]; if (x.a + x.n >= y.a) { x.n = Math.max(x.n, y.a + y.n - x.a); free_.splice(k + 1, 1); } else k++; }
+		const last = free_[free_.length - 1]; if (last && last.a + last.n === mmapNext) { mmapNext = last.a; free_.pop(); }
+	}
+	function elfInfo(buf) {
+		const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+		const phoff = Number(dv.getBigUint64(0x20, true)), shoff = Number(dv.getBigUint64(0x28, true));
+		const phnum = dv.getUint16(0x38, true), shnum = dv.getUint16(0x3c, true), entry = Number(dv.getBigUint64(0x18, true));
+		const ph = []; for (let k = 0; k < phnum; k++) { const o = phoff + 56 * k; ph.push({ type: dv.getUint32(o, true), off: Number(dv.getBigUint64(o + 8, true)), va: Number(dv.getBigUint64(o + 16, true)), fsz: Number(dv.getBigUint64(o + 32, true)), msz: Number(dv.getBigUint64(o + 40, true)) }); }
+		const xs = []; for (let k = 0; k < shnum; k++) { const o = shoff + 64 * k; const type = dv.getUint32(o + 4, true), flags = Number(dv.getBigUint64(o + 8, true)), addr = Number(dv.getBigUint64(o + 16, true)), size = Number(dv.getBigUint64(o + 32, true)); if (type === 1 && (flags & 4)) xs.push({ addr, size }); }
+		xs.sort((a, b) => a.addr - b.addr);
+		const tbase = xs[0].addr, tsize = xs[xs.length - 1].addr + xs[xs.length - 1].size - tbase;
+		const span = Math.max(...ph.filter((p) => p.type === 1).map((p) => p.va + p.msz));
+		return { ph, phoff, phnum, entry, tbase, tsize, span };
+	}
+	const maps = [];
+	const addMapping = (rel, base, info) => maps.push({ lo: base + info.tbase, hi: base + info.tbase + info.tsize, rel, base, info, inst: null });
+	const tbl = new WebAssembly.Table({ element: 'anyfunc', initial: 1 }); let GMAP = 0;
+	function instOf(mp) {
+		if (mp.inst) return mp.inst;
+		const t = now(); const mod = mods[mp.rel]; if (!mod) throw new Error(`no wasm module for ${mp.rel}`);
+		const pmap = alloc(mp.info.tsize), imap = alloc(mp.info.tsize); if (pmap < 0 || imap < 0) throw new Error('out of guest memory (module maps)');
+		const m = { base: new WebAssembly.Global({ value: 'i64' }, BigInt(mp.base)), pmap: new WebAssembly.Global({ value: 'i32' }, pmap), imap: new WebAssembly.Global({ value: 'i32' }, imap) };
+		const nfx = WebAssembly.Module.exports(mod).map((e) => /^nf(\d+)$/.exec(e.name)).find(Boolean);
+		if (nfx) { if (!GMAP) { GMAP = alloc(ARENA >>> 10); if (GMAP < 0) throw new Error('out of guest memory (gmap)'); } m.toff = new WebAssembly.Global({ value: 'i32' }, tbl.length); m.gmap = new WebAssembly.Global({ value: 'i32' }, GMAP); tbl.grow(+nfx[1]); }
+		mp.inst = new WebAssembly.Instance(mod, { env: envImp, r, m });
+		mp.inst.exports.init();
+		if (nfx) { const e = (pmap - mp.lo) | 0; if (!e) throw new Error('gmap entry 0'); for (let p = mp.lo >>> 12; p <= (mp.hi - 1) >>> 12; p++) I32[(GMAP >>> 2) + p] = e; }
+		stats.modules.push({ rel: mp.rel, base: mp.base, ms: +(now() - t).toFixed(1) });
+		return mp.inst;
+	}
+	const findMap = (pc) => { for (const mp of maps) if (pc >= mp.lo && pc < mp.hi) return mp; return null; };
+	const where = (pc) => { const mp = findMap(pc); return mp ? `${mp.rel}+0x${(pc - mp.base).toString(16)}` : '?'; };
+	function xcall(pc) {
+		stats.xcalls++; const p = Number(BigInt.asUintN(64, pc)); const mp = findMap(p);
+		if (!mp) throw new Error(`xcall: no module for pc 0x${p.toString(16)}`);
+		instOf(mp).exports.dispatch(BigInt(p));
+	}
+	const envImp = {
+		mem, tbl, preempt() {}, cntvct: () => BigInt(Math.round(now() * 1e6)), xcall,
+		untr(pc) { const p = Number(pc); throw new Error(`untranslated pc 0x${p.toString(16)} = ${where(p)}`); },
+		fault(a) { throw new Error('fault 0x' + a.toString(16)); },
+		svc() { stats.syscalls++; setX(0, sys(Number(X(8)))); },
+	};
+	const fds = new Map(); let nextFd = 3; const cwd = '/';
+	const str = (a) => { let e = a; while (M8[e]) e++; return TD.decode(M8.subarray(a, e)); };
+	function resolve(p, follow = true, depth = 0) {
+		if (depth > 20) return null;
+		const parts = p.split('/').filter(Boolean); let cur = '';
+		for (let i = 0; i < parts.length; i++) {
+			const s = parts[i]; if (s === '.') continue; if (s === '..') { cur = cur.split('/').slice(0, -1).join('/'); continue; }
+			const nx = cur + '/' + s; const e = lst(nx); if (!e) return null;
+			if (e[0] === 'l' && (follow || i < parts.length - 1)) { const t = e[1], rest = parts.slice(i + 1).join('/'); return resolve((t.startsWith('/') ? t : cur + '/' + t) + (rest ? '/' + rest : ''), follow, depth + 1); }
+			cur = nx;
+		}
+		return cur || '/';
+	}
+	const guestPath = (dirfd, p) => p.startsWith('/') ? p : (dirfd === -100 ? cwd : (fds.get(dirfd)?.hp || '/')).replace(/\/$/, '') + '/' + p;
+	const modeOf = (e) => e[0] === 'd' ? 0o040000 | e[1] : e[0] === 'l' ? 0o120777 : e[0] === 's' ? e[1] : 0o100000 | e[1];
+	const sizeOf = (e) => e[0] === 'd' ? 4096 : e[0] === 'l' ? e[1].length : e[2];
+	function writeStat(a, hp) {
+		const e = lst(hp); M8.fill(0, a, a + 128); let ino = 1; for (let i = 0; i < hp.length; i++) ino = (ino * 31 + hp.charCodeAt(i)) >>> 0;
+		MV.setBigUint64(a, 1n, true); MV.setBigUint64(a + 8, BigInt(ino), true);
+		MV.setUint32(a + 16, modeOf(e), true); MV.setUint32(a + 20, 1, true); MV.setBigInt64(a + 48, BigInt(sizeOf(e)), true);
+		MV.setInt32(a + 56, 4096, true); MV.setBigInt64(a + 64, BigInt(Math.ceil(sizeOf(e) / 512)), true);
+		const s = 1733270400n; MV.setBigInt64(a + 72, s, true); MV.setBigInt64(a + 88, s, true); MV.setBigInt64(a + 104, s, true);
+	}
+	let brkStart = 0, brkCur = 0;
+	const rd = (data, pos, len, at) => { const n = Math.max(0, Math.min(len, data.length - pos)); M8.set(data.subarray(pos, pos + n), at); return n; };
+	function sys(n) {
+		const a = [0, 1, 2, 3, 4, 5].map((k) => X(k));
+		const ai = (k) => Number(BigInt.asIntN(32, a[k])), an = (k) => Number(BigInt.asUintN(64, a[k]));
+		switch (n) {
+			case 56: { // openat
+				const gp = guestPath(ai(0), str(an(1)));
+				if (gp === '/dev/null') { const fd = nextFd++; fds.set(fd, { hp: '/', pos: 0, dir: false, data: new Uint8Array(0), null: true }); return fd; }
+				const hp = resolve(gp); if (hp === null) return ENOENT;
+				const e = lst(hp), dir = e[0] === 'd'; const data = dir ? null : dataOf(hp); if (!dir && !data) return EACCES; // stat-only stub
+				const fd = nextFd++; fds.set(fd, { hp, pos: 0, dir, data, ents: null }); return fd;
+			}
+			case 57: fds.delete(ai(0)); return 0;
+			case 63: case 67: { const fd = ai(0); if (fd === 0) return 0; const f = fds.get(fd); if (!f || f.dir) return EBADF; const pos = n === 67 ? an(3) : f.pos; const k = rd(f.data, pos, an(2), an(1)); if (n === 63) f.pos += k; return k; }
+			case 65: { const f = fds.get(ai(0)); if (!f) return ai(0) === 0 ? 0 : EBADF; let tot = 0; for (let i = 0; i < an(2); i++) { const b = Number(MV.getBigUint64(an(1) + 16 * i, true)), l = Number(MV.getBigUint64(an(1) + 16 * i + 8, true)); const k = rd(f.data, f.pos, l, b); f.pos += k; tot += k; if (k < l) break; } return tot; }
+			case 64: { const fd = ai(0); if (fd > 2) return fds.get(fd)?.null ? an(2) : EBADF; emit(fd, M8.slice(an(1), an(1) + an(2))); return an(2); }
+			case 66: { const fd = ai(0); if (fd > 2 && !fds.get(fd)?.null) return EBADF; let tot = 0; for (let i = 0; i < an(2); i++) { const b = Number(MV.getBigUint64(an(1) + 16 * i, true)), l = Number(MV.getBigUint64(an(1) + 16 * i + 8, true)); if (fd <= 2) emit(fd, M8.slice(b, b + l)); tot += l; } return tot; }
+			case 62: { const f = fds.get(ai(0)); if (!f || f.dir) return ESPIPE; const off = Number(BigInt.asIntN(64, a[1])); f.pos = ai(2) === 0 ? off : ai(2) === 1 ? f.pos + off : f.data.length + off; return f.pos; }
+			case 79: { const fl = ai(3), p = str(an(1)); let hp; if (p === '' && (fl & 0x1000)) { const f = fds.get(ai(0)); if (!f) return EBADF; hp = f.hp; } else { hp = resolve(guestPath(ai(0), p), !(fl & 0x100)); if (hp === null) return ENOENT; } writeStat(an(2), hp); return 0; }
+			case 80: { const f = fds.get(ai(0)); if (!f) { if (ai(0) <= 2) { M8.fill(0, an(1), an(1) + 128); MV.setUint32(an(1) + 16, 0o020666, true); return 0; } return EBADF; } writeStat(an(1), f.hp); return 0; }
+			case 48: case 439: return resolve(guestPath(ai(0), str(an(1)))) === null ? ENOENT : 0;
+			case 78: return EINVAL;
+			case 61: { // getdents64
+				const f = fds.get(ai(0)); if (!f || !f.dir) return ENOTDIR;
+				if (!f.ents) { const e = lst(f.hp); const xs = Object.keys(extra).filter((p) => p.slice(0, p.lastIndexOf('/')) === f.hp).map((p) => [p.slice(p.lastIndexOf('/') + 1), 8]); f.ents = [['.', 4], ['..', 4], ...e[2], ...xs]; }
+				let o = an(1); const lim = an(1) + an(2);
+				while (f.pos < f.ents.length) {
+					const [name, ty] = f.ents[f.pos]; const nm = TE.encode(name + '\0'); const rl = (19 + nm.length + 7) & ~7; if (o + rl > lim) break;
+					MV.setBigUint64(o, BigInt(f.pos + 1), true); MV.setBigInt64(o + 8, BigInt(f.pos + 1), true); MV.setUint16(o + 16, rl, true); M8[o + 18] = ty; M8.set(nm, o + 19);
+					o += rl; f.pos++;
+				}
+				return o - an(1);
+			}
+			case 222: { // mmap
+				const len = an(1), flags = ai(3), fd = ai(4), off = an(5), fixed = flags & 0x10;
+				const addr = fixed ? an(0) : alloc(len); if (addr < 0) return ENOMEM;
+				if (addr + pg(len) > ARENA) return ENOMEM;
+				if (!(flags & 0x20)) {
+					const f = fds.get(fd); if (!f || f.dir) return EBADF;
+					M8.fill(0, addr, addr + pg(len)); M8.set(f.data.subarray(off, Math.min(off + len, f.data.length)), addr);
+					if (!fixed && off === 0 && f.data[0] === 0x7f && f.data[1] === 0x45 && !maps.some((m) => m.base === addr)) addMapping(f.hp, addr, elfInfo(f.data));
+				} else M8.fill(0, addr, addr + len);
+				return addr;
+			}
+			case 215: unmap(an(0), an(1)); return 0;
+			case 226: case 233: return 0;
+			case 216: return ENOMEM;
+			case 214: { const want = an(0); if (want > brkCur && want < brkStart + BRKMAX) { M8.fill(0, brkCur, want); brkCur = want; } return brkCur; }
+			case 96: return 1; case 99: return 0; case 134: case 135: return 0; case 132: return 0;
+			case 29: return ENOTTY; case 25: return 0; case 98: return 0;
+			case 160: { const u = an(0); M8.fill(0, u, u + 390); ['Linux', 'unkernel', '6.1.0', '#1', 'aarch64', ''].forEach((s, i) => M8.set(TE.encode(s), u + 65 * i)); return 0; }
+			case 172: case 178: return 1; case 173: return 0; case 174: case 175: case 176: case 177: return 0;
+			case 113: { const ns = BigInt(Math.round(now() * 1e6)); MV.setBigInt64(an(1), ns / 1000000000n, true); MV.setBigInt64(an(1) + 8, ns % 1000000000n, true); return 0; }
+			case 278: { const k = Math.min(an(1), 65536); crypto.getRandomValues(M8.subarray(an(0), an(0) + k)); return k; }
+			case 261: { if (an(3)) { MV.setBigUint64(an(3), 8n << 20n, true); MV.setBigUint64(an(3) + 8, -1n, true); } return 0; }
+			case 17: { M8.set(TE.encode(cwd + '\0'), an(0)); return an(0); }
+			case 93: case 94: throw new Exit(ai(0));
+			case 123: return ENOSYS; case 131: case 129: return 0;
+			case 291: return ENOSYS;
+			default: return ENOSYS;
+		}
+	}
+	// exec: map exe + interpreter like binfmt_elf
+	const exeH = resolve(argv[0]); if (!exeH || !dataOf(exeH)) throw new Error(`exe ${argv[0]} not in vfs`);
+	const exe = dataOf(exeH), ei = elfInfo(exe);
+	const mapImage = (buf, info, base) => { for (const p of info.ph) if (p.type === 1) { M8.set(buf.subarray(p.off, p.off + p.fsz), base + p.va); M8.fill(0, base + p.va + p.fsz, base + p.va + p.msz); } };
+	mapImage(exe, ei, EXE_BASE); addMapping(exeH, EXE_BASE, ei);
+	brkStart = brkCur = Math.ceil((EXE_BASE + ei.span) / PAGE) * PAGE + PAGE; if (brkStart + BRKMAX > MMAP_LO) throw new Error('brk overlaps mmap');
+	let entry = EXE_BASE + ei.entry, ldBase = 0;
+	const ip = ei.ph.find((p) => p.type === 3);
+	if (ip) { const ih = resolve(TD.decode(exe.subarray(ip.off, ip.off + ip.fsz - 1))); const ld = ih && dataOf(ih); if (!ld) throw new Error('interpreter not in vfs'); const li = elfInfo(ld); ldBase = LD_BASE; mapImage(ld, li, ldBase); addMapping(ih, ldBase, li); entry = ldBase + li.entry; }
+	let sp = STACK_TOP - 65536; const envs = ['PATH=/usr/bin:/bin', 'HOME=/root', 'LANG=C.UTF-8', ...env];
+	let sptr = STACK_TOP - 32768; const put = (s) => { const b = TE.encode(s + '\0'); if (sptr + b.length > STACK_TOP - 64) throw new Error('argv/env over 32 KiB'); M8.set(b, sptr); const at = sptr; sptr += b.length; return at; };
+	const argp = argv.map(put), envp = envs.map(put); const rnd = sptr; crypto.getRandomValues(M8.subarray(rnd, rnd + 16)); sptr += 16; const execfn = put(argv[0]);
+	const aux = [[3, EXE_BASE + ei.phoff], [4, 56], [5, ei.phnum], [6, PAGE], [7, ldBase], [8, 0], [9, EXE_BASE + ei.entry], [11, 0], [12, 0], [13, 0], [14, 0], [16, 0], [26, 0], [23, 0], [25, rnd], [31, execfn], [0, 0]];
+	const words = [argv.length, ...argp, 0, ...envp, 0, ...aux.flat()]; sp &= ~15; words.forEach((v, i) => MV.setBigUint64(sp + 8 * i, BigInt(v), true));
+	r.sp.value = BigInt(sp);
+	let code = null, error = null;
+	try { xcall(BigInt(entry)); error = 'returned from entry'; } catch (e) { if (e instanceof Exit) code = e.code; else error = String(e && e.stack || e).split('\n').slice(0, 4).join(' | '); }
+	const cat = (xs) => { const t = new Uint8Array(xs.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of xs) { t.set(x, o); o += x.length; } return TD.decode(t); };
+	return { code, error, stdout: cat(out[1]), stderr: cat(out[2]), truncated, stats: { ...stats, peakMmap: '0x' + stats.peakMmap.toString(16), brkUsed: brkCur - brkStart } };
+}

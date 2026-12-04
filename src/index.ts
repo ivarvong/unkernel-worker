@@ -35,7 +35,7 @@ import { serveNativeFn, nativeFnStats, NATIVEFN_PEAKS } from "./nativefn.ts";
 import { serveWasmExec, wasmExecStats } from "./wasmexec.ts";
 import { nativeExec } from "./native-tools.ts";
 export { WasmHost } from "./wasmexec.ts";
-import { aotRun, isProg } from "./aot-host.ts";
+import { aotRun, isProg, parsePyReq, pyRun } from "./aot-host.ts";
 import { profQuery, profResponse, profRun, symsJson } from "./kprof.ts";
 import { kotelOn, kotelOptions, TraceLog } from "./kotel.ts";
 import type { Kotel, KotelTrace } from "../unkernel/js/core/kotel.ts";
@@ -3076,6 +3076,16 @@ export default {
 			const r = await stub.selftest([cmd], MEMORY_MIB, 300, 0, { input: bytes }) as Record<string, unknown>;
 			const res0 = (r.results as { code?: number; out?: string }[] | undefined)?.[0];
 			return Response.json({ path, bytes: bytes.length, code: res0?.code ?? null, out: res0?.out ?? null, ...(r.failed ? { failed: r.failed } : {}) }, { status: res0?.code === 0 ? 200 : 500 });
+		}
+		// POST /aot/py {"code": "...", "reps": n} | {"script": "cpu_nohash"}: unmodified Alpine python3 (AOT, 32 MiB) in a Loader isolate.
+		if (url.pathname === "/aot/py" && req.method === "POST") {
+			if (!env.RUN_TOKEN || !env.LOADER || !env.GOLDEN) return new Response("not found\n", { status: 404 });
+			if (!sameToken(req.headers.get("authorization") ?? "", `Bearer ${env.RUN_TOKEN}`)) return new Response("unauthorized\n", { status: 401 });
+			const pr = parsePyReq(await req.json().catch(() => null));
+			if (typeof pr === "string") return Response.json({ error: pr }, { status: 400 });
+			const t0 = Date.now();
+			try { return Response.json({ ...(await pyRun(env.LOADER, env.GOLDEN, pr)), wallMs: Date.now() - t0, version: env.VERSION?.id ?? null }); }
+			catch (e) { return Response.json({ error: String(e), wallMs: Date.now() - t0 }, { status: 500 }); }
 		}
 		// POST /aot {"prog": "bench32"|"lua", "args": [...], "reps": n}: an AOT-translated aarch64 ELF in a Loader isolate (src/aot-host.ts).
 		if (url.pathname === "/aot" && req.method === "POST") {
