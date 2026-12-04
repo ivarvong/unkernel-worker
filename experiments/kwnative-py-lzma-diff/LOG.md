@@ -9,3 +9,6 @@
 - 08:53:33 step5: slots: 09=python3 e5336468…, 13=diff fd947861…, 14=patch 4fab32dd… (orig backups slot09/13/14.orig.wasm: 96b45f66…/93a44bbb…/93a44bbb…); cf dev pid 10232 port 18927, state <work>/dev
 - 08:54:34 run1 (cf dev, VM w17a 64 MiB): imp6/lzt/bz2t/sqt/cpu/imports + dtest all rc=0, 19 wasmExec runs native (python3/diff/patch), compare.txt ALL_EQUAL True (56 lines) vs container; lzt python memEnd 104,660,992 B (wasm memory)
 - 08:55:05 neg1 (temp slot15 = w16 python 0136c256…): imp6/lzt -> ModuleNotFoundError _lzma, cpu be753732231f; busybox diff -ruN in guest -> 104,826 B b44cd34a… (≠ GNU da4df970…, so the check discriminates). cf dev stopped (kill -TERM -pgid 10232, own), slots 09/13/14/15 restored
+- 08:56:05 hygiene scan experiments/kwnative-py-lzma-diff: 0 hits (/Users/, .pi/agent, ivar, worktrees, workers.dev, cloudflare.dev, TOKEN=, bearer), 96K, no file >200k
+- 08:56:15 npm run check rc=0 (24 pass) check.log
+- 08:56:35 out/ is gitignored (.gitignore:42) -> renamed to results/ and committed (README refs updated); hygiene 0 hits

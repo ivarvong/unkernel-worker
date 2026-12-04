@@ -61,9 +61,9 @@ Both sides ran the same scripts (`ctest.sh`, `py/`, `diff/dtest.sh`) on the same
 - error cases: a corrupt middle byte, a corrupt tail byte, bad magic, truncated input, garbage input and the
   memlimit, each giving `LZMAError` with the same message on both sides.
 
-`out/compare.txt`: 56 lines, line-for-line equal. The `CPU` timing line was excluded; its `sum=` was compared and matched.
+`results/compare.txt`: 56 lines, line-for-line equal. The `CPU` timing line was excluded; its `sum=` was compared and matched.
 
-**Negative controls** (`out/neg1.txt`):
+**Negative controls** (`results/neg1.txt`):
 - The wave-16 module (`0136c256…`, put in slot 15 temporarily) fails `imp6.py` and `lzt.py` with
   `ModuleNotFoundError: No module named '_lzma'`. It still prints `sum=be753732231f`.
 - The guest's own `busybox diff -ruN` gives 104,826 B, sha `b44cd34a…`. That differs from GNU, so the diff check
