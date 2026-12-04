@@ -517,8 +517,6 @@ export class CIRunBase extends DurableObject<Env> {
 		const unsup = new Set(p.jobs.filter((j) => j.unsupported.length).map((j) => j.id));
 		const entries = new Set(p.tasks.flatMap((t) => (t.entry === null ? [] : [t.entry])));
 		const byId = new Map<string, Task>(p.tasks.map((t) => [t.id, t]));
-		// knode does not bridge node:test: a knode task whose entry script imports it runs in the guest instead.
-		const NODE_TEST = /(from\s*|import\s*\(\s*|require\s*\(\s*)['"]node:test['"]/;
 		const placeOf = new Map<string, Placement>();
 		// A guest task that is one pure-JS bin of its directory's host tree runs on knode (host V8, not the 64 MiB guest).
 		const cmdOf = new Map<string, string>();
@@ -526,10 +524,8 @@ export class CIRunBase extends DurableObject<Env> {
 			const ins = r.installs.find((i) => i.job === t.job && i.cwd === t.cwd && i.deps !== null && i.deps.error === null);
 			const k = t.placement === "guest" && ins ? binOnKnode(t.cmd, binMemo.get(ins.lockfile!) ?? new Map()) : null;
 			if (k !== null) { cmdOf.set(t.id, k); placeOf.set(t.id, "knode"); continue; }
-			if (t.placement !== "knode" || t.entry === null || !(t.entry in index.files)) { placeOf.set(t.id, t.placement); continue; }
-			// The indexed source when kept (no R2 read), else one range read.
-			const src = index.code[t.entry] ?? await checkoutFile(env.GOLDEN, ckId, t.entry).then((b) => new TextDecoder().decode(b), () => "");
-			placeOf.set(t.id, NODE_TEST.test(src) ? "guest" : "knode");
+			// knode runs node:test itself (src/knode/node-test.js), so an entry that imports it stays on knode.
+			placeOf.set(t.id, t.placement);
 		}
 		// Import graphs (deps-graph.ts) of the knode tasks' entry scripts: the memo key's scope and the node_modules overlay.
 		const graphOf = new Map<string, ReturnType<typeof importGraph>>();
@@ -552,8 +548,9 @@ export class CIRunBase extends DurableObject<Env> {
 			const dig = await inputDigest(index, t.entry, entries, exact ? new Set(g.files) : null);
 			// A python task's key also has the runtime pack (python3 + stdlib + launcher) and the split shim it runs with.
 			const key = await sha256(JSON.stringify([CACHE_VERSION, r.req.salt, r.req.repo, t.placement, t.cwd, t.cmd, t.env, t.prepare, cfg.setup, deps, r.knodeSha256, exact ? "graph" : "tree", dig.digest, ...(prods.length ? [prods.map((x) => x.key)] : []), ...(t.placement === "python" ? [["python", py?.depKey ?? null, py?.splitSha256 ?? null]] : [])]));
-			if (t.produces) builds.set(t.job, [...prods, { id: t.id, key, placement: t.placement }]);
 			const skip = skipped.has(t.name) || skipped.has(t.cmd);
+			// A build skipped by config.skip never runs, so later tasks neither run it first nor follow it into the guest.
+			if (t.produces && !skip) builds.set(t.job, [...prods, { id: t.id, key, placement: t.placement }]);
 			const noPy = t.placement === "python" && py === null;
 			const state: TaskState = unsup.has(t.job) || noPy ? "not-run" : skip ? "skipped" : "pending";
 			r.tasks.push({ id: t.id, job: t.job, step: t.step, name: t.name, placement: t.placement, state, rc: null, ms: null, cached: false, vm: null, reason: unsup.has(t.job) ? "job has unsupported steps" : noPy ? "no python runtime pack" : skip ? "skipped by config.skip" : null, key, keyScope: exact ? "graph" : "tree", keyFiles: dig.files, nodeModules: g === null || !g.closed || g.external, producers: prods.map((x) => x.id) });

@@ -5,6 +5,7 @@
 // goes back to the guest process over the connection. Design: experiments/nodeperf/DESIGN.md on the experiments-2026-11-29 branch. Off unless KNODE=1 and a LOADER binding.
 import { RpcTarget } from "cloudflare:workers";
 import RT from "./rt.gen.ts";
+import NODE_TEST from "./node-test.gen.ts";
 import { cjsFactory, esmFactory, makeEsm } from "./esm.ts";
 import { Overlay, parseDeps, type DepManifest } from "./overlay.ts";
 import type { KernelInstance } from "../../unkernel/js/core/instance.ts";
@@ -520,7 +521,7 @@ async function session(conn: Parameters<Parameters<NonNullable<KernelInstance["v
 		const key = paths.map((p) => `${p}:${mods.get(p)!.length}`).join("|");
 		if (key + esmKey() !== lastKey || !worker) {
 			const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(key + "\n" + paths.map((p) => mods.get(p)).join("\0") + "\n" + [...esm.code].map(([n, c]) => n + "\0" + c).join("\0"))))].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
-			const modules: Record<string, unknown> = { "rt.js": RT };
+			const modules: Record<string, unknown> = { "rt.js": RT, "node-test.js": NODE_TEST };
 			let main = `import { makeEntry } from "./rt.js";\n`;
 			paths.forEach((p, n) => {
 				let src = esm.stripCjs(p, mods.get(p)!);

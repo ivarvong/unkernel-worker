@@ -7,6 +7,7 @@ export default `// SPDX-License-Identifier: MIT
 // fresh context. Effects (stdout, stderr, writes, mkdir, unlink) are only recorded; the host applies them in
 // the guest, in order, after the run that finished without a miss.
 import { WorkerEntrypoint, RpcTarget } from "cloudflare:workers";
+import { makeNodeTest } from "./node-test.js";
 import pathMod from "node:path";
 import * as util from "node:util";
 import { Buffer } from "node:buffer";
@@ -519,7 +520,12 @@ function execute(mods, inp, esmMods = {}) {
 	}
 	let mainModule;
 	builtins["timers/promises"] = { setTimeout: (ms, v) => new Promise((r) => timers.setTimeout(() => r(v), ms)), setImmediate: (v) => new Promise((r) => timers.setTimeout(() => r(v), 0)) };
-	builtins.test = unsupported("test");
+	// node:test (node-test.js), made on first import: a run that never imports it registers no beforeExit listener.
+	let nodeTest = null;
+	Object.defineProperty(builtins, "test", { enumerable: true, get: () => (nodeTest ??= makeNodeTest({
+		write: (s) => out(1, s), inspect: (v) => util.inspect(v), assert: assertMod.default ?? assertMod, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+		setExitCode: (c) => { proc.exitCode = c; }, onBeforeExit: (fn) => proc.on("beforeExit", fn), now: () => performance.now(),
+	})) });
 	// ESM, as async factories (esm.ts): names are "node:x", "__knode/x", "__cjs/<path>" or a factory's.
 	const esmCache = new Map();
 	const nsOf = (o) => (o && o.__esModule ? o : Object.assign(Object.create(null), o, { default: o }));
