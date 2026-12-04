@@ -9,7 +9,7 @@
 //   POST /r64/<job>/bucket/<from>/<to>   repack64 bucket /work from to
 //   POST /r64/<job>/assemble             repack64 assemble /work /out   (/out/tmp.pack via R2 multipart, /out/tmp.idx)
 //   GET  /r64/<job>/out/<file>           stream an output object
-// Bounds: block cache 24 MiB (LRU, 512 KiB blocks); write buffers flush 8 MiB R2 multipart parts; in-memory files
+// Bounds: block cache 44 MiB (LRU, 256 KiB blocks); write buffers flush 8 MiB R2 multipart parts; in-memory files
 // (idx, small text) 64 MiB total else EFBIG; stdout/stderr 64 KiB each (truncated).
 import { WorkerEntrypoint, DurableObject } from "cloudflare:workers";
 import wasmModule from "./repack64.wasm";
@@ -19,7 +19,7 @@ let RUNS = 0;
 const MAX_PAGES = 1024;
 let MUTEX = Promise.resolve();
 
-const BLK = 512 << 10, CACHE_BUDGET = 24 << 20, PART = 8 << 20, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
+const BLK = 256 << 10, CACHE_BUDGET = 44 << 20, PART = 8 << 20, MEMFILE_BUDGET = 64 << 20, OUT_MAX = 64 << 10;
 const cache = new Map(); let cacheBytes = 0; const inflight = new Map();
 const stats = () => ({ blkHit: 0, blkMiss: 0, blkBytes: 0, r2Puts: 0, r2Parts: 0, r2Gets: 0, cachedFetch: 0, cfHit: 0 });
 
@@ -35,7 +35,9 @@ const json = (o, s = 200) => new Response(JSON.stringify(o) + "\n", { status: s,
 /** Workers Caching sits in front of this entrypoint (cloudflare.config.ts); source blocks are immutable per job. */
 export class PackBlocks extends WorkerEntrypoint {
 	async fetch(req) {
+		// the block size is part of the URL (the cache key), so a BLK change can never serve a block of another size
 		const u = new URL(req.url), key = decodeURIComponent(u.pathname.slice(1)), b = Number(u.searchParams.get("b"));
+		if (Number(u.searchParams.get("s")) !== BLK) return new Response("block size\n", { status: 400, headers: { "cache-control": "no-store" } });
 		if (!key.startsWith("repack64/") || !key.includes("/src/") || !Number.isInteger(b) || b < 0) return new Response("bad\n", { status: 400, headers: { "cache-control": "no-store" } });
 		const o = await this.env.R.get(key, { range: { offset: b * BLK, length: BLK } });
 		if (!o) return new Response("missing\n", { status: 404, headers: { "cache-control": "no-store" } });
@@ -53,7 +55,7 @@ async function getBlock(env, ctx, key, size, b, st, viaCache) {
 			let d;
 			if (viaCache) {
 				st.cachedFetch++;
-				const r = await ctx.exports.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}`));
+				const r = await ctx.exports.PackBlocks.fetch(new Request(`https://repack64.internal/${encodeURIComponent(key)}?b=${b}&s=${BLK}`));
 				if (!r.ok) throw new Error(`PackBlocks ${r.status} ${key}#${b}`);
 				if ((r.headers.get("cf-cache-status") ?? "").toUpperCase() === "HIT") st.cfHit++;
 				d = new Uint8Array(await r.arrayBuffer());

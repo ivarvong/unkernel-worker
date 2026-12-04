@@ -11,7 +11,7 @@ export default {
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint: "./src/index.js",
 		observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
-		limits: { cpuMs: 300000 },
+		limits: { cpuMs: 300000, subrequests: 200000 },
 		cache: { enabled: true },
 		exports: {
 			default: exports.worker({ cache: { enabled: false } }),
